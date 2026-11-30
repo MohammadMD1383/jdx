@@ -1,0 +1,120 @@
+# Find which mod causes it in a Minecraft modpack
+
+Find which mod in a Minecraft modpack logs a message, ships a duplicate class, mixes into a class, or implements an interface, with jdx from the terminal.
+
+## Quick answer
+
+Point `--jars` at the mods folder with a quoted glob, add `--no-jdk`, and ask one question per command. Every row names the jar, so the answer is the mod file. Nothing is loaded or run.
+
+```bash
+jdx literals 'Failed to load config' --jars 'mods/*.jar' --no-jdk
+jdx resolve com.example.lib.Config --jars 'mods/*.jar' --no-jdk
+jdx annotated org.spongepowered.asm.mixin.Mixin --where 'value={net.minecraft.world.entity.Entity.class}' --jars 'mods/*.jar' --jars "$MIXIN_JAR" --no-jdk
+jdx implementors net.fabricmc.api.ModInitializer --jars 'mods/*.jar' --jars "$LOADER_JAR" --no-jdk
+```
+
+A modpack is a folder of jars you did not write. When a log line, a crash, or a weird behaviour points at "some mod", the usual move is to unzip jars or bisect the folder by removing half the mods. jdx reads the bytecode of every jar in the folder at once and prints the jar on each row. It needs JDK 21 or later; install it with the [one-line installer](installation.md). Reading one mod in depth (members, source, a decompiled method) is [Inspect a Minecraft mod jar](minecraft-mods.md).
+
+jdx does not remap. It answers in the names stored in each jar. Mods built for an obfuscated Minecraft version usually ship intermediary or SRG names (`class_1297`), so query those names, or pass the Loom-mapped Minecraft jar with `--jars` when you need the game's own classes. A `diff` only means something within one mapping namespace.
+
+The docs build has no modpack, so the recipes on this page are bash blocks and are not executed.
+
+## Which mod logs this message?
+
+`literals` searches string constants in bytecode: `LDC` loads, `String` constants, and `.properties` keys and values. Paste a fixed part of the log line, without the variable parts.
+
+```bash
+jdx literals 'Failed to load config' --jars 'mods/*.jar' --no-jdk
+jdx literals 'Failed to load .* config' --regex --jars 'mods/*.jar' --no-jdk
+```
+
+Each hit prints the jar, then `class#method`, the string, and the source line when the jar has line numbers. Nothing matched exits 1. A message built at runtime from several pieces may not be one constant; search for the longest fixed piece. Reference: [`literals`](https://mohammadmd1383.github.io/jdx/docs/reference/literals/).
+
+## Which jars ship the same class?
+
+Two mods that bundle the same library, without relocating it, can crash with `NoSuchMethodError` or a linkage error. `resolve` lists every candidate for a name, one row per jar, and several candidates still exit 0.
+
+```bash
+jdx resolve com.example.lib.Config --jars 'mods/*.jar' --no-jdk
+jdx search 'Config' --kind class --jars 'mods/*.jar' --no-jdk --limit 40
+```
+
+Fabric jar-in-jar libraries under `META-INF/jars/` are nested zip files. jdx does not open nested jars, so their classes are not searched. `resources` shows which mod bundles which nested jar:
+
+```bash
+jdx resources META-INF/jars --jars 'mods/*.jar' --no-jdk
+```
+
+Reference: [`resolve`](https://mohammadmd1383.github.io/jdx/docs/reference/resolve/).
+
+## Which mods mixin into this class?
+
+A mixin class carries `@Mixin(targets)`. `annotated` lists every class with that annotation, and `--where` filters by the target. The Mixin annotation type itself must be on the classpath, so add the Mixin jar (`$MIXIN_JAR`, from the Loom cache or the loader's libraries) with a second `--jars`.
+
+```bash
+jdx annotated org.spongepowered.asm.mixin.Mixin --jars 'mods/*.jar' --jars "$MIXIN_JAR" --no-jdk --limit 100
+jdx annotated org.spongepowered.asm.mixin.Mixin --where 'value={net.minecraft.world.entity.Entity.class}' --jars 'mods/*.jar' --jars "$MIXIN_JAR" --no-jdk
+```
+
+Each row prints the mixin class, its jar, and the annotation as written, for example `@org.spongepowered.asm.mixin.Mixin(value={net.minecraft.world.entity.Entity.class})`. The target name is whatever that jar stores, so a mod built against intermediary names matches `net.minecraft.class_1297`, not `Entity`. Before you add your own mixin, see who calls the method: [Find a Mixin target](minecraft-mixin-targets.md).
+
+## Which mods implement this interface?
+
+`implementors` walks subtypes across every jar: entrypoints, event callbacks, API interfaces. Add the jar that declares the interface (the loader or an API mod) so the type resolves.
+
+```bash
+jdx implementors net.fabricmc.api.ModInitializer --jars 'mods/*.jar' --jars "$LOADER_JAR" --no-jdk
+jdx hierarchy net.minecraft.world.entity.LivingEntity --down --jars "$MAPPED_JAR" --jars 'mods/*.jar' --no-jdk
+```
+
+Lambdas and method references are not subtypes, so a callback registered as a lambda does not appear. Reference: [`implementors`](https://mohammadmd1383.github.io/jdx/docs/reference/implementors/).
+
+## Which mod is this, and what does it declare?
+
+`resources --cat` prints one metadata file. With a glob, `fabric.mod.json` usually matches in every jar, which exits 2 with candidates; narrow it with `--in`.
+
+```bash
+jdx resources fabric.mod.json --jars 'mods/*.jar' --no-jdk
+jdx resources fabric.mod.json --cat --in 'examplemod*' --jars 'mods/*.jar' --no-jdk
+jdx resources mods.toml --cat --in 'examplemod*' --jars 'mods/*.jar' --no-jdk
+```
+
+jdx prints the file as stored. It does not validate it or resolve dependencies.
+
+## Java 25 mods
+
+Recent Minecraft versions and their mods target newer Java releases. jdx reads class files up to the newest version its bundled ASM knows (Java 27), even when jdx itself runs on JDK 21. Nothing in the jars is loaded. `--engine javap` is the exception: it runs the JDK's own `javap`, which needs a JDK at least as new as the class file.
+
+## From an AI agent
+
+The same questions work over MCP. Run `jdx setup --agent claude-code` (or another agent) once, then ask the agent which mod logs a message; it calls `jdx_literals` with the mods folder as `jars`. See [Use with AI agents](ai-agents.md).
+
+## FAQ
+
+### How do I find which mod is causing a log message?
+
+Run `jdx literals` with a fixed piece of the message and `--jars 'mods/*.jar'`. Each hit names the jar, the class and method that load the string, and the line. Nothing matched exits 1; try a shorter piece or `--regex`.
+
+### How do I find duplicate classes in a modpack?
+
+Run `jdx resolve` with the class name and `--jars 'mods/*.jar'`. It prints one row per jar that contains the class. Classes inside nested jar-in-jar libraries are not searched; `jdx resources META-INF/jars` lists those nested jars.
+
+### How do I see which mods mixin into a Minecraft class?
+
+Run `jdx annotated org.spongepowered.asm.mixin.Mixin` with `--where 'value={<target>.class}'`, the mods folder, and the Mixin jar on `--jars`. The target must be spelled in the names the mod jar stores, because jdx does not remap.
+
+### Does jdx run or load the mods?
+
+No. Bytecode is parsed with ASM and no class is loaded, so no mod code runs. Metadata files are printed as text.
+
+### Does jdx remap intermediary or SRG names?
+
+No. jdx answers in the names stored in each jar. Mapping files are phase-2 backlog. Query the names the jar uses, or pass the Loom-mapped Minecraft jar for the game's own classes.
+
+## Where next
+
+- [Inspect a Minecraft mod jar](minecraft-mods.md) — members, source, and a decompiled method from one mod.
+- [Find a Mixin target](minecraft-mixin-targets.md) — class, descriptor, callers, and an injection point.
+- [See what changed between two Minecraft or mod versions](minecraft-version-diff.md) — `diff` two jars in one namespace.
+- [Find which JAR contains a class](find-class-in-jar.md) — the same idea for any folder of jars.
+- [Command catalogue](../COMMANDS.md) — every flag.
