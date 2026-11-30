@@ -75,6 +75,11 @@ class SiteManifestTest {
                 "Find which mod causes it in a Minecraft modpack",
             ),
             Expect(
+                "docs/guide/minecraft-translation-keys.md",
+                "Find which mod adds an item, block, or translation key in Minecraft",
+                "Find which Minecraft mod adds an item or translation key",
+            ),
+            Expect(
                 "docs/guide/jd-gui-alternative.md",
                 "JD-GUI alternative: decompile a jar without a GUI",
                 "JD-GUI alternative",

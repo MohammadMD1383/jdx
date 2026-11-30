@@ -114,6 +114,7 @@ No. jdx answers in the names stored in each jar. Mapping files are phase-2 backl
 ## Where next
 
 - [Inspect a Minecraft mod jar](minecraft-mods.md) — members, source, and a decompiled method from one mod.
+- [Find which mod adds an item or translation key](minecraft-translation-keys.md) — in-game names and lang files.
 - [Find a Mixin target](minecraft-mixin-targets.md) — class, descriptor, callers, and an injection point.
 - [See what changed between two Minecraft or mod versions](minecraft-version-diff.md) — `diff` two jars in one namespace.
 - [Find which JAR contains a class](find-class-in-jar.md) — the same idea for any folder of jars.
