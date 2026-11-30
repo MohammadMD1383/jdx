@@ -1099,7 +1099,9 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
             """
             Returns non-class resource paths across the workspace jars, including META-INF,
             .properties and versioned META-INF/versions copies, stored as the path is written.
-            Omit query to list every path. A query matches the entry path.
+            Omit query to list every path. A query matches the entry path as a substring; a query
+            with * or ? is a glob (* and ? stay in one path segment, ** crosses /, and a glob
+            without / also matches the file name, so *.mixins.json finds mixin configs).
             Use it to find a resource file. Manifest attributes are jdx_manifest. SPI registrations
             are jdx_services. String constants and property text are jdx_literals. cat true prints
             the unique match's text instead of listing paths, and then query is required. More than
@@ -1113,7 +1115,8 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
             queryParam(
                 description = "Entry-path substring, for example 'META-INF' or " +
                     "'META-INF/maven/com.google.code.gson/gson/pom.properties'. Empty lists every " +
-                    "non-class resource. With regex true, a Java regex. Required when cat is true.",
+                    "non-class resource. A query with * or ? is a glob, for example '*.mixins.json'. " +
+                    "With regex true, a Java regex. Required when cat is true.",
                 required = false,
                 examples = listOf("META-INF"),
             ),

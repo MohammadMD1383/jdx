@@ -231,4 +231,48 @@ class ResourcesServiceTest {
         val listing = (outcome as ServiceOutcome.ResourceList).listing
         listing.hits.map { it.path } shouldContainExactly listOf("META-INF/app.properties")
     }
+
+    @Test
+    fun `a star pattern is a glob that also matches the file name`() {
+        val jar = ResourcesCaseJars.buildResourcesCaseJar(temp)
+        val outcome = JdxService.resources("*.properties", roots(jar))
+        val listing = (outcome as ServiceOutcome.ResourceList).listing
+        listing.hits.map { it.path } shouldContainExactly listOf(
+            "META-INF/versions/11/com/example/messages.properties",
+            "com/example/messages.properties",
+        )
+    }
+
+    @Test
+    fun `a glob with a slash matches the whole path, star stays in one segment`() {
+        val jar = ResourcesCaseJars.buildResourcesCaseJar(temp)
+        val one = JdxService.resources("com/*/messages.properties", roots(jar)) as ServiceOutcome.ResourceList
+        one.listing.hits.map { it.path } shouldContainExactly listOf("com/example/messages.properties")
+        val deep = JdxService.resources("META-INF/**", roots(jar)) as ServiceOutcome.ResourceList
+        deep.listing.hits.map { it.path } shouldContainExactly listOf(
+            "META-INF/MANIFEST.MF",
+            "META-INF/services/com.example.Spi",
+            "META-INF/versions/11/com/example/messages.properties",
+        )
+        JdxService.resources("META-INF/*.properties", roots(jar)).shouldBeInstanceOf<ServiceOutcome.Failure>()
+    }
+
+    @Test
+    fun `glob matching is pure and honours ignore-case`() {
+        JdxService.matchesResourceGlob("*.mixins.json", "fabric-lifecycle-events-v1.mixins.json", false) shouldBe true
+        JdxService.matchesResourceGlob("*.mixins.json", "data/x/a.mixins.json", false) shouldBe true
+        JdxService.matchesResourceGlob("a?c.txt", "abc.txt", false) shouldBe true
+        JdxService.matchesResourceGlob("a?c.txt", "a/c.txt", false) shouldBe false
+        JdxService.matchesResourceGlob("*.JSON", "fabric.mod.json", false) shouldBe false
+        JdxService.matchesResourceGlob("*.JSON", "fabric.mod.json", true) shouldBe true
+        JdxService.matchesResourceGlob("a.b*", "aXb", false) shouldBe false
+        JdxService.isResourceGlob("fabric.mod.json") shouldBe false
+    }
+
+    @Test
+    fun `cat takes a glob that matches one path`() {
+        val jar = ResourcesCaseJars.buildResourcesCaseJar(temp)
+        val outcome = JdxService.resources("*Spi", roots(jar), ResourceOptions(cat = true))
+        outcome.shouldBeInstanceOf<ServiceOutcome.ResourceCat>()
+    }
 }

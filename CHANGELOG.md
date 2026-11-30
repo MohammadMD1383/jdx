@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `jdx resources` takes a glob (issue #166). A pattern with `*` or `?` was
+  matched as a substring, so `jdx resources '*.mixins.json'` found nothing.
+  Now `*` and `?` stay inside one path segment, `**` crosses `/`, and a glob
+  without `/` also matches the file name: `'*.mixins.json'` lists every mixin
+  config in a mods folder, and `--cat` takes a glob that matches one path.
+  Patterns without `*` or `?` are still substrings. MCP `jdx_resources` too.
+
 - `--jars` on a folder of jars reads the jars inside it (issue #164). Before,
   `--jars mods` opened a Minecraft `mods/` folder as a class directory and
   every query answered `not found`. A folder that holds `.jar`/`.zip` files
