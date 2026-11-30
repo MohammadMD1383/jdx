@@ -1422,9 +1422,12 @@ public object JdxService {
             val path = try {
                 Path.of(expanded)
             } catch (e: InvalidPathException) {
+                // A pasted classpath may not parse as one path (Windows).
+                classpathParts(expanded, userHome)?.let { return it }
                 throw ArtifactReadException("artifact read error: no such artifact: $spec")
             }
             if (!path.isRegularFile() && !path.isDirectory()) {
+                classpathParts(expanded, userHome)?.let { return it }
                 throw ArtifactReadException("artifact read error: no such artifact: $spec")
             }
             if (path.isDirectory()) {
@@ -1518,6 +1521,37 @@ public object JdxService {
         } else {
             null
         }
+
+    /**
+     * A pasted classpath string (issue #168): `a.jar:b.jar` on Linux and
+     * macOS, `a.jar;b.jar` on Windows ([File.pathSeparatorChar]), as printed
+     * by Gradle, Maven `dependency:build-classpath` or a launcher's `-cp`.
+     * Only tried when [expanded] names no file itself, and only when every
+     * non-empty part exists as a file or folder, so a typo still reads as
+     * `no such artifact`. Each part expands by the plain-path rules (a folder
+     * of jars included). Null when the rule does not apply.
+     */
+    internal fun classpathParts(
+        expanded: String,
+        userHome: String,
+        separator: Char = java.io.File.pathSeparatorChar,
+    ): List<Path>? {
+        if (separator !in expanded) return null
+        val parts = expanded.split(separator).map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.size < 2) return null
+        val paths = parts.map { part ->
+            val path = try {
+                Path.of(expandUser(part, userHome))
+            } catch (e: InvalidPathException) {
+                return null
+            }
+            if (!path.isRegularFile() && !path.isDirectory()) return null
+            path
+        }
+        return paths.flatMap { path ->
+            if (path.isDirectory()) jarsOfJarFolder(path).ifEmpty { listOf(path) } else listOf(path)
+        }
+    }
 
     /**
      * A folder of jars, such as a Minecraft `mods/` folder or a `libs/`

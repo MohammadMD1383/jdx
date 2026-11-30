@@ -35,6 +35,15 @@ files, such as a Minecraft `mods/` folder or a `libs/` folder, reads as those ja
 opened; use a glob such as `'mods/**.jar'` for those. A folder with `.class` files
 anywhere below it is still one class directory.
 
+**A pasted classpath.** One `--jars` value may be a classpath string, the parts joined
+by `:` (`;` on Windows), as Gradle, `mvn dependency:build-classpath` or a launcher's
+`-cp` prints it. It is split only when the whole value names no file and every part
+exists, so a typo still exits 5 with `no such artifact`:
+
+```bash
+jdx search ModInitializer --jars "$(cat classpath.txt)"
+```
+
 ```console exec max-lines=8
 $ jdx ls com.google.gson.stream --coord com.google.code.gson:gson:2.14.0
 ```
