@@ -70,6 +70,11 @@ class SiteManifestTest {
                 "Inspect Minecraft mod jar",
             ),
             Expect(
+                "docs/guide/minecraft-modpack.md",
+                "Find which mod causes it in a Minecraft modpack",
+                "Find which mod causes it in a Minecraft modpack",
+            ),
+            Expect(
                 "docs/guide/jd-gui-alternative.md",
                 "JD-GUI alternative: decompile a jar without a GUI",
                 "JD-GUI alternative",

@@ -221,6 +221,7 @@ The jar Fabric Loom or NeoForge ModDevGradle already wrote, via `--jars`. An obf
 
 ## Where next
 
+- [Find which mod causes it in a modpack](minecraft-modpack.md) — which jar logs a message, ships a duplicate class, or mixes into a class.
 - [Find a Mixin target in Minecraft](minecraft-mixin-targets.md) — class, type chain, method descriptor, and an injection point.
 - [See what changed between two Minecraft or mod versions](minecraft-version-diff.md) — `diff` two mapped jars, then one member.
 - [Find which JAR contains a class](find-class-in-jar.md) — which mod jar in a directory holds a class.

@@ -46,7 +46,7 @@ object SiteManifest {
     val guides = Section(
         title = "Guides",
         anchor = "guides",
-        summary = "Task-oriented guides: naming symbols, choosing a classpath, reading Maven and Gradle dependency source, reading and navigating code, finding which jar contains a class, decompiling a jar, reading Javadoc from a jar, reading a Kotlin library API from a jar, a javap alternative, a JD-GUI alternative, smaller answers for agents, Minecraft mod jars, mixin targets, Minecraft and mod version diffs, upgrades, output, the Java MCP server, and serving.",
+        summary = "Task-oriented guides: naming symbols, choosing a classpath, reading Maven and Gradle dependency source, reading and navigating code, finding which jar contains a class, decompiling a jar, reading Javadoc from a jar, reading a Kotlin library API from a jar, a javap alternative, a JD-GUI alternative, smaller answers for agents, Minecraft mod jars, finding which mod in a modpack, mixin targets, Minecraft and mod version diffs, upgrades, output, the Java MCP server, and serving.",
         docs = listOf(
             DocSource("docs/guide/symbol-references.md", "docs/symbol-references/", navTitle = "Symbol references"),
             DocSource("docs/guide/classpath.md", "docs/classpath/", navTitle = "Classpath & workspaces"),
@@ -103,6 +103,12 @@ object SiteManifest {
                 "docs/minecraft-mods/",
                 navTitle = "Minecraft mods",
                 headTitle = "Inspect Minecraft mod jar from the terminal · jdx",
+            ),
+            DocSource(
+                "docs/guide/minecraft-modpack.md",
+                "docs/minecraft-modpack/",
+                navTitle = "Which mod in a modpack",
+                headTitle = "Find which mod causes it in a Minecraft modpack · jdx",
             ),
             DocSource(
                 "docs/guide/minecraft-mixin-targets.md",
