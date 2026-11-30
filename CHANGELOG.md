@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.8.2 (2026-11-30)
+
 - `jdx resources` takes a glob (issue #166). A pattern with `*` or `?` was
   matched as a substring, so `jdx resources '*.mixins.json'` found nothing.
   Now `*` and `?` stay inside one path segment, `**` crosses `/`, and a glob
