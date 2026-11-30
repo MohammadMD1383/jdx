@@ -152,4 +152,32 @@ class ExpandJarSpecTest {
         val dir = tempDir.resolve("empty").also { Files.createDirectories(it) }
         JdxService.expandJarSpec(dir.toString(), tempDir.toString()) shouldBe listOf(dir)
     }
+
+    @Test
+    fun `a pasted classpath string reads as its parts in order`() {
+        val b = jar(tempDir.resolve("libs"), "b.jar")
+        val a = jar(tempDir.resolve("libs"), "a.jar")
+        val classes = tempDir.resolve("classes").also { Files.createDirectories(it) }
+        val sep = java.io.File.pathSeparator
+        val spec = "$b$sep$classes$sep$sep$a"
+        JdxService.expandJarSpec(spec, tempDir.toString()) shouldBe listOf(b, classes, a)
+    }
+
+    @Test
+    fun `a classpath string with a missing part is still no such artifact`() {
+        val a = jar(tempDir.resolve("libs"), "a.jar")
+        val sep = java.io.File.pathSeparator
+        shouldThrow<ArtifactReadException> {
+            JdxService.expandJarSpec("$a${sep}${tempDir.resolve("missing.jar")}", tempDir.toString())
+        }
+    }
+
+    @Test
+    fun `classpath parts honour an injected separator and tilde`() {
+        val home = tempDir.resolve("home")
+        val a = jar(home.resolve("lib"), "a.jar")
+        val b = jar(home.resolve("lib"), "b.jar")
+        JdxService.classpathParts("~/lib/a.jar;~/lib/b.jar", home.toString(), ';') shouldBe listOf(a, b)
+        JdxService.classpathParts("~/lib/a.jar", home.toString(), ';') shouldBe null
+    }
 }
