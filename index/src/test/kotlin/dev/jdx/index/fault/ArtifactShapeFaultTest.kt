@@ -106,6 +106,22 @@ class ArtifactShapeFaultTest {
     }
 
     @Test
+    fun `resolve lists a corrupt class with its read warning, not not-found`(@TempDir temp: Path) {
+        val jar = ArtifactTestJars.craftJar(
+            temp.resolve("broken.jar"),
+            mapOf("com/example/Broken.class" to "this is not a class file".toByteArray()),
+        )
+        for (query in listOf("Broken", "com.example.Broken")) {
+            val captured = FaultSupport.captureStreams { JdxService.resolve(query, FaultSupport.rootsOf(jar)) }
+            captured.value.exitCode shouldBe 0
+            val rendered = FaultSupport.renderBoth(captured.value, "resolve")
+            rendered.text shouldContain "class com.example.Broken  broken.jar"
+            rendered.text shouldContain "warning CORRUPT_CLASS"
+            rendered.json shouldContain "CORRUPT_CLASS"
+        }
+    }
+
+    @Test
     fun `a corrupt neighbour does not fail the honest class`(@TempDir temp: Path) {
         val goodEntry = "dev/jdx/fixtures/Generics.class"
         val jar = ArtifactTestJars.craftJar(
