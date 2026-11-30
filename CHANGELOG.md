@@ -28,7 +28,6 @@
   a launcher's `-cp` prints it. Before, it exited 5 with `no such artifact`.
   The value is split only when it names no file itself and every part exists,
   so a typo still reads as `no such artifact`. Parts keep their order.
-
 - `--jars` on a folder of jars reads the jars inside it (issue #164). Before,
   `--jars mods` opened a Minecraft `mods/` folder as a class directory and
   every query answered `not found`. A folder that holds `.jar`/`.zip` files
