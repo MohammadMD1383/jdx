@@ -38,7 +38,8 @@ import org.objectweb.asm.tree.MethodNode
  *
  * Errors are values ([ClassReadResult]), never exceptions: a corrupt entry yields
  * [WarningCode.CORRUPT_CLASS], a too-new entry yields
- * [WarningCode.UNSUPPORTED_CLASS_VERSION], a name the model cannot represent
+ * [WarningCode.UNSUPPORTED_CLASS_VERSION] (only when ASM itself cannot parse that major;
+ * the running JDK's version does not matter, nothing is loaded), a name the model cannot represent
  * (an empty `$`-separated segment — JFR `Exception$JB$$Assertion` and friends,
  * T-065) yields [WarningCode.UNNAMEABLE_CLASS], and in every case the rest of
  * the artifact survives — the caller keeps reading the jar.
@@ -50,7 +51,7 @@ public sealed interface ClassReadResult {
         public val warnings: List<Warning> = emptyList(),
     ) : ClassReadResult
 
-    /** The class file's major version is newer than the running JDK understands. */
+    /** The class file's major version is newer than the bundled ASM can parse. */
     public data class UnsupportedVersion(public val warning: Warning) : ClassReadResult
 
     /** The bytes are not a parseable class file — skipped, the artifact survives. */
@@ -97,16 +98,8 @@ public object AsmClassReader {
             return corrupt(sourceHint, null, "missing the CAFEBABE magic")
         }
         val major = ((bytes[6].toInt() and 0xFF) shl 8) or (bytes[7].toInt() and 0xFF)
-        val runtimeMajor = runtimeMajorVersion()
-        if (major > runtimeMajor) {
-            return ClassReadResult.UnsupportedVersion(
-                Warning(
-                    WarningCode.UNSUPPORTED_CLASS_VERSION,
-                    "class file major version $major is newer than the running JDK " +
-                        "(${Runtime.version().feature()}, major $runtimeMajor): $sourceHint",
-                ),
-            )
-        }
+        // No running-JDK gate: ASM parses bytes and nothing is ever loaded (D-017), so a
+        // Java 25 mod jar reads fine on JDK 21. ASM alone decides what is too new (below).
         return try {
             val node = ClassNode()
             // SKIP_FRAMES drops StackMapTable frames (indexing needs no control flow),
@@ -114,8 +107,8 @@ public object AsmClassReader {
             ClassReader(bytes).accept(node, ClassReader.SKIP_FRAMES)
             ClassReadResult.Ok(mapClass(node, partResolver))
         } catch (unsupported: IllegalArgumentException) {
-            // ASM lags the running JDK: it rejects majors it has no Opcodes for even when
-            // the pre-check above passed. Same graceful path, never a throw.
+            // ASM rejects majors it has no Opcodes for (newer than ASM itself knows).
+            // Same graceful path, never a throw.
             if ((unsupported.message ?: "").contains("Unsupported class file major version")) {
                 ClassReadResult.UnsupportedVersion(
                     Warning(
