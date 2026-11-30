@@ -21,7 +21,7 @@ The docs build has no modpack, so the recipes on this page are bash blocks and a
 
 ## Which mod logs this message?
 
-`literals` searches string constants in bytecode: `LDC` loads, `String` constants, and `.properties` keys and values. Paste a fixed part of the log line, without the variable parts.
+`literals` searches string constants in bytecode: `LDC` loads, `String` constants, `.properties` keys and values, and Minecraft lang files. Paste a fixed part of the log line, without the variable parts. The same command finds which mod names an item or block: `jdx literals 'Ruby Gem' --jars mods --no-jdk` prints a `lang` row with the mod's translation key.
 
 ```bash
 jdx literals 'Failed to load config' --jars 'mods/*.jar' --no-jdk

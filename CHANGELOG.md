@@ -13,6 +13,12 @@
   lookups add a `hint:` line under `not found`: Minecraft classes are in the
   game jar, not in mods, so add the Loom-mapped jar with `--jars`; jdx does not
   remap. The hint is the `detail` of the not-found error, in text and JSON.
+- `jdx literals` reads Minecraft lang files (issue #172). Keys and text in
+  `assets/<namespace>/lang/*.json` now match, reported as
+  `lang assets/<ns>/lang/en_us.json#item.<ns>.ruby` plus the text, so
+  `jdx literals 'Ruby Gem' --jars mods` names the mod and the translation key
+  behind an in-game name. Non-string values are skipped; a malformed file is
+  skipped, never an error. MCP `jdx_literals` too.
 
 - `--jars` on a folder of jars reads the jars inside it (issue #164). Before,
   `--jars mods` opened a Minecraft `mods/` folder as a class directory and

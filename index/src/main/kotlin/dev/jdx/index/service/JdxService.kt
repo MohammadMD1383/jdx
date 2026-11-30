@@ -166,6 +166,7 @@ import dev.jdx.index.maven.MavenResolveFn
 import dev.jdx.index.maven.MavenResolver
 import dev.jdx.index.maven.productionMavenResolve
 import dev.jdx.index.refs.LiteralExtractor
+import dev.jdx.index.refs.LangJsonLiteralExtractor
 import dev.jdx.index.refs.PropertiesLiteralExtractor
 import dev.jdx.index.refs.ReferenceExtractor
 import java.nio.file.FileSystems
@@ -4920,10 +4921,30 @@ public object JdxService {
                     continue
                 }
                 for (path in open.root.resourceEntryPaths()) {
-                    if (!PropertiesLiteralExtractor.isPropertiesPath(path)) continue
+                    val isLang = LangJsonLiteralExtractor.isLangPath(path)
+                    if (!isLang && !PropertiesLiteralExtractor.isPropertiesPath(path)) continue
                     val bytes = try {
                         open.root.openResource(path).use { it.readBytes() }
                     } catch (_: Exception) {
+                        continue
+                    }
+                    if (isLang) {
+                        // Minecraft lang files (issue #172): translation keys and
+                        // the in-game text, reported as `lang path#key`.
+                        for (occurrence in LangJsonLiteralExtractor.extract(path, bytes)) {
+                            val keyMatches = matchesLiteralValue(pattern, occurrence.key, options)
+                            val valueMatches = matchesLiteralValue(pattern, occurrence.value, options)
+                            if (!keyMatches && !valueMatches) continue
+                            hits.add(
+                                LiteralHit(
+                                    fromRef = "${occurrence.path}#${occurrence.key}",
+                                    artifact = rootLabel,
+                                    kind = "lang",
+                                    value = occurrence.value,
+                                    file = occurrence.path,
+                                ),
+                            )
+                        }
                         continue
                     }
                     for (occurrence in PropertiesLiteralExtractor.extract(path, bytes)) {
