@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.8.1 (2026-11-30)
+
 - `jdx resolve` lists a class it cannot parse instead of saying `not found`
   and suggesting the same name (issue #161). The row shows `class` and the
   jar, and the read warning (`CORRUPT_CLASS` or `UNSUPPORTED_CLASS_VERSION`)
@@ -12,6 +14,10 @@
   Nothing is loaded, so only the bundled ASM limits the version (up to Java
   27). `UNSUPPORTED_CLASS_VERSION` now means ASM cannot parse that class file.
   `--engine javap` still uses the running JDK's `javap`.
+- The website has a modpack guide, `/docs/minecraft-modpack/`: which mod logs
+  a message, ships a duplicate class, mixes into a class, or implements an
+  interface. Nested jar-in-jar libraries are not opened, and jdx does not
+  remap.
 
 ## v1.8.0 (2026-11-26)
 
