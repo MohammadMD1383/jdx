@@ -1422,6 +1422,8 @@ public object JdxService {
             val path = try {
                 Path.of(expanded)
             } catch (e: InvalidPathException) {
+                // A pasted classpath may not parse as one path (Windows).
+                classpathParts(expanded, userHome)?.let { return it }
                 throw ArtifactReadException("artifact read error: no such artifact: $spec")
             }
             if (!path.isRegularFile() && !path.isDirectory()) {
