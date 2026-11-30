@@ -12,7 +12,7 @@ public enum class WarningCode {
     /** The same FQN appears in more than one artifact (shading/relocation). */
     DUPLICATE_FQN,
 
-    /** A class file's major version is newer than the running JDK understands. */
+    /** A class file's major version is newer than the bundled ASM can parse (the running JDK does not matter). */
     UNSUPPORTED_CLASS_VERSION,
 
     /** A class file failed to parse — skipped, the rest of the artifact survives. */

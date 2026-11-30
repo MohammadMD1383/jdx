@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- jdx reads class files newer than the JDK it runs on (issue #158). A Java 25
+  mod jar, such as current Fabric API modules for Minecraft 26.x, now answers
+  `members`, `signature`, `hierarchy`, `usages` and `literals` on JDK 21.
+  Nothing is loaded, so only the bundled ASM limits the version (up to Java
+  27). `UNSUPPORTED_CLASS_VERSION` now means ASM cannot parse that class file.
+  `--engine javap` still uses the running JDK's `javap`.
+
 ## v1.8.0 (2026-11-26)
 
 - The website has a blog. `/blog/` lists posts newest first. Each post is its own

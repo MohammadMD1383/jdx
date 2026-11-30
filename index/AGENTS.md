@@ -159,8 +159,9 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
 - Sample corpus classes through `ArtifactLoader`, never raw zip entries
   (multi-release `module-info` isn't addressable). `ZipFile` reads don't verify CRCs —
   corrupt framing (zeroed zlib header), not entry bytes, to pin read-failure branches.
-- Indexer benchmarks must run under the *runtime* JDK, not the toolchain JDK, or every
-  newer class warns `UNSUPPORTED_CLASS_VERSION` and measures zero.
+- The class-file version limit is ASM's, never the running JDK's (issue #158): nothing is
+  loaded, so a Java 25 jar indexes on JDK 21. `UNSUPPORTED_CLASS_VERSION` means ASM itself
+  rejected the major. Multi-release *variant selection* still follows the running JDK.
 - `diff`'s `--repo` ordering is spelled twice: `JdxService.diffRepoBaseUrls` here and
   `ReadCommandSupport.buildRepoBaseUrls` in `cli`, because `cli` sits *above* `index` and
   cannot be called from it. If that helper ever moves down, delete this copy — do not add

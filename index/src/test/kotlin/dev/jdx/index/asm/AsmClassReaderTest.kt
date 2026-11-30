@@ -277,17 +277,29 @@ class AsmClassReaderTest {
     }
 
     @Test
-    fun `a major version newer than the running jdk is unsupported not corrupt`() {
-        val valid = buildClass("com/example/Future") { }
-        val future = valid.copyOf()
-        val major = AsmClassReader.runtimeMajorVersion() + 1
-        future[6] = ((major ushr 8) and 0xFF).toByte()
-        future[7] = (major and 0xFF).toByte()
-        val result = AsmClassReader.read(future, "Future.class")
+    fun `a major version newer than the running jdk still parses when ASM knows it`() {
+        // Minecraft 26.x mods ship Java 25 (major 69) class files; jdx on JDK 21 must still
+        // read them — bytes are parsed by ASM, nothing is loaded (D-017).
+        val major = maxOf(AsmClassReader.runtimeMajorVersion() + 1, Opcodes.V25)
+        if (major > Opcodes.V27) return // the running JDK is already past this ASM's range
+        val result = AsmClassReader.read(withMajor(buildClass("com/example/Future") { }, major), "Future.class")
+        val ok = result.shouldBeInstanceOf<ClassReadResult.Ok>()
+        ok.info.name.fqn shouldBe "com.example.Future"
+    }
+
+    @Test
+    fun `a major version newer than ASM can parse is unsupported not corrupt`() {
+        val result = AsmClassReader.read(withMajor(buildClass("com/example/Future") { }, 999), "Future.class")
         val unsupported = result.shouldBeInstanceOf<ClassReadResult.UnsupportedVersion>()
         val warning = unsupported.warning
         warning.code shouldBe WarningCode.UNSUPPORTED_CLASS_VERSION
         (warning.message.contains("Future.class")) shouldBe true
+        (warning.message.contains("999")) shouldBe true
+    }
+
+    private fun withMajor(bytes: ByteArray, major: Int): ByteArray = bytes.copyOf().also {
+        it[6] = ((major ushr 8) and 0xFF).toByte()
+        it[7] = (major and 0xFF).toByte()
     }
 
     @Test
