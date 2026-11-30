@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `jdx resolve` lists a class it cannot parse instead of saying `not found`
+  and suggesting the same name (issue #161). The row shows `class` and the
+  jar, and the read warning (`CORRUPT_CLASS` or `UNSUPPORTED_CLASS_VERSION`)
+  says why. Exit 0, like `search` and `ls`.
 - jdx reads class files newer than the JDK it runs on (issue #158). A Java 25
   mod jar, such as current Fabric API modules for Minecraft 26.x, now answers
   `members`, `signature`, `hierarchy`, `usages` and `literals` on JDK 21.

@@ -2174,11 +2174,14 @@ public object JdxService {
             val hits = mutableListOf<SearchHit>()
             if (memberPart == null) {
                 for (binary in typeBinaries) {
+                    // An entry that cannot be parsed (corrupt, or newer than ASM) is still a
+                    // candidate: list it as `class` like `ls`/`search`, and let the read warning
+                    // explain why — never "not found" with the same name as did-you-mean.
                     val kind = search.workspace.load(binary)?.kind
-                    if (kind == null) continue
+                    val word = if (kind == null) "class" else searchKindWord(kind)
                     for (artifact in scope.filter { it.binary == binary }.map { it.artifact }.distinct()) {
                         val packageName = binary.substringBeforeLast('.', "")
-                        hits.add(SearchHit(searchKindWord(kind), binary, artifact, packageName))
+                        hits.add(SearchHit(word, binary, artifact, packageName))
                     }
                 }
                 if (hits.isEmpty()) {
