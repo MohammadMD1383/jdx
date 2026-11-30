@@ -8,6 +8,11 @@
   without `/` also matches the file name: `'*.mixins.json'` lists every mixin
   config in a mods folder, and `--cat` takes a glob that matches one path.
   Patterns without `*` or `?` are still substrings. MCP `jdx_resources` too.
+- A missing `net.minecraft` or `com.mojang` class says where it lives (issue
+  #170). `show`, `members`, `body`, `hierarchy`, `resolve` and the other type
+  lookups add a `hint:` line under `not found`: Minecraft classes are in the
+  game jar, not in mods, so add the Loom-mapped jar with `--jars`; jdx does not
+  remap. The hint is the `detail` of the not-found error, in text and JSON.
 
 - `--jars` on a folder of jars reads the jars inside it (issue #164). Before,
   `--jars mods` opened a Minecraft `mods/` folder as a class directory and

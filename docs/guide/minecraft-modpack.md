@@ -15,7 +15,7 @@ jdx implementors net.fabricmc.api.ModInitializer --jars 'mods/*.jar' --jars "$LO
 
 A modpack is a folder of jars you did not write. When a log line, a crash, or a weird behaviour points at "some mod", the usual move is to unzip jars or bisect the folder by removing half the mods. jdx reads the bytecode of every jar in the folder at once and prints the jar on each row. It needs JDK 21 or later; install it with the [one-line installer](installation.md). Reading one mod in depth (members, source, a decompiled method) is [Inspect a Minecraft mod jar](minecraft-mods.md).
 
-jdx does not remap. It answers in the names stored in each jar. Mods built for an obfuscated Minecraft version usually ship intermediary or SRG names (`class_1297`), so query those names, or pass the Loom-mapped Minecraft jar with `--jars` when you need the game's own classes. A `diff` only means something within one mapping namespace.
+jdx does not remap. It answers in the names stored in each jar. Mods built for an obfuscated Minecraft version usually ship intermediary or SRG names (`class_1297`), so query those names, or pass the Loom-mapped Minecraft jar with `--jars` when you need the game's own classes. A `diff` only means something within one mapping namespace. A `not found` for a `net.minecraft` class says so with a `hint:` line: the game jar is missing from `--jars`.
 
 The docs build has no modpack, so the recipes on this page are bash blocks and are not executed.
 
