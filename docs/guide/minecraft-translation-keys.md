@@ -1,6 +1,6 @@
 # Find which mod adds an item, block, or translation key in Minecraft
 
-Find which mod in a Minecraft modpack adds an item or block by its in-game name, which mod owns a translation key, and which mod shows a raw key instead of text, with jdx from the terminal.
+Find which mod in a Minecraft modpack adds an item or block by its in-game name, or which mod owns a translation key, with jdx from the terminal.
 
 ## Quick answer
 

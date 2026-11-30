@@ -114,7 +114,7 @@ object SiteManifest {
                 "docs/guide/minecraft-translation-keys.md",
                 "docs/minecraft-translation-keys/",
                 navTitle = "Items & translation keys",
-                headTitle = "Find which Minecraft mod adds an item or translation key · jdx",
+                headTitle = "Find which Minecraft mod adds an item or key · jdx",
             ),
             DocSource(
                 "docs/guide/minecraft-mixin-targets.md",

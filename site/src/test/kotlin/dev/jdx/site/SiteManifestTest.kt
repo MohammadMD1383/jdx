@@ -77,7 +77,7 @@ class SiteManifestTest {
             Expect(
                 "docs/guide/minecraft-translation-keys.md",
                 "Find which mod adds an item, block, or translation key in Minecraft",
-                "Find which Minecraft mod adds an item or translation key",
+                "Find which Minecraft mod adds an item or key",
             ),
             Expect(
                 "docs/guide/jd-gui-alternative.md",
