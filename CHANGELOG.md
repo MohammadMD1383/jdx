@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `--jars` on a folder of jars reads the jars inside it (issue #164). Before,
+  `--jars mods` opened a Minecraft `mods/` folder as a class directory and
+  every query answered `not found`. A folder that holds `.jar`/`.zip` files
+  directly inside and no `.class` file below it now reads as those jars, the
+  same as `--jars 'mods/*.jar'`. Jars in subfolders are not opened. A class
+  directory reads as before.
+
 ## v1.8.1 (2026-11-30)
 
 - `jdx resolve` lists a class it cannot parse instead of saying `not found`
