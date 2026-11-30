@@ -137,12 +137,12 @@ Reference: [`literals`](https://mohammadmd1383.github.io/jdx/docs/reference/lite
 
 ## Mod metadata
 
-`resources` lists non-class paths. The pattern is a substring of the entry path. `--cat` prints the unique match as text.
+`resources` lists non-class paths. The pattern is a substring of the entry path, or a glob when it has `*` or `?` (`'*.mixins.json'` matches the file name at any depth). `--cat` prints the unique match as text.
 
 ```bash
 jdx resources fabric.mod.json --cat --jars "$MOD_JAR" --no-jdk
 jdx resources mods.toml --cat --jars "$MOD_JAR" --no-jdk
-jdx resources mixins.json --jars "$MOD_JAR" --no-jdk
+jdx resources '*.mixins.json' --jars "$MOD_JAR" --no-jdk
 ```
 
 Two or more matches exit 2 and list `path --in artifact` candidates. Tighten the pattern, or add `--in 'example*.jar'`, then `--cat` that one path. `--max-lines` caps the text (default 200). Binary payloads are not dumped. A lang file is the same command: `jdx resources en_us.json --cat --jars "$MOD_JAR" --no-jdk` when that path is unique.

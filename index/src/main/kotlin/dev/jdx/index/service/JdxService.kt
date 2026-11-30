@@ -5666,6 +5666,42 @@ public object JdxService {
         }
     }
 
+    /**
+     * A `resources` pattern with `*` or `?` is a glob, not a substring
+     * (issue #166): `'*.mixins.json'` used to match nothing because no path
+     * contains a literal `*`. Never under `--regex`.
+     */
+    internal fun isResourceGlob(pattern: String): Boolean =
+        pattern.any { it == '*' || it == '?' }
+
+    /**
+     * Glob match for one resource path: `*` and `?` stay inside one path
+     * segment, `**` crosses `/`. A glob without `/` matches the file name as
+     * well as the whole path, so `'*.mixins.json'` finds a mixin config at
+     * any depth. Every other character is literal. Pure, never throws.
+     */
+    internal fun matchesResourceGlob(glob: String, path: String, ignoreCase: Boolean): Boolean {
+        val regex = buildString {
+            var i = 0
+            while (i < glob.length) {
+                val c = glob[i]
+                when {
+                    c == '*' && i + 1 < glob.length && glob[i + 1] == '*' -> {
+                        append(".*")
+                        i++
+                    }
+                    c == '*' -> append("[^/]*")
+                    c == '?' -> append("[^/]")
+                    else -> append(Regex.escape(c.toString()))
+                }
+                i++
+            }
+        }
+        val compiled = if (ignoreCase) Regex(regex, RegexOption.IGNORE_CASE) else Regex(regex)
+        if (compiled.matches(path)) return true
+        return '/' !in glob && compiled.matches(path.substringAfterLast('/'))
+    }
+
     /** Pattern match for one resource path. Never throws. */
     private fun matchesResourcePattern(
         pattern: String,
@@ -5673,6 +5709,7 @@ public object JdxService {
         options: ResourceOptions,
     ): Boolean {
         if (options.regex) return SymbolSearch.matchesRegex(pattern, path)
+        if (isResourceGlob(pattern)) return matchesResourceGlob(pattern, path, options.ignoreCase)
         return if (options.ignoreCase) {
             path.contains(pattern, ignoreCase = true)
         } else {

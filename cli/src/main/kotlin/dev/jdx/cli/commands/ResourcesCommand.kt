@@ -48,7 +48,9 @@ class ResourcesCommand(
         "List non-class resource paths across the workspace's binary roots " +
             "(META-INF, .properties, versioned META-INF/versions/… copies, …). " +
             "With no pattern, every resource is shown; with a pattern, match " +
-            "the entry path (substring by default). --cat prints the unique " +
+            "the entry path (substring by default; a pattern with * or ? is a " +
+            "glob, and without / it also matches the file name, e.g. " +
+            "'*.mixins.json'). --cat prints the unique " +
             "match's text contents (binary payloads refuse to dump bytes; " +
             "ambiguous matches exit 2). --max-lines caps --cat text lines " +
             "(default 200). --regex treats the pattern as a Java regex; " +
@@ -57,7 +59,7 @@ class ResourcesCommand(
             "50). Exits 1 when nothing matches."
 
     private val pattern by argument(
-        help = "Optional substring (or --regex pattern) matched against " +
+        help = "Optional substring, glob (* or ?), or --regex pattern matched against " +
             "resource entry paths. Omit to list every non-class resource " +
             "(listing mode). Required with --cat.",
     ).optional()
