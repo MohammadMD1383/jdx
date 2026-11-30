@@ -190,6 +190,7 @@ class ProductPages(
             Triple("docs/jd-gui-alternative/", "JD-GUI alternative: decompile a jar without a GUI", "A command line Java decompiler for one class, a search, or one method."),
             Triple("docs/minecraft-mods/", "Inspect a Minecraft mod jar", "Members, source, and a decompiled method, without remapping."),
             Triple("docs/minecraft-modpack/", "Find which mod causes it in a Minecraft modpack", "Which jar logs a message, ships a duplicate class, or mixes into a class."),
+            Triple("docs/minecraft-translation-keys/", "Find which mod adds an item, block, or translation key", "Search in-game names and lang keys across a mods folder."),
             Triple("docs/minecraft-mixin-targets/", "Find a Mixin target in Minecraft from the terminal", "Mixin target method, method descriptor, and injection point."),
             Triple("docs/minecraft-version-diff/", "See what changed between two Minecraft or mod versions with jdx diff", "Public API changes between two mapped jars, then one member."),
             Triple("docs/java-mcp-server/", "Java MCP server for JVM bytecode", "Typed tools for Claude Code, Cursor, and Codex."),

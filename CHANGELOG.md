@@ -19,6 +19,10 @@
   `jdx literals 'Ruby Gem' --jars mods` names the mod and the translation key
   behind an in-game name. Non-string values are skipped; a malformed file is
   skipped, never an error. MCP `jdx_literals` too.
+- The website has a guide for finding which mod adds an item, block or
+  translation key, `/docs/minecraft-translation-keys/`: search an in-game
+  name or a key with `literals`, explain a raw key shown in game, and read a
+  mod's lang file with `resources`.
 
 - `--jars` on a folder of jars reads the jars inside it (issue #164). Before,
   `--jars mods` opened a Minecraft `mods/` folder as a class directory and
