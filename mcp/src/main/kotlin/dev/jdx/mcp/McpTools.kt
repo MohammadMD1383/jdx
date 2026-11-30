@@ -975,7 +975,9 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
             """
             Returns string constants that contain query: bytecode LDC loads, String field
             ConstantValue entries, and .properties resource keys and values. A properties hit is
-            reported as prop path#key with the property value.
+            reported as prop path#key with the property value. Minecraft lang files
+            (assets/<namespace>/lang/*.json) are read too: a hit is lang path#key with the
+            translated text.
             Use it to find a literal such as a message key or a URL fragment. Use jdx_search to find
             symbols by name, and jdx_resources to list resource paths rather than property text.
             Substring match by default. regex true treats query as a Java regex. ignoreCase applies

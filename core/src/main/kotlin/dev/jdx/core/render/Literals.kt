@@ -10,7 +10,7 @@ public const val DEFAULT_LITERALS_LIMIT: Int = 50
  * One string-constant hit (issue #86): the owning member's canonical ref (or
  * `path#key` for a `.properties` entry), the artifact holding it, the kind
  * word (`ldc` for a method-body load, `const` for a field `ConstantValue`,
- * `prop` for a properties-file entry), the matched string value, and optional
+ * `prop` for a properties-file entry, `lang` for a Minecraft lang-file entry), the matched string value, and optional
  * `SourceFile`/`LineNumberTable` location when the class retains debug info
  * (for `prop`, [file] is the resource path and [line] is null).
  *

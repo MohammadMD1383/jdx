@@ -155,4 +155,27 @@ class LiteralsServiceTest {
         // Ensure the temp path is gone after the suite (hygiene).
         Files.exists(jar) shouldBe true
     }
+
+    @Test
+    fun `minecraft lang files answer by key and by in-game text`(@TempDir dir: Path) {
+        val jar = dir.resolve("examplemod.jar")
+        java.util.zip.ZipOutputStream(Files.newOutputStream(jar)).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("assets/examplemod/lang/en_us.json"))
+            zip.write("{\"item.examplemod.ruby\": \"Ruby Gem\", \"x\": 1}".toByteArray())
+            zip.closeEntry()
+            zip.putNextEntry(java.util.zip.ZipEntry("fabric.mod.json"))
+            zip.write("{\"name\": \"Ruby Gem\"}".toByteArray())
+            zip.closeEntry()
+        }
+        for (query in listOf("Ruby Gem", "item.examplemod")) {
+            val listing = (JdxService.literals(query, roots(jar)) as JdxService.ServiceOutcome.LiteralList).listing
+            listing.hits.shouldHaveSize(1)
+            val hit = listing.hits.single()
+            hit.kind shouldBe "lang"
+            hit.fromRef shouldBe "assets/examplemod/lang/en_us.json#item.examplemod.ruby"
+            hit.value shouldBe "Ruby Gem"
+            hit.file shouldBe "assets/examplemod/lang/en_us.json"
+            listing.renderText() shouldContain "lang assets/examplemod/lang/en_us.json#item.examplemod.ruby  \"Ruby Gem\""
+        }
+    }
 }
