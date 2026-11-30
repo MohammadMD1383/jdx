@@ -4,7 +4,7 @@ Find which mod in a Minecraft modpack logs a message, ships a duplicate class, m
 
 ## Quick answer
 
-Point `--jars` at the mods folder with a quoted glob, add `--no-jdk`, and ask one question per command. Every row names the jar, so the answer is the mod file. Nothing is loaded or run.
+Point `--jars` at the mods folder (`--jars mods` or the quoted glob `--jars 'mods/*.jar'`; both read every jar directly inside it), add `--no-jdk`, and ask one question per command. Every row names the jar, so the answer is the mod file. Nothing is loaded or run.
 
 ```bash
 jdx literals 'Failed to load config' --jars 'mods/*.jar' --no-jdk

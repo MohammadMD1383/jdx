@@ -127,4 +127,29 @@ class ExpandJarSpecTest {
             (expanded.startsWith("/fake/home/")) shouldBe true
         }
     }
+
+    @Test
+    fun `a folder of jars reads as the jars directly inside it`() {
+        val mods = tempDir.resolve("mods")
+        val b = jar(mods, "b-mod.jar")
+        val a = jar(mods, "a-mod.JAR")
+        jar(mods.resolve("nested"), "deep.jar")
+        Files.writeString(mods.resolve("readme.txt"), "not a jar")
+        JdxService.expandJarSpec(mods.toString(), tempDir.toString()) shouldBe listOf(a, b)
+    }
+
+    @Test
+    fun `a class directory that also holds a jar stays one class directory`() {
+        val dir = tempDir.resolve("out")
+        jar(dir, "extra.jar")
+        Files.createDirectories(dir.resolve("com/example"))
+        Files.write(dir.resolve("com/example/A.class"), byteArrayOf(0xCA.toByte(), 0xFE.toByte()))
+        JdxService.expandJarSpec(dir.toString(), tempDir.toString()) shouldBe listOf(dir)
+    }
+
+    @Test
+    fun `an empty folder stays a class directory`() {
+        val dir = tempDir.resolve("empty").also { Files.createDirectories(it) }
+        JdxService.expandJarSpec(dir.toString(), tempDir.toString()) shouldBe listOf(dir)
+    }
 }

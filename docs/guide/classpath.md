@@ -11,7 +11,7 @@ The running JDK's standard library is on every classpath (through `jrt:/`), pair
 
 | Flag | Adds |
 |---|---|
-| `--jars <path\|glob\|dir>` | jar files, class directories or globs (repeatable) |
+| `--jars <path\|glob\|dir>` | jar files, class directories, folders of jars or globs (repeatable) |
 | `--coord g:a:v` | a Maven artifact, plus its `-sources.jar` when available (repeatable) |
 | `--fetch` | permission to download `--coord` artifacts; without it, only local caches are used |
 | `--repo <url>` | an extra Maven repository, tried before Maven Central (repeatable) |
@@ -28,6 +28,12 @@ exits 3 with a hint to quote it — or repeat the flag per path:
 jdx outline PluginUtils --jars "$HOME/.../lib/*.jar"
 jdx outline PluginUtils --jars a.jar --jars b.jar
 ```
+
+**A folder of jars.** A folder that holds jars directly inside it and no `.class`
+files, such as a Minecraft `mods/` folder or a `libs/` folder, reads as those jars:
+`--jars mods` is the same as `--jars 'mods/*.jar'`. Jars in subfolders are not
+opened; use a glob such as `'mods/**.jar'` for those. A folder with `.class` files
+anywhere below it is still one class directory.
 
 ```console exec max-lines=8
 $ jdx ls com.google.gson.stream --coord com.google.code.gson:gson:2.14.0

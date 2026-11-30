@@ -1426,6 +1426,10 @@ public object JdxService {
             if (!path.isRegularFile() && !path.isDirectory()) {
                 throw ArtifactReadException("artifact read error: no such artifact: $spec")
             }
+            if (path.isDirectory()) {
+                val jars = jarsOfJarFolder(path)
+                if (jars.isNotEmpty()) return jars
+            }
             return listOf(path)
         }
         // Slash-normalised before any string math: on Windows the absolute
@@ -1498,6 +1502,36 @@ public object JdxService {
         } else {
             spec
         }
+
+    /**
+     * A folder of jars, such as a Minecraft `mods/` folder or a `libs/`
+     * folder, read as the jars directly inside it (issue #164). Before this,
+     * `--jars mods` opened the folder as a class directory and answered
+     * nothing, because it holds no `.class` files. The rule only applies when
+     * [dir] holds at least one `.jar`/`.zip` directly inside and no `.class`
+     * file anywhere below it, so a real class directory never changes. Jars
+     * in subfolders are not opened; use a recursive glob for those.
+     * String sorted, like glob hits. Empty when the rule does not apply.
+     */
+    internal fun jarsOfJarFolder(dir: Path): List<Path> {
+        val jars = try {
+            Files.list(dir).use { entries -> entries.filter { isJarFile(it) }.toList() }
+        } catch (e: java.io.IOException) {
+            return emptyList()
+        }
+        if (jars.isEmpty()) return emptyList()
+        val hasClasses = try {
+            Files.walk(dir).use { walk ->
+                walk.anyMatch { it.fileName.toString().endsWith(".class") && it.isRegularFile() }
+            }
+        } catch (e: java.io.IOException) {
+            true
+        } catch (e: java.io.UncheckedIOException) {
+            true
+        }
+        if (hasClasses) return emptyList()
+        return jars.sortedBy { it.toString() }
+    }
 
     private fun hasGlobChars(spec: String): Boolean =
         spec.any { it == '*' || it == '?' || it == '[' || it == '{' }
