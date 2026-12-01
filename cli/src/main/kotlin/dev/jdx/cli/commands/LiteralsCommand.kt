@@ -45,7 +45,7 @@ class LiteralsCommand(
         "Search string constants across the workspace's bytecode roots: every " +
             "LDC string load and String field ConstantValue whose value matches " +
             "<text>, plus every .properties key/value and Minecraft lang-file " +
-            "(assets/<ns>/lang/*.json) key/value that matches (substring by " +
+            "(assets/<ns>/lang/*.json or *.lang) key/value that matches (substring by " +
             "default). --regex treats <text> as a Java regex; --ignore-case folds " +
             "substring matches (put (?i) in a --regex pattern). --in/--exclude " +
             "filter by artifact label; --limit caps rows (default 50). Exits 1 " +

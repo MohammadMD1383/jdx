@@ -6,11 +6,17 @@ import dev.jdx.index.artifact.ResourceEntries
  * Extracts translation key/value pairs from Minecraft language files
  * (`assets/<namespace>/lang/<locale>.json`, issue #172) for `jdx literals`.
  *
- * A lang file is one flat JSON object of string keys to string values, so a
- * small reader is enough: no JSON dependency, no nesting. Non-string values
- * are skipped. Anything that is not a well-formed flat object degrades to
- * an empty list, never a throw. Entries are first-wins deduplicated per key
- * and sorted by key, then value.
+ * A JSON lang file is one flat JSON object of string keys to string values,
+ * so a small reader is enough: no JSON dependency, no nesting. Non-string
+ * values are skipped. Anything that is not a well-formed flat object degrades
+ * to an empty list, never a throw.
+ *
+ * Pre-1.13 `.lang` files (`assets/<namespace>/lang/<locale>.lang`, issue
+ * #181) are `key=value` lines, read the way Minecraft 1.12 reads them: split
+ * on the first `=`, no escapes, value kept as written; blank lines, `#`
+ * comment lines and lines without `=` are skipped.
+ *
+ * Entries are first-wins deduplicated per key and sorted by key, then value.
  */
 public object LangJsonLiteralExtractor {
 
@@ -22,26 +28,35 @@ public object LangJsonLiteralExtractor {
     )
 
     /**
-     * `true` for `assets/<namespace>/lang/<file>.json` (case-insensitive
-     * `.json`), at the jar root or under `META-INF/versions/N/`.
+     * `true` for `assets/<namespace>/lang/<file>.json` or `<file>.lang`
+     * (case-insensitive extension), at the jar root or under
+     * `META-INF/versions/N/`.
      */
     public fun isLangPath(path: String): Boolean {
-        if (!path.endsWith(".json", ignoreCase = true)) return false
+        val extensionLength = when {
+            path.endsWith(".json", ignoreCase = true) -> ".json".length
+            path.endsWith(".lang", ignoreCase = true) -> ".lang".length
+            else -> return false
+        }
         val segments = path.split('/')
         if (segments.size < 4) return false
         val n = segments.size
         return segments[n - 4] == "assets" && segments[n - 2] == "lang" &&
-            segments[n - 3].isNotEmpty() && segments[n - 1].length > ".json".length
+            segments[n - 3].isNotEmpty() && segments[n - 1].length > extensionLength
     }
 
     /** Parses [bytes] at [path]. Never throws; malformed text yields an empty list. */
     public fun extract(path: String, bytes: ByteArray): List<LangOccurrence> {
         if (!isLangPath(path)) return emptyList()
         val text = ResourceEntries.decodeText(bytes) ?: return emptyList()
-        val pairs = try {
-            FlatObjectReader(text).read()
-        } catch (_: MalformedLang) {
-            return emptyList()
+        val pairs = if (path.endsWith(".lang", ignoreCase = true)) {
+            readKeyValueLines(text)
+        } else {
+            try {
+                FlatObjectReader(text).read()
+            } catch (_: MalformedLang) {
+                return emptyList()
+            }
         }
         val hits = LinkedHashMap<String, LangOccurrence>()
         for ((key, value) in pairs) {
@@ -49,6 +64,19 @@ public object LangJsonLiteralExtractor {
             hits[key] = LangOccurrence(path = path, key = key, value = value)
         }
         return hits.values.sortedWith(compareBy({ it.key }, { it.value }))
+    }
+
+    /** Reads pre-1.13 `key=value` lines (issue #181); never throws. */
+    private fun readKeyValueLines(text: String): List<Pair<String, String>> {
+        val out = mutableListOf<Pair<String, String>>()
+        for (rawLine in text.removePrefix("\uFEFF").lineSequence()) {
+            val line = rawLine.removeSuffix("\r")
+            if (line.isBlank() || line.trimStart().startsWith("#")) continue
+            val separator = line.indexOf('=')
+            if (separator <= 0) continue
+            out.add(line.substring(0, separator).trim() to line.substring(separator + 1))
+        }
+        return out
     }
 
     private class MalformedLang : Exception()

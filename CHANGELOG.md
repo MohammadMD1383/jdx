@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `jdx literals` reads pre-1.13 Minecraft `.lang` files (issue #181). Keys and
+  text in `assets/<namespace>/lang/*.lang` (`key=value` lines, as 1.12.2 mods
+  ship them) now match like JSON lang files, reported as
+  `lang assets/<ns>/lang/en_US.lang#item.<ns>.ruby.name` plus the text. Blank
+  lines, `#` comments and lines without `=` are skipped; an unreadable file is
+  skipped, never an error. MCP `jdx_literals` too.
+
 ## v1.8.2 (2026-11-30)
 
 - `jdx resources` takes a glob (issue #166). A pattern with `*` or `?` was

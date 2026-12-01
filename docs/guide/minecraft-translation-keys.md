@@ -4,7 +4,7 @@ Find which mod in a Minecraft modpack adds an item or block by its in-game name,
 
 ## Quick answer
 
-Search the in-game name or the key with `literals` over the mods folder. Lang files (`assets/<namespace>/lang/*.json`) are read too, and every row names the jar.
+Search the in-game name or the key with `literals` over the mods folder. Lang files (`assets/<namespace>/lang/*.json`, and `*.lang` before 1.13) are read too, and every row names the jar.
 
 ```bash
 jdx literals 'Ruby Gem' --jars mods --no-jdk
@@ -69,7 +69,6 @@ Two or more matches under `--cat` exit 2 and list `path --in artifact` candidate
 ## Limits
 
 - Only lang files inside the jars are read. Resource packs and data packs in other folders are not, unless you pass them with `--jars`.
-- Old `.lang` files (Minecraft 1.12 and earlier) are not read; `.properties` files are.
 - Nested jar-in-jar libraries under `META-INF/jars/` are not opened.
 - jdx does not remap, so class names in code rows are the names the mod jar stores.
 
@@ -85,7 +84,7 @@ Run `jdx literals` with the key. Each `lang` row names the jar and the lang file
 
 ### Does jdx read Minecraft lang files?
 
-Yes. `jdx literals` reads every `assets/<namespace>/lang/*.json` file in the jars and matches both keys and text. Non-string values are skipped.
+Yes. `jdx literals` reads every `assets/<namespace>/lang/*.json` file in the jars and matches both keys and text. Non-string values are skipped. Old `.lang` files (Minecraft 1.12 and earlier) are read too: `key=value` lines, with `#` comments and blank lines skipped.
 
 ### Does jdx load or run the mods?
 
