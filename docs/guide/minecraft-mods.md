@@ -124,7 +124,7 @@ Reference: [`annotated`](https://mohammadmd1383.github.io/jdx/docs/reference/ann
 
 ## Strings and translation keys
 
-`literals` searches string constants: bytecode `LDC` loads, `String` field `ConstantValue`s, `.properties` keys and values, and the keys and text of JSON lang files (`assets/<namespace>/lang/*.json`). Translation keys embedded in code show up here, and so does the in-game name a lang file gives them.
+`literals` searches string constants: bytecode `LDC` loads, `String` field `ConstantValue`s, `.properties` keys and values, and the keys and text of lang files (`assets/<namespace>/lang/*.json`, and `*.lang` before 1.13). Translation keys embedded in code show up here, and so does the in-game name a lang file gives them.
 
 ```bash
 jdx literals 'item.minecraft.diamond' --jars "$MAPPED_JAR" --no-jdk

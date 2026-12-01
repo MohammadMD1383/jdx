@@ -178,4 +178,23 @@ class LiteralsServiceTest {
             listing.renderText() shouldContain "lang assets/examplemod/lang/en_us.json#item.examplemod.ruby  \"Ruby Gem\""
         }
     }
+
+    @Test
+    fun `pre-1_13 lang files answer by key and by in-game text`(@TempDir dir: Path) {
+        val jar = dir.resolve("oldmod.jar")
+        java.util.zip.ZipOutputStream(Files.newOutputStream(jar)).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("assets/oldmod/lang/en_US.lang"))
+            zip.write("# Old Mod\nitem.oldmod.ruby.name=Ruby Gem\n".toByteArray())
+            zip.closeEntry()
+        }
+        for (query in listOf("Ruby Gem", "item.oldmod")) {
+            val listing = (JdxService.literals(query, roots(jar)) as JdxService.ServiceOutcome.LiteralList).listing
+            listing.hits.shouldHaveSize(1)
+            val hit = listing.hits.single()
+            hit.kind shouldBe "lang"
+            hit.fromRef shouldBe "assets/oldmod/lang/en_US.lang#item.oldmod.ruby.name"
+            hit.value shouldBe "Ruby Gem"
+            hit.file shouldBe "assets/oldmod/lang/en_US.lang"
+        }
+    }
 }
