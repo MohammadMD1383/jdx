@@ -14,7 +14,7 @@ jdx resources 'assets/examplemod/lang/*.json' --jars mods --no-jdk
 
 A name shown in game usually comes from a lang file, not from code. The file maps a translation key such as `item.examplemod.ruby` to the text for one language. jdx reads those files straight from each jar, together with the string constants in the bytecode, so one command answers "which mod is this" without unzipping anything. It needs JDK 21 or later; install it with the [one-line installer](installation.md).
 
-`--jars mods` reads every jar directly inside the folder (the same as `--jars 'mods/*.jar'`). Nothing is loaded or run. jdx does not remap: keys and names are searched as stored in each jar.
+`--jars mods` reads every jar in the folder, including jars in subfolders such as `mods/client/`. Nothing is loaded or run. jdx does not remap: keys and names are searched as stored in each jar.
 
 The docs build has no modpack, so the recipes on this page are bash blocks and are not executed.
 

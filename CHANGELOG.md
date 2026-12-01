@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `--jars` on a folder of jars also reads the jars in its subfolders (issue
+  #177). `--jars mods` used to skip `mods/client/`, `mods/1.21/` and other
+  nested folders, so `literals`, `implementors` and `resolve` searched an
+  incomplete pack. A folder with no `.class` file anywhere below it now reads
+  every `.jar`/`.zip` at any depth, string sorted; symlinked folders are not
+  followed. A class directory reads as before, and `--jars 'mods/*.jar'` still
+  reads only the top level. Jars nested inside a jar are issue #176.
 - `jdx literals` reads pre-1.13 Minecraft `.lang` files (issue #181). Keys and
   text in `assets/<namespace>/lang/*.lang` (`key=value` lines, as 1.12.2 mods
   ship them) now match like JSON lang files, reported as

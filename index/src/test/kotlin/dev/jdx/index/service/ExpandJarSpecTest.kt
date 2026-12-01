@@ -133,9 +133,38 @@ class ExpandJarSpecTest {
         val mods = tempDir.resolve("mods")
         val b = jar(mods, "b-mod.jar")
         val a = jar(mods, "a-mod.JAR")
-        jar(mods.resolve("nested"), "deep.jar")
         Files.writeString(mods.resolve("readme.txt"), "not a jar")
         JdxService.expandJarSpec(mods.toString(), tempDir.toString()) shouldBe listOf(a, b)
+    }
+
+    @Test
+    fun `a folder of jars also reads the jars in its subfolders`() {
+        val mods = tempDir.resolve("mods")
+        val top = jar(mods, "top-mod.jar")
+        val client = jar(mods.resolve("client"), "client-mod.jar")
+        val deep = jar(mods.resolve("1.21/extra"), "deep-mod.zip")
+        Files.writeString(mods.resolve("client/notes.txt"), "not a jar")
+        JdxService.expandJarSpec(mods.toString(), tempDir.toString()) shouldBe
+            listOf(deep, client, top)
+    }
+
+    @Test
+    fun `a folder whose jars are only in subfolders reads those jars`() {
+        val instance = tempDir.resolve("instance")
+        val nested = jar(instance.resolve("mods"), "only-mod.jar")
+        JdxService.expandJarSpec(instance.toString(), tempDir.toString()) shouldBe listOf(nested)
+    }
+
+    @Test
+    fun `a class file in any subfolder keeps the folder one class directory`() {
+        val dir = tempDir.resolve("mixed")
+        jar(dir.resolve("libs"), "lib.jar")
+        Files.createDirectories(dir.resolve("classes/com/example"))
+        Files.write(
+            dir.resolve("classes/com/example/A.class"),
+            byteArrayOf(0xCA.toByte(), 0xFE.toByte()),
+        )
+        JdxService.expandJarSpec(dir.toString(), tempDir.toString()) shouldBe listOf(dir)
     }
 
     @Test

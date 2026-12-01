@@ -29,11 +29,12 @@ jdx outline PluginUtils --jars "$HOME/.../lib/*.jar"
 jdx outline PluginUtils --jars a.jar --jars b.jar
 ```
 
-**A folder of jars.** A folder that holds jars directly inside it and no `.class`
-files, such as a Minecraft `mods/` folder or a `libs/` folder, reads as those jars:
-`--jars mods` is the same as `--jars 'mods/*.jar'`. Jars in subfolders are not
-opened; use a glob such as `'mods/**.jar'` for those. A folder with `.class` files
-anywhere below it is still one class directory.
+**A folder of jars.** A folder that holds jars (`.jar`/`.zip`) and no `.class`
+files, such as a Minecraft `mods/` folder or a `libs/` folder, reads as those jars,
+including jars in subfolders (`mods/client/`, `mods/1.21/`). Symlinked folders are
+not followed. To read only the top level, use the glob `--jars 'mods/*.jar'`. A
+folder with `.class` files anywhere below it is still one class directory. Jars
+nested *inside* a jar (Fabric's `META-INF/jars/`) are not opened.
 
 **A pasted classpath.** One `--jars` value may be a classpath string, the parts joined
 by `:` (`;` on Windows), as Gradle, `mvn dependency:build-classpath` or a launcher's

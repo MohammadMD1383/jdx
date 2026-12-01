@@ -1555,31 +1555,38 @@ public object JdxService {
 
     /**
      * A folder of jars, such as a Minecraft `mods/` folder or a `libs/`
-     * folder, read as the jars directly inside it (issue #164). Before this,
+     * folder, read as the jars inside it (issue #164). Before this,
      * `--jars mods` opened the folder as a class directory and answered
      * nothing, because it holds no `.class` files. The rule only applies when
-     * [dir] holds at least one `.jar`/`.zip` directly inside and no `.class`
-     * file anywhere below it, so a real class directory never changes. Jars
-     * in subfolders are not opened; use a recursive glob for those.
-     * String sorted, like glob hits. Empty when the rule does not apply.
+     * [dir] holds at least one `.jar`/`.zip` and no `.class` file anywhere
+     * below it, so a real class directory never changes. Jars in subfolders
+     * (`mods/client/`, `mods/1.21/`) are opened too (issue #177); symlinked
+     * folders are not followed, and jars nested inside a jar are a separate
+     * limitation (issue #176). String sorted, like glob hits. Empty when the
+     * rule does not apply.
      */
     internal fun jarsOfJarFolder(dir: Path): List<Path> {
-        val jars = try {
-            Files.list(dir).use { entries -> entries.filter { isJarFile(it) }.toList() }
-        } catch (e: java.io.IOException) {
-            return emptyList()
-        }
-        if (jars.isEmpty()) return emptyList()
-        val hasClasses = try {
+        val jars = mutableListOf<Path>()
+        var hasClasses = false
+        try {
             Files.walk(dir).use { walk ->
-                walk.anyMatch { it.fileName.toString().endsWith(".class") && it.isRegularFile() }
+                val entries = walk.iterator()
+                while (!hasClasses && entries.hasNext()) {
+                    val entry = entries.next()
+                    val name = entry.fileName?.toString().orEmpty()
+                    if (name.endsWith(".class") && entry.isRegularFile()) {
+                        hasClasses = true
+                    } else if (isJarFile(entry)) {
+                        jars.add(entry)
+                    }
+                }
             }
         } catch (e: java.io.IOException) {
-            true
+            return emptyList()
         } catch (e: java.io.UncheckedIOException) {
-            true
+            return emptyList()
         }
-        if (hasClasses) return emptyList()
+        if (hasClasses || jars.isEmpty()) return emptyList()
         return jars.sortedBy { it.toString() }
     }
 
