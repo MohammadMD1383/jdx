@@ -2,13 +2,25 @@
 
 ## Unreleased
 
+- Jar-in-jar libraries are opened (issue #176). A jar that bundles its libraries
+  as `META-INF/jars/<lib>.jar` (Fabric) or `META-INF/jarjar/<lib>.jar` (Forge,
+  NeoForge) now reads each nested jar as its own root, right after the outer
+  jar: `resolve`, `search`, `implementors`, `usages`, `literals`, `resources`
+  and the rest see its classes, lang files and resources. Every hit names the
+  outer jar and the nested path, `mod.jar!META-INF/jars/lib.jar`; nested jars
+  may nest again, three levels deep. Nested jars are read in memory and never
+  extracted to disk; one that is not a plain zip is skipped, not an error. A
+  library bundled by two mods shows once per mod, so duplicate libraries are
+  visible. Narrow with `--in 'META-INF/jars'` or, on commands that
+  have `--exclude`, drop them with `--exclude 'META-INF/jars'`. Spring Boot `BOOT-INF/lib` is not read. MCP
+  tools take the same roots.
 - `--jars` on a folder of jars also reads the jars in its subfolders (issue
   #177). `--jars mods` used to skip `mods/client/`, `mods/1.21/` and other
   nested folders, so `literals`, `implementors` and `resolve` searched an
   incomplete pack. A folder with no `.class` file anywhere below it now reads
   every `.jar`/`.zip` at any depth, string sorted; symlinked folders are not
   followed. A class directory reads as before, and `--jars 'mods/*.jar'` still
-  reads only the top level. Jars nested inside a jar are issue #176.
+  reads only the top level. Jars nested inside a jar are issue #176 (below).
 - `jdx literals` reads pre-1.13 Minecraft `.lang` files (issue #181). Keys and
   text in `assets/<namespace>/lang/*.lang` (`key=value` lines, as 1.12.2 mods
   ship them) now match like JSON lang files, reported as

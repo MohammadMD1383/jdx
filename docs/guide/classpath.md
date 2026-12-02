@@ -34,7 +34,18 @@ files, such as a Minecraft `mods/` folder or a `libs/` folder, reads as those ja
 including jars in subfolders (`mods/client/`, `mods/1.21/`). Symlinked folders are
 not followed. To read only the top level, use the glob `--jars 'mods/*.jar'`. A
 folder with `.class` files anywhere below it is still one class directory. Jars
-nested *inside* a jar (Fabric's `META-INF/jars/`) are not opened.
+nested *inside* a jar are opened too, see below.
+
+**Jar-in-jar libraries.** A jar that bundles libraries as `META-INF/jars/<lib>.jar`
+(Fabric) or `META-INF/jarjar/<lib>.jar` (Forge, NeoForge) is read together with those
+nested jars. Each nested jar is its own root, so its classes, lang files and other
+resources are searched like any other jar, and every hit is attributed to the outer jar
+plus the nested path: `mod.jar!META-INF/jars/lib.jar`. Nested jars may nest again, to
+three levels. They are read in memory and never extracted to disk. A nested file that is
+not a plain zip is skipped. When two mods bundle the same library, it appears once per
+mod, which is what shows a duplicate. Use `--in 'META-INF/jars'` to look only at nested
+jars, and `--exclude 'META-INF/jars'` (on commands that have `--exclude`) to leave them out. Spring Boot `BOOT-INF/lib` jars are
+not read.
 
 **A pasted classpath.** One `--jars` value may be a classpath string, the parts joined
 by `:` (`;` on Windows), as Gradle, `mvn dependency:build-classpath` or a launcher's

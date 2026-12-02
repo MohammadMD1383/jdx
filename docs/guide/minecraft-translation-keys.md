@@ -69,7 +69,7 @@ Two or more matches under `--cat` exit 2 and list `path --in artifact` candidate
 ## Limits
 
 - Only lang files inside the jars are read. Resource packs and data packs in other folders are not, unless you pass them with `--jars`.
-- Nested jar-in-jar libraries under `META-INF/jars/` are not opened.
+- Lang files in nested jar-in-jar libraries under `META-INF/jars/` are read, and the hit names the outer mod plus the nested path (`mod.jar!META-INF/jars/lib.jar`).
 - jdx does not remap, so class names in code rows are the names the mod jar stores.
 
 ## FAQ

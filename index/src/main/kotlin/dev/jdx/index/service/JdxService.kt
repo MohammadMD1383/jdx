@@ -154,6 +154,7 @@ import dev.jdx.index.artifact.ArtifactLoader
 import dev.jdx.index.artifact.ArtifactReadException
 import dev.jdx.index.artifact.ArtifactRoot
 import dev.jdx.index.artifact.MultiRelease
+import dev.jdx.index.artifact.NestedJars
 import dev.jdx.index.artifact.ReleaseUsageException
 import dev.jdx.index.artifact.ServiceEntries
 import dev.jdx.index.asm.AsmClassReader
@@ -1383,7 +1384,12 @@ public object JdxService {
                     val key = runCatching { path.toRealPath().toString() }
                         .getOrElse { path.toAbsolutePath().normalize().toString() }
                     if (!seen.add(key)) continue
-                    opened.add(OpenRoot(ArtifactLoader.open(path, release = spec.release)))
+                    val root = ArtifactLoader.open(path, release = spec.release)
+                    opened.add(OpenRoot(root))
+                    // Jar-in-jar (issue #176): nested `META-INF/jars/NAME.jar` libraries
+                    // read as their own roots right after the outer jar, labelled
+                    // `outer.jar!META-INF/jars/lib.jar`. Never extracted to disk.
+                    for (nested in NestedJars.openAll(root, spec.release)) opened.add(OpenRoot(nested))
                 }
             }
             if (spec.includeJdk) {
@@ -1561,9 +1567,9 @@ public object JdxService {
      * [dir] holds at least one `.jar`/`.zip` and no `.class` file anywhere
      * below it, so a real class directory never changes. Jars in subfolders
      * (`mods/client/`, `mods/1.21/`) are opened too (issue #177); symlinked
-     * folders are not followed, and jars nested inside a jar are a separate
-     * limitation (issue #176). String sorted, like glob hits. Empty when the
-     * rule does not apply.
+     * folders are not followed; jars nested inside a jar are opened later, per
+     * root, by [openRoots] (issue #176). String sorted, like glob hits. Empty
+     * when the rule does not apply.
      */
     internal fun jarsOfJarFolder(dir: Path): List<Path> {
         val jars = mutableListOf<Path>()

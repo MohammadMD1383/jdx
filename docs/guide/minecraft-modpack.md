@@ -39,7 +39,7 @@ jdx resolve com.example.lib.Config --jars 'mods/*.jar' --no-jdk
 jdx search 'Config' --kind class --jars 'mods/*.jar' --no-jdk --limit 40
 ```
 
-Fabric jar-in-jar libraries under `META-INF/jars/` are nested zip files. jdx does not open nested jars, so their classes are not searched. `resources` shows which mod bundles which nested jar:
+Fabric jar-in-jar libraries under `META-INF/jars/` (and Forge/NeoForge `META-INF/jarjar/`) are nested zip files. jdx opens them in memory, never on disk, and searches their classes and resources with the rest of the mod. Each hit names the outer mod and the nested path, such as `mod.jar!META-INF/jars/lib.jar`. `resources` lists which mod bundles which nested jar:
 
 ```bash
 jdx resources META-INF/jars --jars 'mods/*.jar' --no-jdk
@@ -97,7 +97,7 @@ Run `jdx literals` with a fixed piece of the message and `--jars 'mods/*.jar'`. 
 
 ### How do I find duplicate classes in a modpack?
 
-Run `jdx resolve` with the class name and `--jars 'mods/*.jar'`. It prints one row per jar that contains the class. Classes inside nested jar-in-jar libraries are not searched; `jdx resources META-INF/jars` lists those nested jars.
+Run `jdx resolve` with the class name and `--jars 'mods/*.jar'`. It prints one row per jar that contains the class. Classes inside nested jar-in-jar libraries are searched too, so a library bundled by two mods shows as two rows, `a.jar!META-INF/jars/lib.jar` and `b.jar!META-INF/jars/lib.jar`. On commands with `--exclude` (`literals`, `resources`, `usages` and others), `--exclude 'META-INF/jars'` leaves nested jars out.
 
 ### How do I see which mods mixin into a Minecraft class?
 
