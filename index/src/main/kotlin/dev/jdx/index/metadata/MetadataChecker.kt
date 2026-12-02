@@ -11,7 +11,7 @@ package dev.jdx.index.metadata
  * loader would reject (malformed file, missing required field, a named class
  * or file that is not in the jar or on the classpath) and `warning` for what
  * is merely suspicious (a declared dependency that none of the opened jars
- * provides, a misshapen optional field).
+ * or already-opened nested jars provides, a misshapen optional field).
  */
 internal object MetadataChecker {
 
@@ -437,5 +437,5 @@ internal object MetadataChecker {
     }
 
     private fun missingDependency(id: String): Finding =
-        Finding.warning("dependency '$id' is not provided by any opened jar (add it to --jars, or the game or loader supplies it)")
+        Finding.warning("dependency '$id' is not provided by any opened jar or nested jar (add it to --jars, or the game or loader supplies it)")
 }

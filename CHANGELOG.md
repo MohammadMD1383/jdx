@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `resources --check` counts a dependency that lives only inside a nested
+  jar-in-jar (issue #201). Fabric `META-INF/jars`, Forge `META-INF/jarjar`,
+  Spring Boot `BOOT-INF/lib` and WAR `WEB-INF/lib` are already opened as their
+  own roots; `--check` reads their mod ids and `provides` when matching a
+  declared dependency, so a library bundled with the mod is not flagged as
+  missing. A dependency that is still absent, or whose nested jar could not
+  be opened, keeps the warning. `--in` / `--exclude` still filter which
+  files are listed, not which ids count.
+
 ## v1.8.5 (2026-12-02)
 
 - `resources --check` validates mod metadata (issue #179). `resources --cat`
