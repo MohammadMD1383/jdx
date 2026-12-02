@@ -290,13 +290,14 @@ public class NestedJarArtifact private constructor(
  * Finds and opens jar-in-jar libraries (issue #176) without extracting them.
  *
  * Layouts read today: `META-INF/jars/NAME.jar` (Fabric) and `META-INF/jarjar/NAME.jar`
- * (Forge / NeoForge). Spring Boot `BOOT-INF/lib` and `WEB-INF/lib` are not read.
+ * (Forge / NeoForge), plus `BOOT-INF/lib/NAME.jar` (Spring Boot fat jar) and
+ * `WEB-INF/lib/NAME.jar` (WAR), issue #186.
  * Nested jars may nest again, to [MAX_DEPTH] levels.
  */
 public object NestedJars {
 
     /** Directories whose direct `.jar` children are nested libraries. */
-    public val LAYOUT_PREFIXES: List<String> = listOf("META-INF/jars/", "META-INF/jarjar/")
+    public val LAYOUT_PREFIXES: List<String> = listOf("META-INF/jars/", "META-INF/jarjar/", "BOOT-INF/lib/", "WEB-INF/lib/")
 
     /** Levels of jar-in-jar followed below a top-level jar. */
     public const val MAX_DEPTH: Int = 3
