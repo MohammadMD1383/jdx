@@ -1110,6 +1110,13 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
             one match with cat is error code 2 and lists each path with its artifact. Binary or
             non-UTF-8 payloads are not dumped; the answer reports the size. maxLines caps cat text
             (default 200). limit applies to listing.
+            check true validates well-known mod metadata instead (fabric.mod.json, quilt.mod.json,
+            mods.toml, neoforge.mods.toml and mixin configs): malformed JSON or TOML, missing
+            required fields, entrypoint and mixin classes absent from the classpath, mixin configs
+            absent from the jar, and declared dependencies absent from the workspace jars. It
+            reports findings with severity and still succeeds; query is optional and narrows which
+            files are checked. check cannot be combined with cat, which stays a raw print. Nothing
+            is downloaded.
             Nothing matched is error code 1. Reads zip entries and never loads or executes classes.
             """,
         ),
@@ -1134,6 +1141,12 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
                 "maxLines",
                 "Maximum text lines shown when cat is true. Default 200.",
                 default = 200,
+            ),
+            flagParam(
+                name = "check",
+                description = "Validate well-known mod metadata (fabric.mod.json, quilt.mod.json, " +
+                    "mods.toml, neoforge.mods.toml, mixin configs) instead of listing paths. " +
+                    "Reports findings and still succeeds. Cannot be combined with cat.",
             ),
             regexParam(),
             ignoreCaseParam(),

@@ -89,7 +89,32 @@ jdx resources fabric.mod.json --cat --in 'examplemod*' --jars 'mods/*.jar' --no-
 jdx resources mods.toml --cat --in 'examplemod*' --jars 'mods/*.jar' --no-jdk
 ```
 
-jdx prints the file as stored. It does not validate it or resolve dependencies.
+`--cat` prints the file as stored and never validates it. To check the metadata instead, add `--check` (without `--cat`):
+
+```bash
+jdx resources --check --jars 'mods/*.jar' --no-jdk
+jdx resources --check --in 'examplemod*' --jars 'mods/*.jar' --no-jdk
+```
+
+`--check` reads `fabric.mod.json`, `quilt.mod.json`, `META-INF/mods.toml`, `META-INF/neoforge.mods.toml` and mixin configs, plus the mixin configs those files name. It reports:
+
+- JSON or TOML that does not parse, with the line and column.
+- Required fields that are missing: `schemaVersion`, `id` and `version` for Fabric; `modLoader`, `loaderVersion`, `license` and `[[mods]]` with a `modId` for Forge and NeoForge.
+- Entrypoint, mixin and mixin-plugin classes that are not in any opened jar, and mixin configs, refmaps and nested jars that are not in the same jar.
+- Dependencies that no jar in `--jars` declares as its mod id or `provides`. Fabric `depends`, Quilt `depends` and required Forge or NeoForge dependencies count; optional ones, `minecraft`, `java` and the loaders do not.
+
+```text
+checked 2 metadata files: 2 errors, 1 warning
+examplemod.jar
+  examplemod.mixins.json (mixin config): 1 error
+    error: mixin class examplemod.mixin.FooMixin (in 'mixins') is not on the classpath
+  fabric.mod.json (fabric.mod.json): 1 error, 1 warning
+    error: entrypoint 'main' class examplemod.Main is not on the classpath
+    warning: dependency 'libmod' is not provided by any opened jar (add it to --jars, or the game or loader supplies it)
+note: --check reads metadata in place; use --cat to print a file raw. Nothing is downloaded.
+```
+
+Findings do not change the exit code: the command exits 0 when it checked at least one file and 1 when it found no metadata. Pass the whole mods folder in `--jars` so dependencies and classes can be found; jdx never downloads a missing dependency. It does not check version ranges. `--limit` caps how many files are listed, and `--json` carries every finding with its severity. Issue #179.
 
 ## Java 25 mods
 

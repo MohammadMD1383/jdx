@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- `resources --check` validates mod metadata (issue #179). `resources --cat`
+  prints `fabric.mod.json`, `mods.toml` and the rest as stored, and that does
+  not change. The new opt-in `--check` reads `fabric.mod.json`,
+  `quilt.mod.json`, `META-INF/mods.toml`, `META-INF/neoforge.mods.toml` and
+  mixin configs (plus the configs those files name) and reports malformed JSON
+  or TOML with a line, missing required fields, entrypoint, mixin and
+  mixin-plugin classes absent from the opened jars, mixin configs absent from
+  the jar, and declared dependencies that no jar in `--jars` provides. Each
+  finding is an `error` or a `warning`; findings do not change the exit code
+  (0 when a metadata file was checked, 1 when none matched, 3 with `--cat`).
+  Nothing is downloaded and no class is loaded; version ranges are not checked.
+  `--json` carries every finding; `--limit` caps listed files. MCP
+  `jdx_resources` takes `check`.
 - `implementors` and `hierarchy --down` also list lambdas and method references
   (issue #178). A callback registered as a lambda or a method reference is not a
   named subtype, so a mod that only hooks in that way was missing from the list.

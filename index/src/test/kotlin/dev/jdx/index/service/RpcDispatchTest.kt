@@ -343,6 +343,8 @@ class RpcDispatchTest {
         viaWire(req(RpcCommand.MANIFEST, "", "entries" to "true", "limit" to "5")) shouldContain "\"code\":1"
         viaWire(req(RpcCommand.RESOURCES, "x", "limit" to "-1")) shouldContain "--limit must be >= 0"
         viaWire(req(RpcCommand.RESOURCES, "", "cat" to "true")) shouldContain "--cat needs a non-empty pattern"
+        viaWire(req(RpcCommand.RESOURCES, "x", "check" to "true", "cat" to "true")) shouldContain
+            "--check and --cat cannot be combined"
         viaWire(req(RpcCommand.RESOURCES, "x", "cat" to "true", "maxLines" to "-1")) shouldContain
             "--max-lines must be >= 0"
     }
