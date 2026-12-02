@@ -353,6 +353,7 @@ public fun JdxService.dispatch(request: RpcRequest, roots: RootsSpec): ServiceOu
                 limit = scope.int("limit", DEFAULT_RESOURCES_LIMIT) ?: return scope.failure(),
                 cat = scope.bool("cat"),
                 maxLines = scope.int("maxLines", DEFAULT_RESOURCE_MAX_LINES) ?: return scope.failure(),
+                check = scope.bool("check"),
             ),
         )
         RpcCommand.DIFF -> diff(

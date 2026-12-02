@@ -56,7 +56,9 @@ class ResourcesCommand(
             "(default 200). --regex treats the pattern as a Java regex; " +
             "--ignore-case folds substring matches. --in/--exclude filter by " +
             "artifact label; --limit caps path rows in listing mode (default " +
-            "50). Exits 1 when nothing matches."
+            "50). --check validates well-known mod metadata instead (fabric.mod.json, " +
+            "quilt.mod.json, mods.toml, neoforge.mods.toml, mixin configs); it reports " +
+            "findings and still exits 0. Exits 1 when nothing matches."
 
     private val pattern by argument(
         help = "Optional substring, glob (* or ?), or --regex pattern matched against " +
@@ -69,6 +71,16 @@ class ResourcesCommand(
         help = "Print the unique matching resource's text contents instead of " +
             "listing paths. Binary (NUL / non-UTF-8) payloads report size only. " +
             "Requires a pattern; exits 2 when more than one path matches.",
+    ).flag()
+
+    private val check by option(
+        "--check",
+        help = "Validate well-known mod metadata instead of listing or printing: JSON/TOML " +
+            "well-formedness, required fields, entrypoint and mixin classes present on the " +
+            "classpath, mixin configs present in the jar, and declared dependencies present " +
+            "in --jars. Reports findings and exits 0; exits 1 only when no metadata file " +
+            "matched. --cat stays a raw print and cannot be combined. Nothing is downloaded. " +
+            "The pattern is optional and narrows which files are checked.",
     ).flag()
 
     private val maxLines by option(
@@ -100,7 +112,8 @@ class ResourcesCommand(
     private val limit by option(
         "--limit",
         help = "Maximum resource path rows shown in listing mode (default 50); " +
-            "the rest become a truncation footer. Ignored under --cat.",
+            "the rest become a truncation footer. Under --check it caps checked files. " +
+            "Ignored under --cat.",
     ).int().default(50)
 
     private val jars by option(
@@ -193,6 +206,7 @@ class ResourcesCommand(
                     limit = limit,
                     cat = cat,
                     maxLines = maxLines,
+                    check = check,
                 ),
                 flagWorkspace = effectiveWorkspace(workspace),
                 roots = WarmRoots(jars = jars, coords = coord, repos = repo, fetch = fetch, noJdk = noJdk, release = release),
@@ -230,6 +244,7 @@ class ResourcesCommand(
                         limit = limit,
                         cat = cat,
                         maxLines = maxLines,
+                        check = check,
                     ),
                 )
                 ReadCommandSupport.finish(outcome, "resources", json, noColor, terminate)

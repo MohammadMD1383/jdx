@@ -93,6 +93,9 @@ import dev.jdx.core.render.ModuleProvide
 import dev.jdx.core.render.ModuleRequire
 import dev.jdx.core.render.ResourceContent
 import dev.jdx.core.render.ResourceHit
+import dev.jdx.core.render.CheckedMetadata
+import dev.jdx.core.render.MetadataFinding
+import dev.jdx.core.render.ResourceCheckReport
 import dev.jdx.core.render.ResourceListing
 import dev.jdx.core.render.ServiceHit
 import dev.jdx.core.render.ServiceListing
@@ -100,6 +103,7 @@ import dev.jdx.core.render.buildBinaryResourceContent
 import dev.jdx.core.render.buildManifestListing
 import dev.jdx.core.render.buildModuleListing
 import dev.jdx.core.render.buildResourceContent
+import dev.jdx.core.render.buildResourceCheckReport
 import dev.jdx.core.render.buildResourceListing
 import dev.jdx.core.render.buildServiceListing
 import dev.jdx.core.render.splitResourceLines
@@ -166,6 +170,7 @@ import dev.jdx.index.diff.sortedDiffWarnings
 import dev.jdx.index.maven.MavenCoords
 import dev.jdx.index.maven.MavenResolveFn
 import dev.jdx.index.maven.MavenResolver
+import dev.jdx.index.metadata.MetadataChecker
 import dev.jdx.index.maven.productionMavenResolve
 import dev.jdx.index.refs.LambdaExtractor
 import dev.jdx.index.refs.LangJsonLiteralExtractor
@@ -415,6 +420,13 @@ public object JdxService {
             override val exitCode: Int = 0
             override fun renderText(color: Boolean): String = content.renderText(color)
             override fun toJson(command: String): String = content.toJson(command)
+        }
+
+        /** Metadata findings under `resources --check` (issue #179): findings are information — exit 0. */
+        public data class ResourceCheck(public val report: ResourceCheckReport) : ServiceOutcome {
+            override val exitCode: Int = 0
+            override fun renderText(color: Boolean): String = report.renderText(color)
+            override fun toJson(command: String): String = report.toJson(command)
         }
 
         /** A member body (`body`) — exit 0. */
@@ -5680,6 +5692,8 @@ public object JdxService {
      * of the workspace to cover. An empty pattern lists every non-class path.
      * [cat] switches to content extraction for a unique match; [maxLines]
      * caps shown text lines under `--cat` (ignored in listing mode).
+     * [check] (issue #179) validates the matching well-known metadata files
+     * instead of listing or printing them; it never combines with [cat].
      */
     public data class ResourceOptions(
         public val regex: Boolean = false,
@@ -5689,6 +5703,7 @@ public object JdxService {
         public val limit: Int = DEFAULT_RESOURCES_LIMIT,
         public val cat: Boolean = false,
         public val maxLines: Int = DEFAULT_RESOURCE_MAX_LINES,
+        public val check: Boolean = false,
     )
 
     /**
@@ -5715,6 +5730,9 @@ public object JdxService {
         }
         if (options.maxLines < 0) {
             return failure(3, pattern, "usage error: --max-lines must be >= 0, got ${options.maxLines}")
+        }
+        if (options.check && options.cat) {
+            return failure(3, pattern, "usage error: --check and --cat cannot be combined (--cat prints a file raw)")
         }
         if (options.cat && pattern.isEmpty()) {
             return failure(3, pattern, "usage error: --cat needs a non-empty pattern")
@@ -5774,6 +5792,7 @@ public object JdxService {
                     hits.add(ResourceHit(path = path, artifact = label) to rootIndex)
                 }
             }
+            if (options.check) return executeResourceCheck(pattern, opened, options)
             if (hits.isEmpty()) {
                 val detail = if (pattern.isEmpty()) {
                     "no resources found"
@@ -5781,8 +5800,8 @@ public object JdxService {
                     "no resources matching '$pattern'"
                 }
                 return ServiceOutcome.Failure(
-                ErrorResult.notFound(pattern, detail = detail + skippedNestedNote(opened)),
-            )
+                    ErrorResult.notFound(pattern, detail = detail + skippedNestedNote(opened)),
+                )
             }
             // Deterministic: artifact, path (D-007).
             hits.sortWith(compareBy({ it.first.artifact }, { it.first.path }))
@@ -5862,6 +5881,113 @@ public object JdxService {
             opened.forEach { it.root.close() }
         }
     }
+
+    /**
+     * Serves `resources --check` (issue #179): validates every well-known
+     * metadata file ([MetadataChecker.kindOf]) in the artifacts that pass
+     * `--in` / `--exclude` and match the optional pattern, plus the mixin
+     * configs those files name. Class and dependency presence is judged
+     * against every opened root, so `--jars` supplies the context. Findings
+     * are reported, never thrown: exit 0 whenever at least one metadata file
+     * was checked, exit 1 when none matched. Nothing is downloaded or loaded.
+     */
+    private fun executeResourceCheck(
+        pattern: String,
+        opened: List<OpenRoot>,
+        options: ResourceOptions,
+    ): ServiceOutcome {
+        val classes = HashSet<String>()
+        val resourcesByRoot = opened.map { it.root.resourceEntryPaths().toHashSet() }
+        for (open in opened) {
+            for (entry in open.root.classEntryPaths()) {
+                if (entry.endsWith(".class")) classes.add(entry.removeSuffix(".class").replace('/', '.'))
+            }
+        }
+        // Mod ids every opened jar declares, so one jar's dependency can be another's id.
+        val modIds = HashSet<String>()
+        for ((index, open) in opened.withIndex()) {
+            for (path in resourcesByRoot[index]) {
+                val kind = MetadataChecker.kindOf(path)
+                    ?.takeIf { it != MetadataChecker.Kind.MIXIN_CONFIG } ?: continue
+                modIds.addAll(MetadataChecker.declaredIds(kind, readResourceBytes(open, path) ?: continue))
+            }
+        }
+        val checked = mutableListOf<CheckedMetadata>()
+        val provenance = mutableListOf<Provenance>()
+        for ((index, open) in opened.withIndex()) {
+            val label = open.root.displayName
+            if (!matchesArtifactFilter(options.inArtifact, label) ||
+                (options.exclude != null && matchesArtifactFilter(options.exclude, label))
+            ) {
+                continue
+            }
+            val present = resourcesByRoot[index]
+            val ctx = MetadataChecker.Context(
+                classExists = { it in classes },
+                resourceExists = { it in present },
+                modIds = modIds,
+            )
+            val targets = LinkedHashMap<String, MetadataChecker.Kind>()
+            for (path in present.sorted()) {
+                val kind = MetadataChecker.kindOf(path) ?: continue
+                if (pattern.isNotEmpty() && !matchesResourcePattern(pattern, path, options)) continue
+                targets[path] = kind
+            }
+            // A mixin config a matched mod file names is checked with it.
+            for ((path, kind) in targets.entries.toList()) {
+                if (kind == MetadataChecker.Kind.MIXIN_CONFIG) continue
+                val bytes = readResourceBytes(open, path) ?: continue
+                for (config in MetadataChecker.referencedMixinConfigs(kind, bytes)) {
+                    if (config in present) targets.putIfAbsent(config, MetadataChecker.Kind.MIXIN_CONFIG)
+                }
+            }
+            for ((path, kind) in targets) {
+                val bytes = readResourceBytes(open, path)
+                val findings = if (bytes == null) {
+                    listOf(MetadataChecker.Finding.error("could not be read from the artifact"))
+                } else {
+                    MetadataChecker.check(kind, bytes, ctx)
+                }
+                checked.add(
+                    CheckedMetadata(
+                        path = path,
+                        artifact = label,
+                        kind = kind.label,
+                        findings = findings.map { MetadataFinding(it.severity, it.message) },
+                    ),
+                )
+                provenance.add(Provenance(artifact = label, origin = Origin.BYTECODE, file = path))
+            }
+        }
+        if (checked.isEmpty()) {
+            val detail = if (pattern.isEmpty()) {
+                "no mod metadata found (fabric.mod.json, quilt.mod.json, mods.toml, neoforge.mods.toml, mixin configs)"
+            } else {
+                "no mod metadata matching '$pattern'"
+            }
+            return ServiceOutcome.Failure(
+                ErrorResult.notFound(pattern, detail = detail + skippedNestedNote(opened)),
+            )
+        }
+        checked.sortWith(compareBy({ it.artifact }, { it.path }))
+        return ServiceOutcome.ResourceCheck(
+            buildResourceCheckReport(
+                query = pattern,
+                files = checked,
+                limit = options.limit,
+                warnings = skippedNestedWarnings(opened),
+                provenance = provenance.take(options.limit.coerceAtLeast(0)),
+            ),
+        )
+    }
+
+    /** One resource's bytes, or `null` when it cannot be read (the caller reports that as a finding). */
+    private fun readResourceBytes(open: OpenRoot, path: String): ByteArray? =
+        try {
+            open.root.openResource(path).use { it.readBytes() }
+        } catch (_: Exception) {
+            null
+        }
 
     /**
      * A `resources` pattern with `*` or `?` is a glob, not a substring

@@ -696,6 +696,7 @@ public object DaemonClient {
         limit: Int = 50,
         cat: Boolean = false,
         maxLines: Int = 200,
+        check: Boolean = false,
     ): RpcRequest = RpcRequest(
         command = RpcCommand.RESOURCES,
         query = pattern.orEmpty(),
@@ -707,6 +708,7 @@ public object DaemonClient {
             put("limit", limit.toString())
             if (cat) put("cat", "true")
             if (cat) put("maxLines", maxLines.toString())
+            if (check) put("check", "true")
         },
     )
 

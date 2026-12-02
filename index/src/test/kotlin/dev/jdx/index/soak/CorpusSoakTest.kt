@@ -424,6 +424,7 @@ private fun warningCodesOf(outcome: ServiceOutcome): List<WarningCode> = when (o
     is ServiceOutcome.ManifestList -> outcome.listing.warnings.map { it.code }
     is ServiceOutcome.ResourceList -> outcome.listing.warnings.map { it.code }
     is ServiceOutcome.ResourceCat -> outcome.content.warnings.map { it.code }
+    is ServiceOutcome.ResourceCheck -> outcome.report.warnings.map { it.code }
     is ServiceOutcome.Diff -> outcome.report.warnings.map { it.code }
     is ServiceOutcome.Failure -> emptyList()
 }
@@ -585,6 +586,14 @@ private fun entitiesOf(outcome: ServiceOutcome): List<String> = when (outcome) {
         for (line in outcome.content.lines) add(line)
         for (warning in outcome.content.warnings) add(warning.code.name)
         for (provenance in outcome.content.provenance) add(provenance.artifact)
+    }
+    is ServiceOutcome.ResourceCheck -> buildList {
+        for (file in outcome.report.files) {
+            add(file.path)
+            add(file.artifact)
+            for (finding in file.findings) add(finding.message)
+        }
+        for (warning in outcome.report.warnings) add(warning.code.name)
     }
     is ServiceOutcome.LiteralList -> buildList {
         for (hit in outcome.listing.hits) {
