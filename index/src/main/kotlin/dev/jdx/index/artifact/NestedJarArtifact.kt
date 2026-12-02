@@ -1,0 +1,344 @@
+package dev.jdx.index.artifact
+
+import dev.jdx.core.model.Warning
+import dev.jdx.core.model.WarningCode
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.jar.Manifest
+import java.util.zip.DataFormatException
+import java.util.zip.Inflater
+
+/**
+ * An [ArtifactRoot] over a jar held inside another jar (issue #176): a Fabric
+ * `META-INF/jars/lib.jar` or a Forge/NeoForge `META-INF/jarjar/lib.jar`.
+ *
+ * The nested jar is never written to disk. Its bytes (compressed, as stored in
+ * the outer jar) stay in memory and entries are inflated on demand through a
+ * small central-directory reader — so memory is the compressed size, not the
+ * unpacked size, and reads are random-access. [displayName] is the outer name,
+ * `!`, then the nested path (`foo.jar!META-INF/jars/bar.jar`), so every hit
+ * names its outer mod and where the code really sits.
+ *
+ * Only plain (non-ZIP64) nested jars are read; anything else fails to open and
+ * the caller skips it ([NestedJars.openAll]).
+ */
+public class NestedJarArtifact private constructor(
+    override val displayName: String,
+    private val bytes: ByteArray,
+    release: Int?,
+) : ArtifactRoot {
+
+    private class Entry(
+        val method: Int,
+        val compressedSize: Long,
+        val size: Long,
+        val localOffset: Long,
+    )
+
+    private val entries: Map<String, Entry>
+    private val resolved: Map<String, String>
+    private val serviceEntries: List<String>
+    private val moduleInfoEntry: String?
+    private val hasManifest: Boolean
+    private val resourceEntries: List<String>
+
+    override val kind: ArtifactKind = ArtifactKind.BINARY_JAR
+
+    override val warnings: List<Warning>
+
+    init {
+        val raw = readCentralDirectory(bytes, displayName)
+        val named = LinkedHashMap<String, Entry>()
+        var knownBytes = 0L
+        for ((name, entry) in raw) {
+            val normal = ZipSafety.normalizeEntryName(name) ?: continue
+            if (name.endsWith("/")) continue
+            named[normal] = entry
+            knownBytes += entry.size
+        }
+        ZipSafety.checkEntryCount(named.size, displayName)
+        ZipSafety.checkTotalSize(knownBytes, displayName)
+        entries = named
+        val files = named.keys
+        val running = Runtime.version().feature()
+        val selected = release ?: running
+        resolved = MultiRelease.resolve(
+            actualEntries = files,
+            multiRelease = isMultiRelease(),
+            runtimeVersion = selected,
+        )
+        serviceEntries = files.filter { ServiceEntries.isServicePath(it) }.sorted()
+        moduleInfoEntry = resolved["module-info.class"]
+        hasManifest = ManifestEntries.PATH in files
+        resourceEntries = files.filter { ResourceEntries.isResourcePath(it) }.sorted()
+        warnings = buildList {
+            if (MultiRelease.hasVersionedSelection(resolved)) {
+                val feature = if (release == null || release == running) {
+                    "this JDK ($running)"
+                } else {
+                    "release $release"
+                }
+                add(
+                    Warning(
+                        code = WarningCode.MULTI_RELEASE_VARIANT,
+                        message = "multi-release $displayName serves " +
+                            "version-specific variants for $feature",
+                        subject = displayName,
+                    ),
+                )
+            }
+        }.sortedBy { it.code }
+    }
+
+    override fun classEntryPaths(): List<String> =
+        resolved.keys
+            .filter { it.endsWith(".class") && it != "module-info.class" }
+            .sorted()
+
+    override fun variantRelease(classPath: String): Int? {
+        val actual = resolved[classPath] ?: return null
+        return MultiRelease.releaseOf(actual)
+    }
+
+    override fun openClass(path: String): InputStream {
+        val normal = ZipSafety.normalizeEntryName(path)
+            ?: throw ArtifactReadException("artifact read error: rejected unsafe entry name: $path")
+        val actual = resolved[normal]
+            ?: throw ArtifactReadException("artifact read error: $displayName has no class $path")
+        return read(actual)
+    }
+
+    override fun serviceEntryPaths(): List<String> = serviceEntries
+
+    override fun openResource(path: String): InputStream {
+        val normal = ZipSafety.normalizeEntryName(path)
+            ?: throw ArtifactReadException("artifact read error: rejected unsafe entry name: $path")
+        if (normal !in entries || !ResourceEntries.isResourcePath(normal)) {
+            throw ArtifactReadException("artifact read error: $displayName has no resource $path")
+        }
+        return read(normal)
+    }
+
+    override fun moduleInfoPaths(): List<String> =
+        if (moduleInfoEntry != null) listOf("module-info.class") else emptyList()
+
+    override fun openModuleInfo(path: String): InputStream {
+        val normal = ZipSafety.normalizeEntryName(path)
+            ?: throw ArtifactReadException("artifact read error: rejected unsafe entry name: $path")
+        val actual = moduleInfoEntry
+        if (normal != "module-info.class" || actual == null) {
+            throw ArtifactReadException("artifact read error: $displayName has no module-info $path")
+        }
+        return read(actual)
+    }
+
+    override fun manifestPaths(): List<String> =
+        if (hasManifest) listOf(ManifestEntries.PATH) else emptyList()
+
+    override fun openManifest(path: String): InputStream {
+        val normal = ZipSafety.normalizeEntryName(path)
+        if (normal == null || !ManifestEntries.isManifestPath(normal) || !hasManifest) {
+            throw ArtifactReadException("artifact read error: $displayName has no manifest $path")
+        }
+        return read(ManifestEntries.PATH)
+    }
+
+    override fun resourceEntryPaths(): List<String> = resourceEntries
+
+    override fun stableId(): String = ArtifactHash.shortHashHex(bytes)
+
+    override fun close(): Unit = Unit
+
+    private fun isMultiRelease(): Boolean {
+        if (ManifestEntries.PATH !in entries) return false
+        return try {
+            read(ManifestEntries.PATH).use { Manifest(it) }
+                .mainAttributes.getValue("Multi-Release")
+                .equals("true", ignoreCase = true)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun read(name: String): InputStream {
+        val entry = entries[name]
+            ?: throw ArtifactReadException("artifact read error: $displayName!$name vanished")
+        ZipSafety.checkDeclaredSize(name, entry.size, displayName)
+        val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val local = entry.localOffset
+        if (local < 0 || local + LOCAL_HEADER_FIXED > bytes.size || buf.getInt(local.toInt()) != LOCAL_SIG) {
+            throw ArtifactReadException("artifact read error: $displayName!$name has a bad local header")
+        }
+        val nameLen = buf.getShort(local.toInt() + 26).toInt() and 0xFFFF
+        val extraLen = buf.getShort(local.toInt() + 28).toInt() and 0xFFFF
+        val start = local + LOCAL_HEADER_FIXED + nameLen + extraLen
+        val end = start + entry.compressedSize
+        if (end > bytes.size) {
+            throw ArtifactReadException("artifact read error: $displayName!$name is truncated")
+        }
+        return when (entry.method) {
+            METHOD_STORED -> {
+                ZipSafety.checkDeclaredSize(name, entry.compressedSize, displayName)
+                bytes.copyOfRange(start.toInt(), end.toInt()).inputStream()
+            }
+            METHOD_DEFLATED -> inflate(name, start.toInt(), end.toInt()).inputStream()
+            else -> throw ArtifactReadException(
+                "artifact read error: $displayName!$name uses unsupported compression ${entry.method}",
+            )
+        }
+    }
+
+    private fun inflate(name: String, start: Int, end: Int): ByteArray {
+        val inflater = Inflater(true)
+        try {
+            inflater.setInput(bytes, start, end - start)
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var total = 0L
+            while (!inflater.finished()) {
+                val n = inflater.inflate(buffer)
+                if (n == 0) {
+                    if (inflater.needsInput() || inflater.needsDictionary()) break
+                    continue
+                }
+                total += n
+                if (total > ZipSafety.MAX_SINGLE_ENTRY_BYTES) {
+                    throw ArtifactReadException(
+                        "artifact read error: $displayName!$name exceeds " +
+                            "${ZipSafety.MAX_SINGLE_ENTRY_BYTES} bytes — refusing a probable zip bomb",
+                    )
+                }
+                out.write(buffer, 0, n)
+            }
+            return out.toByteArray()
+        } catch (ex: DataFormatException) {
+            throw ArtifactReadException("artifact read error: $displayName!$name is corrupt", ex)
+        } finally {
+            inflater.end()
+        }
+    }
+
+    internal companion object {
+        private const val LOCAL_SIG = 0x04034b50
+        private const val CENTRAL_SIG = 0x02014b50
+        private const val EOCD_SIG = 0x06054b50
+        private const val LOCAL_HEADER_FIXED = 30
+        private const val METHOD_STORED = 0
+        private const val METHOD_DEFLATED = 8
+
+        /** Opens [bytes] (a whole nested jar) as a root labelled [label]. */
+        internal fun open(label: String, bytes: ByteArray, release: Int?): NestedJarArtifact =
+            try {
+                NestedJarArtifact(label, bytes, release)
+            } catch (ex: ArtifactReadException) {
+                throw ex
+            } catch (ex: Exception) {
+                throw ArtifactReadException("artifact read error: cannot open nested jar $label", ex)
+            }
+
+        /** Entry name → [Entry], from the central directory. ZIP64 is refused. */
+        private fun readCentralDirectory(bytes: ByteArray, label: String): List<Pair<String, Entry>> {
+            val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            var eocd = -1
+            var i = bytes.size - 22
+            val floor = maxOf(0, bytes.size - 22 - 0xFFFF)
+            while (i >= floor) {
+                if (buf.getInt(i) == EOCD_SIG) {
+                    eocd = i
+                    break
+                }
+                i--
+            }
+            if (eocd < 0) throw ArtifactReadException("artifact read error: $label is not a zip")
+            val count = buf.getShort(eocd + 10).toInt() and 0xFFFF
+            val cdSize = buf.getInt(eocd + 12).toLong() and 0xFFFFFFFFL
+            val cdOffset = buf.getInt(eocd + 16).toLong() and 0xFFFFFFFFL
+            if (count == 0xFFFF || cdSize == 0xFFFFFFFFL || cdOffset == 0xFFFFFFFFL) {
+                throw ArtifactReadException("artifact read error: $label is ZIP64, not supported nested")
+            }
+            ZipSafety.checkEntryCount(count, label)
+            val out = ArrayList<Pair<String, Entry>>(count)
+            var pos = cdOffset.toInt()
+            repeat(count) {
+                if (pos < 0 || pos + 46 > bytes.size || buf.getInt(pos) != CENTRAL_SIG) {
+                    throw ArtifactReadException("artifact read error: $label has a bad central directory")
+                }
+                val method = buf.getShort(pos + 10).toInt() and 0xFFFF
+                val compressed = buf.getInt(pos + 20).toLong() and 0xFFFFFFFFL
+                val size = buf.getInt(pos + 24).toLong() and 0xFFFFFFFFL
+                val nameLen = buf.getShort(pos + 28).toInt() and 0xFFFF
+                val extraLen = buf.getShort(pos + 30).toInt() and 0xFFFF
+                val commentLen = buf.getShort(pos + 32).toInt() and 0xFFFF
+                val local = buf.getInt(pos + 42).toLong() and 0xFFFFFFFFL
+                if (pos + 46 + nameLen > bytes.size) {
+                    throw ArtifactReadException("artifact read error: $label has a bad central directory")
+                }
+                val name = String(bytes, pos + 46, nameLen, Charsets.UTF_8)
+                if (compressed == 0xFFFFFFFFL || size == 0xFFFFFFFFL || local == 0xFFFFFFFFL) {
+                    throw ArtifactReadException("artifact read error: $label is ZIP64, not supported nested")
+                }
+                out.add(name to Entry(method, compressed, size, local))
+                pos += 46 + nameLen + extraLen + commentLen
+            }
+            return out
+        }
+    }
+}
+
+/**
+ * Finds and opens jar-in-jar libraries (issue #176) without extracting them.
+ *
+ * Layouts read today: `META-INF/jars/NAME.jar` (Fabric) and `META-INF/jarjar/NAME.jar`
+ * (Forge / NeoForge). Spring Boot `BOOT-INF/lib` and `WEB-INF/lib` are not read.
+ * Nested jars may nest again, to [MAX_DEPTH] levels.
+ */
+public object NestedJars {
+
+    /** Directories whose direct `.jar` children are nested libraries. */
+    public val LAYOUT_PREFIXES: List<String> = listOf("META-INF/jars/", "META-INF/jarjar/")
+
+    /** Levels of jar-in-jar followed below a top-level jar. */
+    public const val MAX_DEPTH: Int = 3
+
+    /** `true` when [path] is a flat `.jar` child of a known jar-in-jar directory. */
+    public fun isNestedJarPath(path: String): Boolean {
+        val prefix = LAYOUT_PREFIXES.firstOrNull { path.startsWith(it) } ?: return false
+        val rest = path.substring(prefix.length)
+        return rest.isNotEmpty() && '/' !in rest && rest.endsWith(".jar", ignoreCase = true)
+    }
+
+    /** Nested-jar paths inside [root], sorted. Empty for anything but a jar. */
+    public fun pathsIn(root: ArtifactRoot): List<String> =
+        if (root.kind != ArtifactKind.BINARY_JAR) {
+            emptyList()
+        } else {
+            root.resourceEntryPaths().filter(::isNestedJarPath)
+        }
+
+    /**
+     * Opens every nested jar under [root], depth first, each labelled
+     * `outer!path` and stacked on the outer label for deeper levels. A nested
+     * file that is not a readable plain zip is skipped — jar-in-jar is a
+     * bonus, never a reason to fail the outer jar. The caller closes the roots.
+     */
+    public fun openAll(root: ArtifactRoot, release: Int? = null): List<ArtifactRoot> {
+        val out = mutableListOf<ArtifactRoot>()
+        collect(root, release, 1, out)
+        return out
+    }
+
+    private fun collect(root: ArtifactRoot, release: Int?, depth: Int, out: MutableList<ArtifactRoot>) {
+        if (depth > MAX_DEPTH) return
+        for (path in pathsIn(root)) {
+            val nested = try {
+                val bytes = root.openResource(path).use { it.readBytes() }
+                NestedJarArtifact.open("${root.displayName}!$path", bytes, release)
+            } catch (_: Exception) {
+                continue
+            }
+            out.add(nested)
+            collect(nested, release, depth + 1, out)
+        }
+    }
+}

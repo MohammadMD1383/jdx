@@ -1,0 +1,205 @@
+package dev.jdx.index.service
+
+import dev.jdx.index.artifact.ArtifactTestJars
+import dev.jdx.index.artifact.NestedJars
+import dev.jdx.index.asm.buildClass
+import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import org.objectweb.asm.Opcodes
+import java.io.ByteArrayOutputStream
+import java.nio.file.Path
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/**
+ * Jar-in-jar (issue #176): nested `META-INF/jars/NAME.jar` and `META-INF/jarjar/NAME.jar`
+ * are read in memory, never extracted, and every hit names the outer jar plus
+ * the nested path.
+ */
+@Tag("tier2")
+class NestedJarsTest {
+
+    private fun roots(jar: Path) =
+        JdxService.RootsSpec(jarSpecs = listOf(jar.toString()), includeJdk = false)
+
+    private fun zipBytes(stored: Boolean = false, entries: Map<String, ByteArray>): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            for ((name, bytes) in entries.entries.sortedBy { it.key }) {
+                val entry = ZipEntry(name)
+                if (stored) {
+                    entry.method = ZipEntry.STORED
+                    entry.size = bytes.size.toLong()
+                    entry.compressedSize = bytes.size.toLong()
+                    entry.crc = java.util.zip.CRC32().also { it.update(bytes) }.value
+                }
+                zip.putNextEntry(entry)
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private fun libClass(name: String, literal: String): ByteArray =
+        buildClass(name) {
+            source("Lib.java")
+            method(Opcodes.ACC_PUBLIC, "go", "()V", null, null) {
+                line(3)
+                ldc(literal)
+                code(Opcodes.POP to null, Opcodes.RETURN to null)
+            }
+        }
+
+    private fun libJar(literal: String, stored: Boolean = false, extra: Map<String, ByteArray> = emptyMap()): ByteArray =
+        zipBytes(
+            stored,
+            mapOf(
+                "inner/Lib.class" to libClass("inner/Lib", literal),
+                "inner/lang/en_us.properties" to "inner.key=Inner value\n".toByteArray(),
+                "data/inner/recipe/thing.json" to "{}".toByteArray(),
+            ) + extra,
+        )
+
+    private fun fabricOuter(dir: Path, name: String = "mod.jar", nested: Map<String, ByteArray>): Path =
+        ArtifactTestJars.craftJar(
+            dir.resolve(name),
+            mapOf(
+                "outer/Main.class" to libClass("outer/Main", "outer.marker"),
+                "fabric.mod.json" to "{}".toByteArray(),
+            ) + nested,
+        )
+
+    @Test
+    fun `layout predicate accepts flat jars under the known directories only`() {
+        NestedJars.isNestedJarPath("META-INF/jars/lib.jar") shouldBe true
+        NestedJars.isNestedJarPath("META-INF/jarjar/lib-1.0.jar") shouldBe true
+        NestedJars.isNestedJarPath("META-INF/jars/") shouldBe false
+        NestedJars.isNestedJarPath("META-INF/jars/sub/lib.jar") shouldBe false
+        NestedJars.isNestedJarPath("META-INF/jars/readme.txt") shouldBe false
+        NestedJars.isNestedJarPath("libs/lib.jar") shouldBe false
+    }
+
+    @Test
+    fun `literals finds a string only the nested jar holds and names outer plus nested path`(@TempDir dir: Path) {
+        val jar = fabricOuter(dir, nested = mapOf("META-INF/jars/inner.jar" to libJar("nested.only.marker")))
+        val listing = (JdxService.literals("nested.only.marker", roots(jar)) as JdxService.ServiceOutcome.LiteralList).listing
+        listing.hits.map { it.fromRef to it.artifact } shouldContainExactly listOf(
+            "inner.Lib#go()" to "mod.jar!META-INF/jars/inner.jar",
+        )
+        listing.renderText() shouldContain "mod.jar!META-INF/jars/inner.jar"
+    }
+
+    @Test
+    fun `literals still finds the outer jar's own strings`(@TempDir dir: Path) {
+        val jar = fabricOuter(dir, nested = mapOf("META-INF/jars/inner.jar" to libJar("nested.only.marker")))
+        val listing = (JdxService.literals("outer.marker", roots(jar)) as JdxService.ServiceOutcome.LiteralList).listing
+        listing.hits.map { it.artifact }.toSet() shouldBe setOf("mod.jar")
+    }
+
+    @Test
+    fun `literals reads a properties file inside a nested jar`(@TempDir dir: Path) {
+        val jar = fabricOuter(dir, nested = mapOf("META-INF/jars/inner.jar" to libJar("x")))
+        val listing = (JdxService.literals("Inner value", roots(jar)) as JdxService.ServiceOutcome.LiteralList).listing
+        listing.hits.map { it.kind to it.artifact } shouldContainExactly listOf(
+            "prop" to "mod.jar!META-INF/jars/inner.jar",
+        )
+    }
+
+    @Test
+    fun `resolve finds a class that only exists in the nested jar`(@TempDir dir: Path) {
+        val jar = fabricOuter(dir, nested = mapOf("META-INF/jars/inner.jar" to libJar("x")))
+        val listing = (JdxService.resolve("inner.Lib", roots(jar)) as JdxService.ServiceOutcome.SearchList).listing
+        listing.hits.map { it.ref to it.artifact } shouldContain ("inner.Lib" to "mod.jar!META-INF/jars/inner.jar")
+    }
+
+    @Test
+    fun `resources lists nested resources under the nested label`(@TempDir dir: Path) {
+        val jar = fabricOuter(dir, nested = mapOf("META-INF/jars/inner.jar" to libJar("x")))
+        val listing = (JdxService.resources("recipe/thing.json", roots(jar)) as JdxService.ServiceOutcome.ResourceList).listing
+        listing.hits.map { it.path to it.artifact } shouldContainExactly listOf(
+            "data/inner/recipe/thing.json" to "mod.jar!META-INF/jars/inner.jar",
+        )
+    }
+
+    @Test
+    fun `resources cat reads a nested resource`(@TempDir dir: Path) {
+        val jar = fabricOuter(dir, nested = mapOf("META-INF/jars/inner.jar" to libJar("x")))
+        val outcome = JdxService.resources(
+            "inner/lang/en_us.properties",
+            roots(jar),
+            JdxService.ResourceOptions(cat = true),
+        )
+        outcome.renderText() shouldContain "inner.key=Inner value"
+    }
+
+    @Test
+    fun `the in filter narrows to nested jars by label`(@TempDir dir: Path) {
+        val jar = fabricOuter(dir, nested = mapOf("META-INF/jars/inner.jar" to libJar("shared.marker")))
+        val onlyNested = JdxService.LiteralOptions(inArtifact = "META-INF/jars/")
+        val listing = (JdxService.literals("marker", roots(jar), onlyNested) as JdxService.ServiceOutcome.LiteralList).listing
+        listing.hits.map { it.artifact }.toSet() shouldBe setOf("mod.jar!META-INF/jars/inner.jar")
+        val excluded = JdxService.LiteralOptions(exclude = "META-INF/jars/")
+        val rest = (JdxService.literals("marker", roots(jar), excluded) as JdxService.ServiceOutcome.LiteralList).listing
+        rest.hits.map { it.artifact }.toSet() shouldBe setOf("mod.jar")
+    }
+
+    @Test
+    fun `Forge jarjar layout and STORED nested entries are read`(@TempDir dir: Path) {
+        val jar = fabricOuter(
+            dir,
+            nested = mapOf("META-INF/jarjar/forge-lib.jar" to libJar("forge.marker", stored = true)),
+        )
+        val listing = (JdxService.literals("forge.marker", roots(jar)) as JdxService.ServiceOutcome.LiteralList).listing
+        listing.hits.map { it.artifact } shouldContainExactly listOf("mod.jar!META-INF/jarjar/forge-lib.jar")
+    }
+
+    @Test
+    fun `a nested jar inside a nested jar stacks the labels`(@TempDir dir: Path) {
+        val deepest = libJar("deep.marker")
+        val middle = libJar("mid.marker", extra = mapOf("META-INF/jars/deep.jar" to deepest))
+        val jar = fabricOuter(dir, nested = mapOf("META-INF/jars/mid.jar" to middle))
+        val listing = (JdxService.literals("deep.marker", roots(jar)) as JdxService.ServiceOutcome.LiteralList).listing
+        listing.hits.map { it.artifact } shouldContainExactly
+            listOf("mod.jar!META-INF/jars/mid.jar!META-INF/jars/deep.jar")
+    }
+
+    @Test
+    fun `the same library nested in two mods reports one row per mod`(@TempDir dir: Path) {
+        val lib = libJar("dup.marker")
+        val a = fabricOuter(dir, "a.jar", mapOf("META-INF/jars/lib.jar" to lib))
+        val b = fabricOuter(dir, "b.jar", mapOf("META-INF/jars/lib.jar" to lib))
+        val spec = JdxService.RootsSpec(jarSpecs = listOf(a.toString(), b.toString()), includeJdk = false)
+        val listing = (JdxService.literals("dup.marker", spec) as JdxService.ServiceOutcome.LiteralList).listing
+        listing.hits.map { it.artifact }.toSet() shouldBe
+            setOf("a.jar!META-INF/jars/lib.jar", "b.jar!META-INF/jars/lib.jar")
+    }
+
+    @Test
+    fun `a nested file that is not a zip is skipped and the outer jar still reads`(@TempDir dir: Path) {
+        val jar = fabricOuter(
+            dir,
+            nested = mapOf(
+                "META-INF/jars/broken.jar" to "not a zip".toByteArray(),
+                "META-INF/jars/inner.jar" to libJar("ok.marker"),
+            ),
+        )
+        val listing = (JdxService.literals("ok.marker", roots(jar)) as JdxService.ServiceOutcome.LiteralList).listing
+        listing.hits.map { it.artifact } shouldContainExactly listOf("mod.jar!META-INF/jars/inner.jar")
+        val outer = (JdxService.literals("outer.marker", roots(jar)) as JdxService.ServiceOutcome.LiteralList).listing
+        outer.hits.size shouldBe 1
+    }
+
+    @Test
+    fun `nothing is extracted to disk`(@TempDir dir: Path) {
+        val jar = fabricOuter(dir, nested = mapOf("META-INF/jars/inner.jar" to libJar("nested.only.marker")))
+        val before = dir.toFile().list()!!.toSet()
+        JdxService.literals("nested.only.marker", roots(jar))
+        dir.toFile().list()!!.toSet() shouldBe before
+    }
+}
