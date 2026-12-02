@@ -41,8 +41,8 @@ nested *inside* a jar are opened too, see below.
 nested jars. Each nested jar is its own root, so its classes, lang files and other
 resources are searched like any other jar, and every hit is attributed to the outer jar
 plus the nested path: `mod.jar!META-INF/jars/lib.jar`. Nested jars may nest again, to
-three levels. They are read in memory and never extracted to disk. A nested file that is
-not a plain zip, or that uses ZIP64, is skipped with a `NESTED_JAR_SKIPPED` warning that names
+three levels. They are read in memory and never extracted to disk. A ZIP64 nested jar is read like any other. A nested file that is
+not a zip, or whose records are damaged, is skipped with a `NESTED_JAR_SKIPPED` warning that names
 the outer jar and the nested path (`skipped nested jar mod.jar!META-INF/jars/lib.jar: is not a zip`);
 the query still runs. When two mods bundle the same library, it appears once per
 mod, which is what shows a duplicate. Use `--in 'META-INF/jars'` to look only at nested
