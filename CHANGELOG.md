@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.8.3 (2026-12-02)
+
 - Jar-in-jar libraries are opened (issue #176). A jar that bundles its libraries
   as `META-INF/jars/<lib>.jar` (Fabric) or `META-INF/jarjar/<lib>.jar` (Forge,
   NeoForge) now reads each nested jar as its own root, right after the outer
