@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.8.4 (2026-12-02)
+
 - ZIP64 nested jars are read (issue #187). A jar-in-jar library that uses ZIP64
   (more than 65,535 entries, or sizes and offsets past 4 GiB) was skipped; now
   its ZIP64 end record and extra fields are read in memory like any other
