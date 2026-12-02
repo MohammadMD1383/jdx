@@ -9,16 +9,14 @@
   show up in `resolve`, `literals`, `resources` and the rest. The entry-count
   and size caps still apply, and a nested jar whose ZIP64 records are damaged
   is skipped with the `NESTED_JAR_SKIPPED` warning (issue #188).
-
 - A skipped nested jar now warns (issue #188). When a jar-in-jar library
   (`META-INF/jars`, `META-INF/jarjar`, `BOOT-INF/lib`, `WEB-INF/lib`) is not a
-  plain zip, uses ZIP64 or cannot be read, jdx adds a `NESTED_JAR_SKIPPED`
+  readable zip, jdx adds a `NESTED_JAR_SKIPPED`
   warning, `skipped nested jar mod.jar!META-INF/jars/lib.jar: is not a zip`,
   naming the outer jar and the nested path and the reason. Before, the skip was
   silent and the result looked as if the library was never there. The query
   does not fail and the outer jar reads as before. It is a new warning code, so
   `--json` consumers that switch on `warnings[].code` see one more value.
-
 - Spring Boot and WAR nested jars are opened (issue #186). A fat jar's
   `BOOT-INF/lib/<lib>.jar` and a WAR's `WEB-INF/lib/<lib>.jar` are read like
   the Fabric `META-INF/jars` and Forge `META-INF/jarjar` libraries: each nested
