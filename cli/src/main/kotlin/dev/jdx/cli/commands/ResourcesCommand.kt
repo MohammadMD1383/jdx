@@ -78,7 +78,9 @@ class ResourcesCommand(
         help = "Validate well-known mod metadata instead of listing or printing: JSON/TOML " +
             "well-formedness, required fields, entrypoint and mixin classes present on the " +
             "classpath, mixin configs present in the jar, and declared dependencies present " +
-            "in --jars. Reports findings and exits 0; exits 1 only when no metadata file " +
+            "in --jars or in nested jars already opened (META-INF/jars, " +
+            "META-INF/jarjar, BOOT-INF/lib, WEB-INF/lib). Reports findings " +
+            "and exits 0; exits 1 only when no metadata file " +
             "matched. --cat stays a raw print and cannot be combined. Nothing is downloaded. " +
             "The pattern is optional and narrows which files are checked.",
     ).flag()

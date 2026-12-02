@@ -5887,7 +5887,8 @@ public object JdxService {
      * metadata file ([MetadataChecker.kindOf]) in the artifacts that pass
      * `--in` / `--exclude` and match the optional pattern, plus the mixin
      * configs those files name. Class and dependency presence is judged
-     * against every opened root, so `--jars` supplies the context. Findings
+     * against every opened root, including nested jars the index already
+     * opens (issue #201), so `--jars` supplies the context. Findings
      * are reported, never thrown: exit 0 whenever at least one metadata file
      * was checked, exit 1 when none matched. Nothing is downloaded or loaded.
      */
@@ -5903,7 +5904,10 @@ public object JdxService {
                 if (entry.endsWith(".class")) classes.add(entry.removeSuffix(".class").replace('/', '.'))
             }
         }
-        // Mod ids every opened jar declares, so one jar's dependency can be another's id.
+        // Mod ids every opened jar declares, including nested jars the index
+        // already opens (issue #201: META-INF/jars, META-INF/jarjar,
+        // BOOT-INF/lib, WEB-INF/lib). --in / --exclude filter which files are
+        // reported, not which ids satisfy a dependency.
         val modIds = HashSet<String>()
         for ((index, open) in opened.withIndex()) {
             for (path in resourcesByRoot[index]) {

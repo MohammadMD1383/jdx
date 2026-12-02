@@ -1113,7 +1113,7 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
             check true validates well-known mod metadata instead (fabric.mod.json, quilt.mod.json,
             mods.toml, neoforge.mods.toml and mixin configs): malformed JSON or TOML, missing
             required fields, entrypoint and mixin classes absent from the classpath, mixin configs
-            absent from the jar, and declared dependencies absent from the workspace jars. It
+            absent from the jar, and declared dependencies absent from the workspace jars or from nested jars already opened (META-INF/jars, META-INF/jarjar, BOOT-INF/lib, WEB-INF/lib). It
             reports findings with severity and still succeeds; query is optional and narrows which
             files are checked. check cannot be combined with cat, which stays a raw print. Nothing
             is downloaded.

@@ -12,7 +12,10 @@ import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.io.ByteArrayOutputStream
 import java.nio.file.Path
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /** `resources --check` (issue #179): findings are reported, `--cat` stays raw, nothing is fetched. */
 class ResourceCheckTest {
@@ -123,7 +126,7 @@ class ResourceCheckTest {
         val alone = report(JdxService.resources(null, roots(mod), check))
         alone.totalErrors shouldBe 0
         alone.totalWarnings shouldBe 1
-        alone.renderText() shouldContain "dependency 'needslib' is not provided by any opened jar"
+        alone.renderText() shouldContain "dependency 'needslib' is not provided by any opened jar or nested jar"
         alone.renderText() shouldNotContain "optionallib"
 
         val lib = jar(
@@ -225,5 +228,133 @@ class ResourceCheckTest {
         text shouldContain "entrypoint 'init' class qmod.Init is not on the classpath"
         text shouldContain "dependency 'nolib'"
         text shouldNotContain "dependency 'opt'"
+    }
+
+    /** Bytes of a jar so it can be nested inside another jar (issue #201). */
+    private fun nestedJarBytes(files: Map<String, String>): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            for ((name, text) in files.entries.sortedBy { it.key }) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(text.toByteArray())
+                zip.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
+    @Test
+    fun `a dependency bundled only as a nested jar is not flagged`() {
+        val lib = nestedJarBytes(
+            mapOf("fabric.mod.json" to """{"schemaVersion":1,"id":"libmod","version":"1","provides":["libalias"]}"""),
+        )
+        val app = ArtifactTestJars.craftJar(
+            temp.resolve("app.jar"),
+            mapOf(
+                "fabric.mod.json" to """{"schemaVersion":1,"id":"app","version":"1","depends":{"libmod":"*","libalias":"*","absent":"*"}}""".toByteArray(),
+                "META-INF/jars/lib.jar" to lib,
+            ),
+        )
+        val text = report(JdxService.resources(null, roots(app), check)).renderText()
+        text shouldContain "dependency 'absent' is not provided"
+        text shouldNotContain "dependency 'libmod'"
+        text shouldNotContain "dependency 'libalias'"
+        text shouldContain "app.jar!META-INF/jars/lib.jar"
+        text shouldContain "fabric.mod.json"
+    }
+
+    @Test
+    fun `a forge dependency bundled only under META-INF jarjar is not flagged`() {
+        val lib = nestedJarBytes(
+            mapOf(
+                "META-INF/mods.toml" to """
+                    modLoader = "javafml"
+                    loaderVersion = "[47,)"
+                    license = "MIT"
+                    [[mods]]
+                    modId = "needslib"
+                """.trimIndent(),
+            ),
+        )
+        val app = ArtifactTestJars.craftJar(
+            temp.resolve("forge-app.jar"),
+            mapOf(
+                "META-INF/mods.toml" to """
+                    modLoader = "javafml"
+                    loaderVersion = "[47,)"
+                    license = "MIT"
+                    [[mods]]
+                    modId = "examplemod"
+                    [[dependencies.examplemod]]
+                    modId = "needslib"
+                    mandatory = true
+                    [[dependencies.examplemod]]
+                    modId = "absentlib"
+                    mandatory = true
+                """.trimIndent().toByteArray(),
+                "META-INF/jarjar/needslib.jar" to lib,
+            ),
+        )
+        val text = report(JdxService.resources(null, roots(app), check)).renderText()
+        text shouldContain "dependency 'absentlib' is not provided"
+        text shouldNotContain "dependency 'needslib'"
+    }
+
+    @Test
+    fun `a spring boot BOOT-INF lib dependency is not flagged, and a truly missing one still is`() {
+        val lib = nestedJarBytes(
+            mapOf("fabric.mod.json" to """{"schemaVersion":1,"id":"bootlib","version":"1"}"""),
+        )
+        val app = ArtifactTestJars.craftJar(
+            temp.resolve("app-boot.jar"),
+            mapOf(
+                "fabric.mod.json" to """{"schemaVersion":1,"id":"app","version":"1","depends":{"bootlib":"*","nope":"*"}}""".toByteArray(),
+                "BOOT-INF/lib/bootlib.jar" to lib,
+            ),
+        )
+        val text = report(JdxService.resources(null, roots(app), check)).renderText()
+        text shouldContain "dependency 'nope' is not provided"
+        text shouldNotContain "dependency 'bootlib'"
+
+        val warLib = nestedJarBytes(
+            mapOf("fabric.mod.json" to """{"schemaVersion":1,"id":"warlib","version":"1"}"""),
+        )
+        val war = ArtifactTestJars.craftJar(
+            temp.resolve("app-war.war"),
+            mapOf(
+                "fabric.mod.json" to """{"schemaVersion":1,"id":"warapp","version":"1","depends":{"warlib":"*"}}""".toByteArray(),
+                "WEB-INF/lib/warlib.jar" to warLib,
+            ),
+        )
+        report(JdxService.resources(null, roots(war), check)).renderText() shouldNotContain "dependency 'warlib'"
+    }
+
+    @Test
+    fun `--in on the outer jar still counts a nested dependency, and a skipped nested jar still warns`() {
+        val lib = nestedJarBytes(
+            mapOf("fabric.mod.json" to """{"schemaVersion":1,"id":"libmod","version":"1"}"""),
+        )
+        val app = ArtifactTestJars.craftJar(
+            temp.resolve("narrow.jar"),
+            mapOf(
+                "fabric.mod.json" to """{"schemaVersion":1,"id":"app","version":"1","depends":{"libmod":"*"}}""".toByteArray(),
+                "META-INF/jars/lib.jar" to lib,
+            ),
+        )
+        val narrowed = report(JdxService.resources(null, roots(app), check.copy(inArtifact = "narrow.jar")))
+        // The nested root's label contains a '!', so --in 'narrow.jar' may or may
+        // not list its file; either way libmod must not be flagged as missing.
+        narrowed.renderText() shouldNotContain "dependency 'libmod'"
+
+        val broken = ArtifactTestJars.craftJar(
+            temp.resolve("broken-nest.jar"),
+            mapOf(
+                "fabric.mod.json" to """{"schemaVersion":1,"id":"app","version":"1","depends":{"libmod":"*"}}""".toByteArray(),
+                "META-INF/jars/lib.jar" to "not a zip".toByteArray(),
+            ),
+        )
+        val text = report(JdxService.resources(null, roots(broken), check)).renderText()
+        text shouldContain "dependency 'libmod' is not provided by any opened jar or nested jar"
+        text shouldContain "NESTED_JAR_SKIPPED"
     }
 }
