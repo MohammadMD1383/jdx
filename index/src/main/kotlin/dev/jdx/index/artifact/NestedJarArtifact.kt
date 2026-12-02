@@ -21,7 +21,7 @@ import java.util.zip.Inflater
  * names its outer mod and where the code really sits.
  *
  * Only plain (non-ZIP64) nested jars are read; anything else fails to open and
- * the caller skips it ([NestedJars.openAll]).
+ * [NestedJars.openAll] skips it with a [WarningCode.NESTED_JAR_SKIPPED] warning.
  */
 public class NestedJarArtifact private constructor(
     override val displayName: String,
@@ -332,14 +332,56 @@ public object NestedJars {
     private fun collect(root: ArtifactRoot, release: Int?, depth: Int, out: MutableList<ArtifactRoot>) {
         if (depth > MAX_DEPTH) return
         for (path in pathsIn(root)) {
+            val label = "${root.displayName}!$path"
             val nested = try {
                 val bytes = root.openResource(path).use { it.readBytes() }
-                NestedJarArtifact.open("${root.displayName}!$path", bytes, release)
-            } catch (_: Exception) {
+                NestedJarArtifact.open(label, bytes, release)
+            } catch (ex: Exception) {
+                out.add(SkippedNestedJar(label, reasonOf(ex, label)))
                 continue
             }
             out.add(nested)
             collect(nested, release, depth + 1, out)
         }
     }
+
+    /** The cause of [ex] as a short phrase: no `artifact read error:` prefix, no repeated [label]. */
+    private fun reasonOf(ex: Exception, label: String): String {
+        val raw = (ex.message ?: ex.javaClass.simpleName)
+            .removePrefix("artifact read error: ")
+            .removePrefix("$label ")
+            .removePrefix("cannot open nested jar $label")
+            .trim()
+        return raw.ifEmpty { "unreadable" }
+    }
+}
+
+/**
+ * Stands in for a nested jar that could not be opened (issue #188): no classes,
+ * no resources, one [WarningCode.NESTED_JAR_SKIPPED] warning naming the outer jar
+ * and the nested path, so the skip reaches every command's warnings and the query
+ * itself carries on.
+ */
+internal class SkippedNestedJar(
+    override val displayName: String,
+    reason: String,
+) : ArtifactRoot {
+    override val kind: ArtifactKind = ArtifactKind.BINARY_JAR
+
+    override val warnings: List<Warning> = listOf(
+        Warning(
+            code = WarningCode.NESTED_JAR_SKIPPED,
+            message = "skipped nested jar $displayName: $reason",
+            subject = displayName,
+        ),
+    )
+
+    override fun classEntryPaths(): List<String> = emptyList()
+
+    override fun openClass(path: String): InputStream =
+        throw ArtifactReadException("artifact read error: $displayName has no class $path")
+
+    override fun stableId(): String = ArtifactHash.shortHashHex(displayName.toByteArray())
+
+    override fun close(): Unit = Unit
 }

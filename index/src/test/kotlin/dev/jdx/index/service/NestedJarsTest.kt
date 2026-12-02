@@ -1,5 +1,6 @@
 package dev.jdx.index.service
 
+import dev.jdx.core.model.WarningCode
 import dev.jdx.index.artifact.ArtifactTestJars
 import dev.jdx.index.artifact.NestedJars
 import dev.jdx.index.asm.buildClass
@@ -221,5 +222,88 @@ class NestedJarsTest {
         warListing.hits.map { it.artifact } shouldContainExactly listOf("app.war.jar!WEB-INF/lib/web-lib.jar")
         val resolved = (JdxService.resolve("inner.Lib", roots(boot)) as JdxService.ServiceOutcome.SearchList).listing
         resolved.hits.map { it.ref to it.artifact } shouldContain ("inner.Lib" to "app.jar!BOOT-INF/lib/spring-lib.jar")
+    }
+
+    private fun literalListing(jar: Path, needle: String) =
+        (JdxService.literals(needle, roots(jar)) as JdxService.ServiceOutcome.LiteralList).listing
+
+    /** [libJar] with its end-of-central-directory entry count set to the ZIP64 marker. */
+    private fun fakeZip64(): ByteArray {
+        val bytes = libJar("zip64.marker")
+        var eocd = bytes.size - 22
+        while (!(bytes[eocd] == 0x50.toByte() && bytes[eocd + 1] == 0x4b.toByte() &&
+                bytes[eocd + 2] == 0x05.toByte() && bytes[eocd + 3] == 0x06.toByte())
+        ) eocd--
+        bytes[eocd + 10] = 0xFF.toByte()
+        bytes[eocd + 11] = 0xFF.toByte()
+        return bytes
+    }
+
+    @Test
+    fun `a nested file that is not a zip warns with the outer jar and the nested path`(@TempDir dir: Path) {
+        val jar = fabricOuter(
+            dir,
+            nested = mapOf(
+                "META-INF/jars/broken.jar" to "not a zip".toByteArray(),
+                "META-INF/jars/inner.jar" to libJar("ok.marker"),
+            ),
+        )
+        val listing = literalListing(jar, "ok.marker")
+        listing.hits.map { it.artifact } shouldContainExactly listOf("mod.jar!META-INF/jars/inner.jar")
+        val warning = listing.warnings.single { it.code == WarningCode.NESTED_JAR_SKIPPED }
+        warning.subject shouldBe "mod.jar!META-INF/jars/broken.jar"
+        warning.message shouldBe "skipped nested jar mod.jar!META-INF/jars/broken.jar: is not a zip"
+        listing.renderText() shouldContain "NESTED_JAR_SKIPPED"
+    }
+
+    @Test
+    fun `a ZIP64 nested jar warns and the query still succeeds`(@TempDir dir: Path) {
+        val jar = fabricOuter(dir, nested = mapOf("META-INF/jars/big.jar" to fakeZip64()))
+        val listing = literalListing(jar, "outer.marker")
+        listing.hits.size shouldBe 1
+        val warning = listing.warnings.single { it.code == WarningCode.NESTED_JAR_SKIPPED }
+        warning.subject shouldBe "mod.jar!META-INF/jars/big.jar"
+        warning.message shouldContain "ZIP64"
+    }
+
+    @Test
+    fun `a skipped Spring Boot nested jar warns too and resolve carries the warning`(@TempDir dir: Path) {
+        val jar = fabricOuter(dir, "app.jar", mapOf("BOOT-INF/lib/bad.jar" to "nope".toByteArray()))
+        val listing = (JdxService.resolve("outer.Main", roots(jar)) as JdxService.ServiceOutcome.SearchList).listing
+        listing.hits.map { it.artifact } shouldContain "app.jar"
+        listing.warnings.map { it.code to it.subject } shouldContain
+            (WarningCode.NESTED_JAR_SKIPPED to "app.jar!BOOT-INF/lib/bad.jar")
+    }
+
+    @Test
+    fun `a readable nested jar adds no warning`(@TempDir dir: Path) {
+        val jar = fabricOuter(dir, nested = mapOf("META-INF/jars/inner.jar" to libJar("fine.marker")))
+        literalListing(jar, "fine.marker").warnings.none { it.code == WarningCode.NESTED_JAR_SKIPPED } shouldBe true
+    }
+
+    @Test
+    fun `resources warns about a skipped nested jar and a miss names it`(@TempDir dir: Path) {
+        val jar = fabricOuter(
+            dir,
+            nested = mapOf(
+                "META-INF/jars/broken.jar" to "not a zip".toByteArray(),
+                "META-INF/jars/inner.jar" to libJar("x"),
+            ),
+        )
+        val hit = (JdxService.resources("recipe/thing.json", roots(jar)) as JdxService.ServiceOutcome.ResourceList).listing
+        hit.warnings.map { it.code } shouldContain WarningCode.NESTED_JAR_SKIPPED
+        val miss = JdxService.resources("no-such-file-anywhere", roots(jar))
+        miss.renderText() shouldContain "skipped nested jar: mod.jar!META-INF/jars/broken.jar"
+    }
+
+    @Test
+    fun `services modules and manifest carry the skipped nested jar warning`(@TempDir dir: Path) {
+        val jar = fabricOuter(dir, nested = mapOf("META-INF/jars/broken.jar" to "not a zip".toByteArray()))
+        val manifest = JdxService.manifest("", roots(jar))
+        val modules = JdxService.modules("", roots(jar))
+        val services = JdxService.services("", roots(jar))
+        for (outcome in listOf(manifest, modules, services)) {
+            outcome.renderText() shouldContain "mod.jar!META-INF/jars/broken.jar"
+        }
     }
 }
