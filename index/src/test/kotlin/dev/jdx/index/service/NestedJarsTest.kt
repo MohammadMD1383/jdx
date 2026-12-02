@@ -227,8 +227,8 @@ class NestedJarsTest {
     private fun literalListing(jar: Path, needle: String) =
         (JdxService.literals(needle, roots(jar)) as JdxService.ServiceOutcome.LiteralList).listing
 
-    /** [libJar] with its end-of-central-directory entry count set to the ZIP64 marker. */
-    private fun fakeZip64(): ByteArray {
+    /** [libJar] with its end-of-central-directory entry count set to the ZIP64 marker, but no ZIP64 records. */
+    private fun brokenZip64(): ByteArray {
         val bytes = libJar("zip64.marker")
         var eocd = bytes.size - 22
         while (!(bytes[eocd] == 0x50.toByte() && bytes[eocd + 1] == 0x4b.toByte() &&
@@ -257,13 +257,13 @@ class NestedJarsTest {
     }
 
     @Test
-    fun `a ZIP64 nested jar warns and the query still succeeds`(@TempDir dir: Path) {
-        val jar = fabricOuter(dir, nested = mapOf("META-INF/jars/big.jar" to fakeZip64()))
+    fun `a zip with a ZIP64 marker but no ZIP64 records warns and the query still succeeds`(@TempDir dir: Path) {
+        val jar = fabricOuter(dir, nested = mapOf("META-INF/jars/big.jar" to brokenZip64()))
         val listing = literalListing(jar, "outer.marker")
         listing.hits.size shouldBe 1
         val warning = listing.warnings.single { it.code == WarningCode.NESTED_JAR_SKIPPED }
         warning.subject shouldBe "mod.jar!META-INF/jars/big.jar"
-        warning.message shouldContain "ZIP64"
+        warning.message shouldBe "skipped nested jar mod.jar!META-INF/jars/big.jar: has a bad central directory"
     }
 
     @Test
@@ -305,5 +305,79 @@ class NestedJarsTest {
         for (outcome in listOf(manifest, modules, services)) {
             outcome.renderText() shouldContain "mod.jar!META-INF/jars/broken.jar"
         }
+    }
+
+    private fun le(value: Long, bytes: Int): ByteArray =
+        ByteArray(bytes) { ((value shr (8 * it)) and 0xFF).toByte() }
+
+    /**
+     * A genuine ZIP64 archive written by hand: STORED entries whose central headers
+     * carry 0xFFFFFFFF sizes and offsets plus the ZIP64 extra field, and a ZIP64
+     * end record and locator ahead of the classic end record.
+     */
+    private fun zip64Jar(entries: Map<String, ByteArray>): ByteArray {
+        val out = ByteArrayOutputStream()
+        class Rec(val name: ByteArray, val size: Long, val crc: Long, val offset: Long)
+        val recs = mutableListOf<Rec>()
+        for ((name, data) in entries.entries.sortedBy { it.key }) {
+            val nameBytes = name.toByteArray()
+            val crc = java.util.zip.CRC32().also { it.update(data) }.value
+            recs.add(Rec(nameBytes, data.size.toLong(), crc, out.size().toLong()))
+            out.write(le(0x04034b50, 4)); out.write(le(45, 2)); out.write(le(0, 2)); out.write(le(0, 2))
+            out.write(le(0, 2)); out.write(le(0x21, 2)); out.write(le(crc, 4))
+            out.write(le(data.size.toLong(), 4)); out.write(le(data.size.toLong(), 4))
+            out.write(le(nameBytes.size.toLong(), 2)); out.write(le(0, 2))
+            out.write(nameBytes); out.write(data)
+        }
+        val cdStart = out.size().toLong()
+        for (r in recs) {
+            out.write(le(0x02014b50, 4)); out.write(le(45, 2)); out.write(le(45, 2)); out.write(le(0, 2))
+            out.write(le(0, 2)); out.write(le(0, 2)); out.write(le(0x21, 2)); out.write(le(r.crc, 4))
+            out.write(le(0xFFFFFFFFL, 4)); out.write(le(0xFFFFFFFFL, 4))
+            out.write(le(r.name.size.toLong(), 2)); out.write(le(28, 2)); out.write(le(0, 2))
+            out.write(le(0, 2)); out.write(le(0, 2)); out.write(le(0, 4)); out.write(le(0xFFFFFFFFL, 4))
+            out.write(r.name)
+            out.write(le(1, 2)); out.write(le(24, 2))
+            out.write(le(r.size, 8)); out.write(le(r.size, 8)); out.write(le(r.offset, 8))
+        }
+        val cdSize = out.size().toLong() - cdStart
+        val zip64EndAt = out.size().toLong()
+        out.write(le(0x06064b50, 4)); out.write(le(44, 8)); out.write(le(45, 2)); out.write(le(45, 2))
+        out.write(le(0, 4)); out.write(le(0, 4))
+        out.write(le(recs.size.toLong(), 8)); out.write(le(recs.size.toLong(), 8))
+        out.write(le(cdSize, 8)); out.write(le(cdStart, 8))
+        out.write(le(0x07064b50, 4)); out.write(le(0, 4)); out.write(le(zip64EndAt, 8)); out.write(le(1, 4))
+        out.write(le(0x06054b50, 4)); out.write(le(0, 2)); out.write(le(0, 2))
+        out.write(le(0xFFFF, 2)); out.write(le(0xFFFF, 2))
+        out.write(le(0xFFFFFFFFL, 4)); out.write(le(0xFFFFFFFFL, 4)); out.write(le(0, 2))
+        return out.toByteArray()
+    }
+
+    @Test
+    fun `a ZIP64 nested jar is read in memory with no warning`(@TempDir dir: Path) {
+        val nested = zip64Jar(
+            mapOf(
+                "inner/Lib.class" to libClass("inner/Lib", "zip64.only.marker"),
+                "data/inner/recipe/thing.json" to "{}".toByteArray(),
+            ),
+        )
+        val jar = fabricOuter(dir, nested = mapOf("META-INF/jars/big.jar" to nested))
+        val listing = literalListing(jar, "zip64.only.marker")
+        listing.hits.map { it.fromRef to it.artifact } shouldContainExactly
+            listOf("inner.Lib#go()" to "mod.jar!META-INF/jars/big.jar")
+        listing.warnings.none { it.code == WarningCode.NESTED_JAR_SKIPPED } shouldBe true
+        val res = (JdxService.resources("recipe/thing.json", roots(jar)) as JdxService.ServiceOutcome.ResourceList).listing
+        res.hits.map { it.artifact } shouldContainExactly listOf("mod.jar!META-INF/jars/big.jar")
+    }
+
+    @Test
+    fun `a ZIP64 jar with a corrupt end record still warns`(@TempDir dir: Path) {
+        val bytes = zip64Jar(mapOf("inner/Lib.class" to libClass("inner/Lib", "x")))
+        // Break the ZIP64 end-record signature.
+        val at = bytes.size - 22 - 20 - 56
+        bytes[at] = 0
+        val jar = fabricOuter(dir, nested = mapOf("META-INF/jars/big.jar" to bytes))
+        val warning = literalListing(jar, "outer.marker").warnings.single { it.code == WarningCode.NESTED_JAR_SKIPPED }
+        warning.message shouldBe "skipped nested jar mod.jar!META-INF/jars/big.jar: has a bad ZIP64 end record"
     }
 }

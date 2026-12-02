@@ -20,7 +20,7 @@ import java.util.zip.Inflater
  * `!`, then the nested path (`foo.jar!META-INF/jars/bar.jar`), so every hit
  * names its outer mod and where the code really sits.
  *
- * Only plain (non-ZIP64) nested jars are read; anything else fails to open and
+ * Plain and ZIP64 nested jars are read; anything else fails to open and
  * [NestedJars.openAll] skips it with a [WarningCode.NESTED_JAR_SKIPPED] warning.
  */
 public class NestedJarArtifact private constructor(
@@ -224,6 +224,11 @@ public class NestedJarArtifact private constructor(
         private const val CENTRAL_SIG = 0x02014b50
         private const val EOCD_SIG = 0x06054b50
         private const val LOCAL_HEADER_FIXED = 30
+        private const val ZIP64_LOCATOR_SIG = 0x07064b50
+        private const val ZIP64_LOCATOR_SIZE = 20
+        private const val ZIP64_EOCD_SIG = 0x06064b50
+        private const val ZIP64_EOCD_FIXED = 56
+        private const val ZIP64_EXTRA_ID = 0x0001
         private const val METHOD_STORED = 0
         private const val METHOD_DEFLATED = 8
 
@@ -237,7 +242,7 @@ public class NestedJarArtifact private constructor(
                 throw ArtifactReadException("artifact read error: cannot open nested jar $label", ex)
             }
 
-        /** Entry name → [Entry], from the central directory. ZIP64 is refused. */
+        /** Entry name → [Entry], from the central directory. ZIP64 is read in memory too (issue #187). */
         private fun readCentralDirectory(bytes: ByteArray, label: String): List<Pair<String, Entry>> {
             val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
             var eocd = -1
@@ -251,32 +256,80 @@ public class NestedJarArtifact private constructor(
                 i--
             }
             if (eocd < 0) throw ArtifactReadException("artifact read error: $label is not a zip")
-            val count = buf.getShort(eocd + 10).toInt() and 0xFFFF
+            var count = (buf.getShort(eocd + 10).toInt() and 0xFFFF).toLong()
+            var cdOffset = buf.getInt(eocd + 16).toLong() and 0xFFFFFFFFL
             val cdSize = buf.getInt(eocd + 12).toLong() and 0xFFFFFFFFL
-            val cdOffset = buf.getInt(eocd + 16).toLong() and 0xFFFFFFFFL
-            if (count == 0xFFFF || cdSize == 0xFFFFFFFFL || cdOffset == 0xFFFFFFFFL) {
-                throw ArtifactReadException("artifact read error: $label is ZIP64, not supported nested")
+            if (count == 0xFFFFL || cdSize == 0xFFFFFFFFL || cdOffset == 0xFFFFFFFFL) {
+                // ZIP64: the real values sit in the ZIP64 end record, found through
+                // the locator that directly precedes the classic end record.
+                val locator = eocd - ZIP64_LOCATOR_SIZE
+                if (locator >= 0 && buf.getInt(locator) == ZIP64_LOCATOR_SIG) {
+                    val record = buf.getLong(locator + 8)
+                    if (record < 0 || record + ZIP64_EOCD_FIXED > bytes.size ||
+                        buf.getInt(record.toInt()) != ZIP64_EOCD_SIG
+                    ) {
+                        throw ArtifactReadException("artifact read error: $label has a bad ZIP64 end record")
+                    }
+                    count = buf.getLong(record.toInt() + 32)
+                    cdOffset = buf.getLong(record.toInt() + 48)
+                }
             }
-            ZipSafety.checkEntryCount(count, label)
-            val out = ArrayList<Pair<String, Entry>>(count)
+            if (count < 0 || count > ZipSafety.MAX_ENTRY_COUNT.toLong() ||
+                cdOffset < 0 || cdOffset > bytes.size
+            ) {
+                ZipSafety.checkEntryCount(if (count > Int.MAX_VALUE) Int.MAX_VALUE else count.toInt(), label)
+                throw ArtifactReadException("artifact read error: $label has a bad central directory")
+            }
+            val count32 = count.toInt()
+            val out = ArrayList<Pair<String, Entry>>(count32)
             var pos = cdOffset.toInt()
-            repeat(count) {
+            repeat(count32) {
                 if (pos < 0 || pos + 46 > bytes.size || buf.getInt(pos) != CENTRAL_SIG) {
                     throw ArtifactReadException("artifact read error: $label has a bad central directory")
                 }
                 val method = buf.getShort(pos + 10).toInt() and 0xFFFF
-                val compressed = buf.getInt(pos + 20).toLong() and 0xFFFFFFFFL
-                val size = buf.getInt(pos + 24).toLong() and 0xFFFFFFFFL
+                var compressed = buf.getInt(pos + 20).toLong() and 0xFFFFFFFFL
+                var size = buf.getInt(pos + 24).toLong() and 0xFFFFFFFFL
                 val nameLen = buf.getShort(pos + 28).toInt() and 0xFFFF
                 val extraLen = buf.getShort(pos + 30).toInt() and 0xFFFF
                 val commentLen = buf.getShort(pos + 32).toInt() and 0xFFFF
-                val local = buf.getInt(pos + 42).toLong() and 0xFFFFFFFFL
+                var local = buf.getInt(pos + 42).toLong() and 0xFFFFFFFFL
                 if (pos + 46 + nameLen > bytes.size) {
                     throw ArtifactReadException("artifact read error: $label has a bad central directory")
                 }
                 val name = String(bytes, pos + 46, nameLen, Charsets.UTF_8)
                 if (compressed == 0xFFFFFFFFL || size == 0xFFFFFFFFL || local == 0xFFFFFFFFL) {
-                    throw ArtifactReadException("artifact read error: $label is ZIP64, not supported nested")
+                    // ZIP64 extra field (id 0x0001): the 8-byte values for exactly the
+                    // fields that read 0xFFFFFFFF, in the order size, compressed, offset.
+                    var extra = pos + 46 + nameLen
+                    val extraEnd = minOf(extra + extraLen, bytes.size)
+                    var found = false
+                    while (extra + 4 <= extraEnd) {
+                        val id = buf.getShort(extra).toInt() and 0xFFFF
+                        val len = buf.getShort(extra + 2).toInt() and 0xFFFF
+                        val data = extra + 4
+                        if (id == ZIP64_EXTRA_ID) {
+                            var at = data
+                            val dataEnd = minOf(data + len, extraEnd)
+                            fun next(): Long {
+                                if (at + 8 > dataEnd) {
+                                    throw ArtifactReadException(
+                                        "artifact read error: $label has a bad ZIP64 extra field",
+                                    )
+                                }
+                                return buf.getLong(at).also { at += 8 }
+                            }
+                            if (size == 0xFFFFFFFFL) size = next()
+                            if (compressed == 0xFFFFFFFFL) compressed = next()
+                            if (local == 0xFFFFFFFFL) local = next()
+                            found = true
+                            break
+                        }
+                        extra = data + len
+                    }
+                    if (!found) {
+                        throw ArtifactReadException("artifact read error: $label has no ZIP64 extra field")
+                    }
                 }
                 out.add(name to Entry(method, compressed, size, local))
                 pos += 46 + nameLen + extraLen + commentLen

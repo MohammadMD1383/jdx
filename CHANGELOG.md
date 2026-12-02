@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- ZIP64 nested jars are read (issue #187). A jar-in-jar library that uses ZIP64
+  (more than 65,535 entries, or sizes and offsets past 4 GiB) was skipped; now
+  its ZIP64 end record and extra fields are read in memory like any other
+  nested jar, never extracted to disk, so its classes, lang files and resources
+  show up in `resolve`, `literals`, `resources` and the rest. The entry-count
+  and size caps still apply, and a nested jar whose ZIP64 records are damaged
+  is skipped with the `NESTED_JAR_SKIPPED` warning (issue #188).
+
 - A skipped nested jar now warns (issue #188). When a jar-in-jar library
   (`META-INF/jars`, `META-INF/jarjar`, `BOOT-INF/lib`, `WEB-INF/lib`) is not a
   plain zip, uses ZIP64 or cannot be read, jdx adds a `NESTED_JAR_SKIPPED`
