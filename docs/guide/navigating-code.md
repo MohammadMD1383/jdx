@@ -56,7 +56,9 @@ $ jdx hierarchy com.google.gson.JsonElement --coord com.google.code.gson:gson:2.
 ```
 
 `--up` / `--down` pick a direction, `--direct` stops at one level, `--depth N` caps it.
-`jdx implementors <type>` is `hierarchy --down`:
+`jdx implementors <type>` is `hierarchy --down`. For an interface it also lists lambdas and
+method references typed as it, in a separate marked section after the class rows
+([details](minecraft-modpack.md)):
 
 ```console exec max-lines=10
 $ jdx implementors com.google.gson.TypeAdapterFactory --direct --coord com.google.code.gson:gson:2.14.0

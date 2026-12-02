@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- `implementors` and `hierarchy --down` also list lambdas and method references
+  (issue #178). A callback registered as a lambda or a method reference is not a
+  named subtype, so a mod that only hooks in that way was missing from the list.
+  jdx now reads `invokedynamic` / `LambdaMetafactory` call sites and, when the
+  queried interface is the callback's type (or a functional sub-interface, shown
+  as `(as pkg.Sub)`), adds a second section after the class rows:
+  `lambda in pkg.Hooks#init()  mod.jar` or
+  `method reference pkg.Handlers#onTick() in pkg.Wiring#wire()  mod.jar`. The
+  class list is unchanged. Several identical rows from one method collapse to
+  one row with `x2`. `--json` adds `lambdas` and `lambdaTotal`, only when
+  there are any; `--limit` caps the rows, `--in` / `--exclude` filter them.
+  The JDK's own lambdas are not listed, and `--direct` keeps only callbacks
+  typed as the interface itself. MCP `jdx_implementors` and `jdx_hierarchy` too.
+
 ## v1.8.4 (2026-12-02)
 
 - ZIP64 nested jars are read (issue #187). A jar-in-jar library that uses ZIP64

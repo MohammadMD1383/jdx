@@ -67,7 +67,17 @@ jdx implementors net.fabricmc.api.ModInitializer --jars 'mods/*.jar' --jars "$LO
 jdx hierarchy net.minecraft.world.entity.LivingEntity --down --jars "$MAPPED_JAR" --jars 'mods/*.jar' --no-jdk
 ```
 
-Lambdas and method references are not subtypes, so a callback registered as a lambda does not appear. Reference: [`implementors`](https://mohammadmd1383.github.io/jdx/docs/reference/implementors/).
+A callback registered as a lambda or a method reference is not a subtype, so it is not in the class list. When the interface has any, `implementors` adds a second, marked section after the class rows, read from `invokedynamic` call sites in the bytecode:
+
+```text
+  subtypes in workspace (1)
+    class examplemod.TickImpl  examplemod.jar
+  lambdas and method references typed as this interface (2)
+    lambda in examplemod.Hooks#init()  examplemod.jar
+    method reference examplemod.Handlers#onTick() in examplemod.Wiring#wire()  examplemod.jar
+```
+
+Each row names the class that creates the callback and the method it does so in; a method reference also names the method it points to. A callback typed as a functional sub-interface adds `(as pkg.SubCallback)`, and several identical rows from one method print once with `x2`. `--json` carries them as `lambdas` (only when there are any), with `kind` `lambda` or `method-reference`. The JDK's own lambdas are not listed, and `--direct` keeps only callbacks typed as the interface itself. Reference: [`implementors`](https://mohammadmd1383.github.io/jdx/docs/reference/implementors/).
 
 ## Which mod is this, and what does it declare?
 
