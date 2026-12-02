@@ -1157,6 +1157,18 @@ public object JdxService {
         val jrtModuleFor: ((String) -> String?)? = null,
     )
 
+    /** One [WarningCode.NESTED_JAR_SKIPPED] warning per nested jar that could not be opened (issue #188). */
+    private fun skippedNestedWarnings(opened: List<OpenRoot>): List<Warning> =
+        opened.flatMap { it.root.warnings }.filter { it.code == WarningCode.NESTED_JAR_SKIPPED }
+
+    /** A `; skipped nested jar …` tail for a not-found detail, empty when nothing was skipped (issue #188). */
+    private fun skippedNestedNote(opened: List<OpenRoot>): String {
+        val skipped = skippedNestedWarnings(opened).mapNotNull { it.subject }
+        if (skipped.isEmpty()) return ""
+        val noun = if (skipped.size > 1) "jars" else "jar"
+        return "; skipped nested $noun: ${skipped.joinToString(", ")}"
+    }
+
     private fun execute(
         typeName: TypeName.ClassType,
         rawRef: String,
@@ -4911,7 +4923,7 @@ public object JdxService {
         options: LiteralOptions,
     ): ServiceOutcome {
         val opened = openRoots(roots)
-        val warnings = mutableListOf<Warning>()
+        val warnings = skippedNestedWarnings(opened).toMutableList()
         val reported = mutableSetOf<String>()
         val hits = mutableListOf<LiteralHit>()
         try {
@@ -5017,7 +5029,10 @@ public object JdxService {
         warnings.sortWith(compareBy({ it.code.name }, { it.subject ?: "" }, { it.message }))
         if (hits.isEmpty()) {
             return ServiceOutcome.Failure(
-                ErrorResult.notFound(pattern, detail = "no literals matching '$pattern'"),
+                ErrorResult.notFound(
+                    pattern,
+                    detail = "no literals matching '$pattern'" + skippedNestedNote(opened),
+                ),
             )
         }
         // Deterministic: artifact, from-ref, kind, value (D-007).
@@ -5170,7 +5185,9 @@ public object JdxService {
             } else {
                 "no services matching '$pattern'"
             }
-            return ServiceOutcome.Failure(ErrorResult.notFound(pattern, detail = detail))
+            return ServiceOutcome.Failure(
+                ErrorResult.notFound(pattern, detail = detail + skippedNestedNote(opened)),
+            )
         }
         // Deterministic: artifact, service, provider (D-007).
         hits.sortWith(
@@ -5185,6 +5202,7 @@ public object JdxService {
                 query = pattern,
                 hits = hits,
                 limit = options.limit,
+                warnings = skippedNestedWarnings(opened),
             ),
         )
     }
@@ -5316,7 +5334,9 @@ public object JdxService {
             } else {
                 "no modules matching '$pattern'"
             }
-            return ServiceOutcome.Failure(ErrorResult.notFound(pattern, detail = detail))
+            return ServiceOutcome.Failure(
+                ErrorResult.notFound(pattern, detail = detail + skippedNestedNote(opened)),
+            )
         }
         // Deterministic: artifact, name (D-007).
         hits.sortWith(compareBy({ it.artifact }, { it.name }))
@@ -5325,6 +5345,7 @@ public object JdxService {
                 query = pattern,
                 hits = hits,
                 limit = options.limit,
+                warnings = skippedNestedWarnings(opened),
             ),
         )
     }
@@ -5522,7 +5543,9 @@ public object JdxService {
             } else {
                 "no manifest attributes matching '$pattern'"
             }
-            return ServiceOutcome.Failure(ErrorResult.notFound(pattern, detail = detail))
+            return ServiceOutcome.Failure(
+                ErrorResult.notFound(pattern, detail = detail + skippedNestedNote(opened)),
+            )
         }
         // Deterministic: artifact, entry (nulls first), name (D-007).
         hits.sortWith(compareBy({ it.artifact }, { it.entry ?: "" }, { it.name }))
@@ -5531,6 +5554,7 @@ public object JdxService {
                 query = pattern,
                 hits = hits,
                 limit = options.limit,
+                warnings = skippedNestedWarnings(opened),
             ),
         )
     }
@@ -5671,7 +5695,9 @@ public object JdxService {
                 } else {
                     "no resources matching '$pattern'"
                 }
-                return ServiceOutcome.Failure(ErrorResult.notFound(pattern, detail = detail))
+                return ServiceOutcome.Failure(
+                ErrorResult.notFound(pattern, detail = detail + skippedNestedNote(opened)),
+            )
             }
             // Deterministic: artifact, path (D-007).
             hits.sortWith(compareBy({ it.first.artifact }, { it.first.path }))
@@ -5681,6 +5707,7 @@ public object JdxService {
                         query = pattern,
                         hits = hits.map { it.first },
                         limit = options.limit,
+                        warnings = skippedNestedWarnings(opened),
                     ),
                 )
             }

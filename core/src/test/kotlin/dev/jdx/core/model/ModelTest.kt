@@ -21,6 +21,7 @@ class ModelTest {
             "UNRESOLVED_SUPERTYPE",
             "UNNAMEABLE_CLASS",
             "PROJECT_DISCOVERY_FALLBACK",
+            "NESTED_JAR_SKIPPED",
         )
     }
 

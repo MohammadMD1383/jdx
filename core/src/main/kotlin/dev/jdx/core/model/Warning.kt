@@ -38,6 +38,14 @@ public enum class WarningCode {
      * The project's own `build/classes`/`target/classes` roots still apply.
      */
     PROJECT_DISCOVERY_FALLBACK,
+
+    /**
+     * A jar-in-jar library (`META-INF/jars`, `META-INF/jarjar`, `BOOT-INF/lib`,
+     * `WEB-INF/lib`) could not be opened — not a plain zip, or otherwise unreadable
+     * (issue #188). The outer jar and the rest of the query are unaffected; the
+     * subject names the nested jar as `outer.jar!path/in/jar.jar`.
+     */
+    NESTED_JAR_SKIPPED,
 }
 
 /**
