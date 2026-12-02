@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Spring Boot and WAR nested jars are opened (issue #186). A fat jar's
+  `BOOT-INF/lib/<lib>.jar` and a WAR's `WEB-INF/lib/<lib>.jar` are read like
+  the Fabric `META-INF/jars` and Forge `META-INF/jarjar` libraries: each nested
+  jar is its own root after the outer jar, in memory and never extracted, and
+  a hit reads `app.jar!BOOT-INF/lib/lib.jar`. `resolve`, `search`,
+  `implementors`, `usages`, `literals`, `resources` and the MCP tools see them;
+  narrow with `--in 'BOOT-INF/lib'` or drop them with `--exclude`. The app's
+  own `BOOT-INF/classes` are read as before.
+
 ## v1.8.3 (2026-12-02)
 
 - Jar-in-jar libraries are opened (issue #176). A jar that bundles its libraries

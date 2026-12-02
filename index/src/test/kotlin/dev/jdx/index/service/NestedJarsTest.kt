@@ -83,6 +83,10 @@ class NestedJarsTest {
         NestedJars.isNestedJarPath("META-INF/jars/sub/lib.jar") shouldBe false
         NestedJars.isNestedJarPath("META-INF/jars/readme.txt") shouldBe false
         NestedJars.isNestedJarPath("libs/lib.jar") shouldBe false
+        NestedJars.isNestedJarPath("BOOT-INF/lib/spring-core-6.1.jar") shouldBe true
+        NestedJars.isNestedJarPath("WEB-INF/lib/lib.jar") shouldBe true
+        NestedJars.isNestedJarPath("BOOT-INF/lib/sub/lib.jar") shouldBe false
+        NestedJars.isNestedJarPath("BOOT-INF/classes/lib.jar") shouldBe false
     }
 
     @Test
@@ -201,5 +205,21 @@ class NestedJarsTest {
         val before = dir.toFile().list()!!.toSet()
         JdxService.literals("nested.only.marker", roots(jar))
         dir.toFile().list()!!.toSet() shouldBe before
+    }
+
+    @Test
+    fun `Spring Boot BOOT-INF lib and WAR WEB-INF lib nested jars are read`(@TempDir dir: Path) {
+        val boot = fabricOuter(
+            dir,
+            "app.jar",
+            mapOf("BOOT-INF/lib/spring-lib.jar" to libJar("boot.marker", stored = true)),
+        )
+        val bootListing = (JdxService.literals("boot.marker", roots(boot)) as JdxService.ServiceOutcome.LiteralList).listing
+        bootListing.hits.map { it.artifact } shouldContainExactly listOf("app.jar!BOOT-INF/lib/spring-lib.jar")
+        val war = fabricOuter(dir, "app.war.jar", mapOf("WEB-INF/lib/web-lib.jar" to libJar("war.marker")))
+        val warListing = (JdxService.literals("war.marker", roots(war)) as JdxService.ServiceOutcome.LiteralList).listing
+        warListing.hits.map { it.artifact } shouldContainExactly listOf("app.war.jar!WEB-INF/lib/web-lib.jar")
+        val resolved = (JdxService.resolve("inner.Lib", roots(boot)) as JdxService.ServiceOutcome.SearchList).listing
+        resolved.hits.map { it.ref to it.artifact } shouldContain ("inner.Lib" to "app.jar!BOOT-INF/lib/spring-lib.jar")
     }
 }

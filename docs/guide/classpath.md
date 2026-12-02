@@ -44,8 +44,10 @@ plus the nested path: `mod.jar!META-INF/jars/lib.jar`. Nested jars may nest agai
 three levels. They are read in memory and never extracted to disk. A nested file that is
 not a plain zip is skipped. When two mods bundle the same library, it appears once per
 mod, which is what shows a duplicate. Use `--in 'META-INF/jars'` to look only at nested
-jars, and `--exclude 'META-INF/jars'` (on commands that have `--exclude`) to leave them out. Spring Boot `BOOT-INF/lib` jars are
-not read.
+jars, and `--exclude 'META-INF/jars'` (on commands that have `--exclude`) to leave them out. A Spring Boot fat jar's `BOOT-INF/lib/<lib>.jar` and a WAR's
+`WEB-INF/lib/<lib>.jar` are read the same way (issue #186), and a hit reads
+`app.jar!BOOT-INF/lib/lib.jar`. Use `--in 'BOOT-INF/lib'` or `--exclude 'BOOT-INF/lib'`
+to narrow.
 
 **A pasted classpath.** One `--jars` value may be a classpath string, the parts joined
 by `:` (`;` on Windows), as Gradle, `mvn dependency:build-classpath` or a launcher's
