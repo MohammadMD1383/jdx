@@ -81,6 +81,7 @@ import dev.jdx.core.render.DEFAULT_SERVICES_LIMIT
 import dev.jdx.core.render.DEFAULT_USAGES_LIMIT
 import dev.jdx.core.render.ErrorResult
 import dev.jdx.core.render.HierarchyListing
+import dev.jdx.core.render.LambdaEntry
 import dev.jdx.core.render.LiteralHit
 import dev.jdx.core.render.LiteralListing
 import dev.jdx.core.render.ManifestHit
@@ -166,8 +167,9 @@ import dev.jdx.index.maven.MavenCoords
 import dev.jdx.index.maven.MavenResolveFn
 import dev.jdx.index.maven.MavenResolver
 import dev.jdx.index.maven.productionMavenResolve
-import dev.jdx.index.refs.LiteralExtractor
+import dev.jdx.index.refs.LambdaExtractor
 import dev.jdx.index.refs.LangJsonLiteralExtractor
+import dev.jdx.index.refs.LiteralExtractor
 import dev.jdx.index.refs.PropertiesLiteralExtractor
 import dev.jdx.index.refs.ReferenceExtractor
 import java.nio.file.FileSystems
@@ -3627,11 +3629,19 @@ public object JdxService {
             } else {
                 emptyList()
             }
+            // Lambdas and method references typed as this interface (issue #178): only an
+            // interface can be a lambda's target, and only the downward walk lists them.
+            val lambdas = if (options.down && target.kind == TypeKind.INTERFACE) {
+                collectLambdas(binary, workspace, opened, providers, options, maxDepth)
+            } else {
+                emptyList()
+            }
             val listing = buildHierarchyListing(
                 query = rawRef,
                 targetRef = binary,
                 supertypes = supertypes,
                 subtypes = subtypes.sortedBy { it.binary },
+                lambdas = lambdas,
                 showUp = options.up,
                 showDown = options.down,
                 limit = options.limit,
@@ -3753,6 +3763,81 @@ public object JdxService {
             found.add(SubtypeEntry(binary = candidate, artifact = label, via = (match as SubtypeMatch.Present).via))
         }
         return found
+    }
+
+    /**
+     * Lambdas and method references whose target type is [binary] or one of its
+     * functional sub-interfaces within [maxDepth] levels (issue #178). Each
+     * workspace class outside the JDK is scanned once for `invokedynamic`
+     * LambdaMetafactory call sites; the JDK's own lambdas are not reported
+     * (and not scanned). The capturing class is not a subtype, so these rows
+     * stay out of the named list and are marked as lambda or method reference.
+     */
+    private fun collectLambdas(
+        binary: String,
+        workspace: Workspace,
+        opened: List<OpenRoot>,
+        providers: Map<String, List<Int>>,
+        options: HierarchyOptions,
+        maxDepth: Int,
+    ): List<LambdaEntry> {
+        val matchByInterface = mutableMapOf<String, SubtypeMatch>()
+        val found = mutableListOf<LambdaEntry>()
+        for ((candidate, rootIndexes) in providers) {
+            val open = opened[rootIndexes.first()]
+            if (open.jrtModuleFor != null) continue
+            val label = rootLabel(open, candidate)
+            if (!matchesArtifactFilter(options.inArtifact, label) ||
+                (options.exclude != null && matchesArtifactFilter(options.exclude, label))
+            ) {
+                continue
+            }
+            val bytes = try {
+                open.root.openClass(entryForBinary(candidate)).use { it.readBytes() }
+            } catch (_: Exception) {
+                continue
+            }
+            for (site in LambdaExtractor.extract(bytes)) {
+                val iface = site.interfaceBinary
+                val match = matchByInterface.getOrPut(iface) {
+                    if (iface == binary) {
+                        SubtypeMatch.Present(null)
+                    } else {
+                        // A callback typed as a sub-interface sits one level below that
+                        // sub-interface, so it needs one more level of depth.
+                        val ifaceInfo = if (maxDepth < 2) null else workspace.load(iface)
+                        if (ifaceInfo == null) {
+                            SubtypeMatch.Absent
+                        } else {
+                            findSubtypePath(iface, ifaceInfo, binary, workspace, maxDepth - 1)
+                        }
+                    }
+                }
+                if (match is SubtypeMatch.Absent) continue
+                found.add(
+                    LambdaEntry(
+                        binary = candidate,
+                        artifact = label,
+                        kind = site.kind,
+                        host = canonicalFromRef(candidate, site.hostMember, site.hostDescriptor),
+                        target = if (site.kind == LambdaExtractor.KIND_METHOD_REFERENCE) {
+                            canonicalFromRef(site.implOwner, site.implName, site.implDescriptor)
+                        } else {
+                            null
+                        },
+                        asType = iface.takeIf { it != binary },
+                    ),
+                )
+            }
+        }
+        // Several lambdas in one method read identically: one row with a count.
+        return found
+            .groupBy { listOf(it.binary, it.artifact, it.kind, it.host, it.target, it.asType) }
+            .values
+            .map { group -> group.first().copy(count = group.size) }
+            .sortedWith(
+                compareBy({ it.binary }, { it.host }, { it.kind }, { it.target ?: "" }, { it.asType ?: "" }),
+            )
     }
 
     /**

@@ -116,6 +116,16 @@ internal class MethodBuilder(private val node: MethodNode) {
     }
 
     /**
+     * Emits an `invokedynamic` call site (issue #178 lambdas corpus): [name] and
+     * [descriptor] are the call-site's, [bootstrap] the bootstrap handle and
+     * [args] its static arguments (for LambdaMetafactory: the erased SAM type,
+     * the implementation handle, the instantiated type).
+     */
+    fun invokeDynamic(name: String, descriptor: String, bootstrap: org.objectweb.asm.Handle, vararg args: Any): Unit {
+        node.instructions.add(org.objectweb.asm.tree.InvokeDynamicInsnNode(name, descriptor, bootstrap, *args))
+    }
+
+    /**
      * Emits a field access (T-030 usages corpus): the extractor records the
      * owner, name and descriptor as a read or write edge by opcode. No
      * stack discipline is enforced — extraction never verifies.

@@ -64,6 +64,55 @@ public data class SubtypeEntry(
 }
 
 /**
+ * One lambda or method reference whose target type is the queried interface
+ * (issue #178). It is *not* a named subtype: the capturing class [binary]
+ * creates the callback at [host], inside its own method. [kind] is `lambda` (a
+ * compiler-generated body) or `method-reference` (an existing method, named by
+ * [target]). [asType] names the functional sub-interface when the callback is
+ * typed as a subtype of the queried interface rather than the interface itself.
+ */
+public data class LambdaEntry(
+    public val binary: String,
+    public val artifact: String,
+    public val kind: String,
+    public val host: String,
+    public val target: String?,
+    public val asType: String?,
+    /** How many identical rows this one stands for: several lambdas in one method print as one row with a count. */
+    public val count: Int = 1,
+) {
+    /** The text line: `    lambda in h.Wire#setup()  app.jar` or `    method reference h.H#on() in h.Wire#setup()  app.jar`. */
+    public fun textLine(): String = buildString {
+        append("    ")
+        if (kind == KIND_METHOD_REFERENCE && target != null) {
+            append("method reference ").append(target).append(" in ").append(host)
+        } else {
+            append("lambda in ").append(host)
+        }
+        append("  ").append(artifact)
+        if (asType != null) append(" (as ").append(asType).append(")")
+        if (count > 1) append(" x").append(count)
+    }
+
+    /** The structural row: every text fact appears here (D-007). */
+    public fun toJson(): String = buildString {
+        append("{\"type\":").append(JsonEscape.quote(binary))
+        append(",\"artifact\":").append(JsonEscape.quote(artifact))
+        append(",\"kind\":").append(JsonEscape.quote(kind))
+        append(",\"host\":").append(JsonEscape.quote(host))
+        if (target != null) append(",\"target\":").append(JsonEscape.quote(target))
+        if (asType != null) append(",\"as\":").append(JsonEscape.quote(asType))
+        if (count > 1) append(",\"count\":").append(count)
+        append("}")
+    }
+
+    public companion object {
+        public const val KIND_LAMBDA: String = "lambda"
+        public const val KIND_METHOD_REFERENCE: String = "method-reference"
+    }
+}
+
+/**
  * The full answer to `jdx hierarchy`: the supertype chain upward (BFS order,
  * nearest first) and the workspace subtypes downward (sorted by binary),
  * truncated as one flat subtype sequence so the footer covers everything
@@ -84,6 +133,10 @@ public data class HierarchyListing(
     public val truncation: Truncation?,
     public val warnings: List<Warning>,
     public val provenance: List<Provenance>,
+    /** Lambdas and method references typed as the queried interface (issue #178); kept rows only. */
+    public val lambdas: List<LambdaEntry> = emptyList(),
+    /** How many lambda rows there were before `--limit`; equals `lambdas.size` unless truncated. */
+    public val lambdaTotal: Int = lambdas.size,
 ) {
     /** Text layout per PROPOSAL.md §8.1: kind-led lines, counts, explicit footer. */
     public fun renderText(color: Boolean = false): String {
@@ -102,6 +155,18 @@ public data class HierarchyListing(
             lines.add("  subtypes in workspace (${subtypes.size})")
             for (entry in subtypes) lines.add(entry.textLine())
             truncation?.let { lines.add("${it.shown} of ${it.total} subtypes shown (${it.hint} to see more)") }
+            // Lambdas and method references are not subtypes: a separate, marked
+            // section after the named list, present only when there are any (issue #178).
+            if (lambdaTotal > 0) {
+                lines.add("  lambdas and method references typed as this interface ($lambdaTotal)")
+                for (entry in lambdas) lines.add(entry.textLine())
+                if (lambdas.size < lambdaTotal) {
+                    lines.add(
+                        "${lambdas.size} of $lambdaTotal lambdas and method references shown " +
+                            "(--limit $lambdaTotal to see more)",
+                    )
+                }
+            }
         }
         for (warning in warnings) lines.add("warning ${warning.code}: ${warning.message}")
         val plain = lines.joinToString("\n")
@@ -112,7 +177,16 @@ public data class HierarchyListing(
     public fun toJson(command: String): String {
         val resultJson = "{\"target\":" + JsonEscape.quote(targetRef) +
             ",\"supertypes\":[" + supertypes.joinToString(",") { it.toJson() } + "]" +
-            ",\"subtypes\":[" + subtypes.joinToString(",") { it.toJson() } + "]}"
+            ",\"subtypes\":[" + subtypes.joinToString(",") { it.toJson() } + "]" +
+            // Present only when the interface has lambda or method-reference users (issue #178).
+            (
+                if (lambdaTotal > 0) {
+                    ",\"lambdas\":[" + lambdas.joinToString(",") { it.toJson() } + "]" +
+                        ",\"lambdaTotal\":" + lambdaTotal
+                } else {
+                    ""
+                }
+                ) + "}"
         return envelopeJson(
             ok = true,
             command = command,
@@ -143,6 +217,7 @@ public fun buildHierarchyListing(
     limit: Int = DEFAULT_HIERARCHY_LIMIT,
     warnings: List<Warning> = emptyList(),
     provenance: List<Provenance> = emptyList(),
+    lambdas: List<LambdaEntry> = emptyList(),
 ): HierarchyListing {
     val (kept, truncation) = truncateEntities(subtypes, limit) { "--limit $it" }
     return HierarchyListing(
@@ -155,5 +230,7 @@ public fun buildHierarchyListing(
         truncation = truncation,
         warnings = warnings,
         provenance = provenance,
+        lambdas = lambdas.take(limit.coerceAtLeast(0)),
+        lambdaTotal = lambdas.size,
     )
 }
