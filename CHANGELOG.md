@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.8.5 (2026-12-02)
+
 - `resources --check` validates mod metadata (issue #179). `resources --cat`
   prints `fabric.mod.json`, `mods.toml` and the rest as stored, and that does
   not change. The new opt-in `--check` reads `fabric.mod.json`,
