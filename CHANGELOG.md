@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.8.6 (2026-12-03)
+
 - `resources --check` checks `quilt.mod.json` as deeply as `fabric.mod.json`
   (issue #200). It now reports a missing `schema_version` or
   `quilt_loader.group`, an invalid `quilt_loader.id`, nested jars listed in
