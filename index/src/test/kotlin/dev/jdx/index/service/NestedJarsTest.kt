@@ -224,6 +224,41 @@ class NestedJarsTest {
         resolved.hits.map { it.ref to it.artifact } shouldContain ("inner.Lib" to "app.jar!BOOT-INF/lib/spring-lib.jar")
     }
 
+    private fun resolvedRefs(jar: Path, name: String) =
+        (JdxService.resolve(name, roots(jar)) as JdxService.ServiceOutcome.SearchList).listing.hits.map { it.ref }
+
+    @Test
+    fun `Spring Boot and WAR app classes are indexed without the classes folder prefix`(@TempDir dir: Path) {
+        val app = mapOf("com/acme/App.class" to libClass("com/acme/App", "app.marker"))
+        val boot = ArtifactTestJars.craftJar(
+            dir.resolve("app.jar"),
+            app.mapKeys { "BOOT-INF/classes/${it.key}" } + mapOf("BOOT-INF/lib/lib.jar" to libJar("x", stored = true)),
+        )
+        resolvedRefs(boot, "com.acme.App") shouldContain "com.acme.App"
+        resolvedRefs(boot, "App").none { it.startsWith("BOOT-INF") } shouldBe true
+        val war = ArtifactTestJars.craftJar(
+            dir.resolve("app.war"),
+            app.mapKeys { "WEB-INF/classes/${it.key}" } + mapOf("WEB-INF/lib/lib.jar" to libJar("y")),
+        )
+        resolvedRefs(war, "com.acme.App") shouldContain "com.acme.App"
+        val manifestOnly = ArtifactTestJars.craftJar(
+            dir.resolve("thin.jar"),
+            app.mapKeys { "BOOT-INF/classes/${it.key}" } + mapOf(
+                "META-INF/MANIFEST.MF" to "Manifest-Version: 1.0\r\nSpring-Boot-Classes: BOOT-INF/classes/\r\n\r\n".toByteArray(),
+            ),
+        )
+        resolvedRefs(manifestOnly, "com.acme.App") shouldContain "com.acme.App"
+    }
+
+    @Test
+    fun `an ordinary jar with a BOOT-INF classes folder keeps the literal path`(@TempDir dir: Path) {
+        val plain = ArtifactTestJars.craftJar(
+            dir.resolve("plain.jar"),
+            mapOf("BOOT-INF/classes/com/acme/App.class" to libClass("com/acme/App", "plain.marker")),
+        )
+        resolvedRefs(plain, "App") shouldContain "BOOT-INF.classes.com.acme.App"
+    }
+
     private fun literalListing(jar: Path, needle: String) =
         (JdxService.literals(needle, roots(jar)) as JdxService.ServiceOutcome.LiteralList).listing
 
