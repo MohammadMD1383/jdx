@@ -99,11 +99,21 @@ public class JarArtifact private constructor(
         val files = names.filter { !it.endsWith("/") }.toSet()
         val running = Runtime.version().feature()
         val selected = release ?: running
+        // Spring Boot / WAR layout (issue #204): the app's own classes sit under
+        // BOOT-INF/classes/ or WEB-INF/classes/ and are served by their real name.
+        val classesPrefix = appClassesPrefix(zip, files)
+        val appClasses: Map<String, String> = if (classesPrefix == null) {
+            emptyMap()
+        } else {
+            files.filter { it.startsWith(classesPrefix) && it.endsWith(".class") }
+                .associateBy { it.removePrefix(classesPrefix) }
+        }
+        val servable = files.filterNot { it in appClasses.values }.toSet() + appClasses.keys
         resolved = MultiRelease.resolve(
-            actualEntries = files,
+            actualEntries = servable,
             multiRelease = isMultiRelease(zip),
             runtimeVersion = selected,
-        )
+        ).mapValues { (_, actual) -> appClasses[actual] ?: actual }
         // Classic SPI files only — not META-INF/versions/<n>/META-INF/services/…
         serviceEntries = files
             .filter { ServiceEntries.isServicePath(it) }
@@ -213,6 +223,24 @@ public class JarArtifact private constructor(
     override fun close(): Unit = zip.close()
 
     internal companion object {
+        /**
+         * The app-classes folder of a Spring Boot fat jar or a WAR (issue #204):
+         * `BOOT-INF/classes/` when the jar has `BOOT-INF/lib/` entries or a
+         * `Spring-Boot-Classes` manifest attribute, `WEB-INF/classes/` when it has
+         * `WEB-INF/lib/` entries; `null` for an ordinary jar.
+         */
+        internal fun appClassesPrefix(zip: ZipFile, files: Set<String>): String? {
+            val bootClasses = runCatching {
+                zip.getEntry("META-INF/MANIFEST.MF")?.let { entry ->
+                    zip.getInputStream(entry).use { Manifest(it) }.mainAttributes.getValue("Spring-Boot-Classes")
+                }
+            }.getOrNull()?.trim()?.trimStart('/')?.let { if (it.isEmpty() || it.endsWith("/")) it else "$it/" }
+            if (!bootClasses.isNullOrEmpty() && files.any { it.startsWith(bootClasses) }) return bootClasses
+            if (files.any { it.startsWith("BOOT-INF/lib/") }) return "BOOT-INF/classes/"
+            if (files.any { it.startsWith("WEB-INF/lib/") }) return "WEB-INF/classes/"
+            return null
+        }
+
         private fun isMultiRelease(zip: ZipFile): Boolean {
             val entry = zip.getEntry("META-INF/MANIFEST.MF") ?: return false
             return try {

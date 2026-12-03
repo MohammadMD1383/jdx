@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Spring Boot fat jars and WARs index the app's own classes by their real
+  name (issue #204). Classes under `BOOT-INF/classes/` (or `WEB-INF/classes/`)
+  read as `com.acme.App`, not `BOOT-INF.classes.com.acme.App`, so
+  `jdx show com.acme.App --jars app.jar` works. The prefix is stripped only
+  when the jar has the layout: `BOOT-INF/lib/` or a `Spring-Boot-Classes`
+  manifest attribute, or `WEB-INF/lib/`. An ordinary jar with such a folder
+  is read as before. Resource paths are listed as stored.
+
 - `resources --check` counts a dependency that lives only inside a nested
   jar-in-jar (issue #201). Fabric `META-INF/jars`, Forge `META-INF/jarjar`,
   Spring Boot `BOOT-INF/lib` and WAR `WEB-INF/lib` are already opened as their

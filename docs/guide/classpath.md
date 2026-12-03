@@ -49,7 +49,10 @@ mod, which is what shows a duplicate. Use `--in 'META-INF/jars'` to look only at
 jars, and `--exclude 'META-INF/jars'` (on commands that have `--exclude`) to leave them out. A Spring Boot fat jar's `BOOT-INF/lib/<lib>.jar` and a WAR's
 `WEB-INF/lib/<lib>.jar` are read the same way (issue #186), and a hit reads
 `app.jar!BOOT-INF/lib/lib.jar`. Use `--in 'BOOT-INF/lib'` or `--exclude 'BOOT-INF/lib'`
-to narrow.
+to narrow. The app's own classes under `BOOT-INF/classes/` (`WEB-INF/classes/` in a WAR)
+keep their real names, so `jdx show com.acme.App --jars app.jar` finds them (issue #204).
+The prefix is stripped only when the jar has `BOOT-INF/lib/`, `WEB-INF/lib/` or a
+`Spring-Boot-Classes` manifest attribute; resource paths are listed as stored.
 
 **A pasted classpath.** One `--jars` value may be a classpath string, the parts joined
 by `:` (`;` on Windows), as Gradle, `mvn dependency:build-classpath` or a launcher's
