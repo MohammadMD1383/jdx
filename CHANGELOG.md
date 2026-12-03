@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `resources --check` checks `quilt.mod.json` as deeply as `fabric.mod.json`
+  (issue #200). It now reports a missing `schema_version` or
+  `quilt_loader.group`, an invalid `quilt_loader.id`, nested jars listed in
+  `quilt_loader.jars` that are not in the jar, and `mixin`, `jars`,
+  `depends` or `quilt_loader` of the wrong shape. A `depends` entry written
+  as `group:id` is matched by its mod id, so `org.quiltmc:quilt_loader` is no
+  longer flagged. Mixin plugins and refmaps in the configs `mixin` names were
+  already checked and now have tests. No Quilt-only fields were added.
+
 - Spring Boot fat jars and WARs index the app's own classes by their real
   name (issue #204). Classes under `BOOT-INF/classes/` (or `WEB-INF/classes/`)
   read as `com.acme.App`, not `BOOT-INF.classes.com.acme.App`, so

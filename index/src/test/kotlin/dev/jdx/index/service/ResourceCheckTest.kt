@@ -219,7 +219,7 @@ class ResourceCheckTest {
             "quilt.jar",
             mapOf(
                 "quilt.mod.json" to """
-                    {"schema_version":1,"quilt_loader":{"id":"qmod","version":"1","entrypoints":{"init":"qmod.Init"},
+                    {"schema_version":1,"quilt_loader":{"group":"com.example","id":"qmod","version":"1","entrypoints":{"init":"qmod.Init"},
                      "depends":["quilt_loader",{"id":"nolib"},{"id":"opt","optional":true}]}}
                 """.trimIndent(),
             ),
@@ -228,6 +228,79 @@ class ResourceCheckTest {
         text shouldContain "entrypoint 'init' class qmod.Init is not on the classpath"
         text shouldContain "dependency 'nolib'"
         text shouldNotContain "dependency 'opt'"
+    }
+
+    @Test
+    fun `a healthy quilt mod with mixin plugin, refmap and nested jar checks clean`() {
+        val mod = jar(
+            "goodquilt.jar",
+            mapOf(
+                "quilt.mod.json" to """
+                    {"schema_version":1,
+                     "quilt_loader":{"group":"com.example","id":"qmod","version":"1.0.0",
+                       "entrypoints":{"init":"qmod.Init","client":["qmod.Client"]},
+                       "jars":["META-INF/jars/lib.jar"],
+                       "depends":["org.quiltmc:quilt_loader",{"id":"minecraft","versions":">=1.20"},[{"id":"a"},{"id":"b"}]]},
+                     "mixin":"qmod.mixins.json"}
+                """.trimIndent(),
+                "qmod.mixins.json" to """{"package":"qmod.mixin","plugin":"qmod.Plugin","refmap":"qmod-refmap.json","mixins":["FooMixin"]}""",
+                "qmod-refmap.json" to "{}",
+                "META-INF/jars/lib.jar" to "",
+            ),
+            listOf("qmod.Init", "qmod.Client", "qmod.Plugin", "qmod.mixin.FooMixin"),
+        )
+        val r = report(JdxService.resources(null, roots(mod), check))
+        r.renderText() shouldContain "checked 2 metadata files: 0 errors, 0 warnings"
+    }
+
+    @Test
+    fun `quilt gets the fabric checks where the format has the field`() {
+        val mod = jar(
+            "badquilt.jar",
+            mapOf(
+                "quilt.mod.json" to """
+                    {"quilt_loader":{"id":"Q","version":"1",
+                       "jars":["META-INF/jars/gone.jar", 3],
+                       "depends":[{"versions":"*"},"com.example:nolib"]},
+                     "mixin":["qmod.mixins.json", 7]}
+                """.trimIndent(),
+                "qmod.mixins.json" to """{"package":"qmod.mixin","plugin":"qmod.Plugin","refmap":"qmod-refmap.json"}""",
+            ),
+        )
+        val text = report(JdxService.resources(null, roots(mod), check)).renderText()
+        text shouldContain "missing required field 'schema_version'"
+        text shouldContain "missing required field 'quilt_loader.group'"
+        text shouldContain "'quilt_loader.id' \"Q\" must be 2-64 characters"
+        text shouldContain "nested jar 'META-INF/jars/gone.jar' is not in this jar"
+        text shouldContain "'quilt_loader.jars' has an entry that is not a string path"
+        text shouldContain "a 'quilt_loader.depends' entry has no 'id'"
+        text shouldContain "dependency 'nolib' is not provided"
+        text shouldContain "'mixin' has an entry that is not a string"
+        text shouldContain "mixin plugin class qmod.Plugin is not on the classpath"
+        text shouldContain "refmap 'qmod-refmap.json' is not in this jar"
+    }
+
+    @Test
+    fun `quilt fields of the wrong shape are errors`() {
+        val mod = jar(
+            "shapequilt.jar",
+            mapOf(
+                "quilt.mod.json" to """
+                    {"schema_version":2,"quilt_loader":{"group":"bad group!","id":"qmod","version":"1",
+                       "jars":"lib.jar","depends":{"x":"*"}},"mixin":{"config":"x.json"}}
+                """.trimIndent(),
+            ),
+        )
+        val text = report(JdxService.resources(null, roots(mod), check)).renderText()
+        text shouldContain "'schema_version' is 2; the loader reads 1"
+        text shouldContain "'quilt_loader.group' \"bad group!\" may only contain"
+        text shouldContain "'quilt_loader.jars' must be an array"
+        text shouldContain "'quilt_loader.depends' must be an array"
+        text shouldContain "'mixin' must be a string or an array of strings"
+
+        val notObject = jar("nobj.jar", mapOf("quilt.mod.json" to """{"schema_version":1,"quilt_loader":[]}"""))
+        report(JdxService.resources(null, roots(notObject), check)).renderText() shouldContain
+            "'quilt_loader' must be an object"
     }
 
     /** Bytes of a jar so it can be nested inside another jar (issue #201). */
