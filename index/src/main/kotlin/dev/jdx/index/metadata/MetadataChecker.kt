@@ -66,6 +66,7 @@ internal object MetadataChecker {
     private val QUILT_BUILTIN = setOf("minecraft", "java", "quilt_loader", "quilt-loader", "fabricloader")
     private val FORGE_BUILTIN = setOf("minecraft", "forge", "neoforge", "fml")
     private val FABRIC_ID = Regex("[a-z][a-z0-9-_]{1,63}")
+    private val QUILT_GROUP = Regex("[a-zA-Z0-9-_.]+")
     private val FORGE_ID = Regex("[a-z][a-z0-9_]{1,63}")
 
     /** The mod ids [bytes] declares (own id and `provides`), for dependency checks. Never throws. */
@@ -266,22 +267,50 @@ internal object MetadataChecker {
 
     // -- Quilt ----------------------------------------------------------------
 
+    /**
+     * `quilt.mod.json` (issue #200): the same checks as Fabric wherever the
+     * Quilt format has the field. `schema_version`, `quilt_loader.group`,
+     * `quilt_loader.id` and `quilt_loader.version` are required; `jars` is an
+     * array of paths; `mixin` is a string or an array of strings; `depends`
+     * entries are a string, an object with `id`, or an array of alternatives.
+     * Mixin plugins and refmaps are checked with the mixin configs `mixin` names.
+     */
     private fun checkQuilt(text: String, ctx: Context): List<Finding> {
         val root = MiniJson.parse(text) as? Map<*, *>
             ?: return listOf(Finding.error("the top level must be a JSON object"))
         val out = mutableListOf<Finding>()
-        val loader = root["quilt_loader"] as? Map<*, *>
-        if (loader == null) {
-            out.add(Finding.error("missing required object 'quilt_loader'"))
-            return out
+        when (val v = root["schema_version"]) {
+            null -> out.add(Finding.error("missing required field 'schema_version'"))
+            !is Long -> out.add(Finding.error("'schema_version' must be an integer"))
+            else -> if (v != 1L) out.add(Finding.warning("'schema_version' is $v; the loader reads 1"))
         }
-        requireString(loader, "id", out, prefix = "quilt_loader.")
+        val loader = when (val v = root["quilt_loader"]) {
+            null -> {
+                out.add(Finding.error("missing required object 'quilt_loader'"))
+                return out
+            }
+            !is Map<*, *> -> {
+                out.add(Finding.error("'quilt_loader' must be an object"))
+                return out
+            }
+            else -> v
+        }
+        val group = requireString(loader, "group", out, prefix = "quilt_loader.")
+        if (group != null && !QUILT_GROUP.matches(group)) {
+            out.add(Finding.error("'quilt_loader.group' \"$group\" may only contain a-z, A-Z, 0-9, -, _ and ."))
+        }
+        val id = requireString(loader, "id", out, prefix = "quilt_loader.")
+        if (id != null && !FABRIC_ID.matches(id)) {
+            out.add(Finding.error("'quilt_loader.id' \"$id\" must be 2-64 characters of a-z, 0-9, - or _, starting with a letter"))
+        }
         requireString(loader, "version", out, prefix = "quilt_loader.")
+
         (loader["entrypoints"])?.let { entrypoints ->
             if (entrypoints !is Map<*, *>) {
                 out.add(Finding.error("'quilt_loader.entrypoints' must be an object"))
             } else {
                 for ((key, value) in entrypoints) {
+                    // Quilt allows a single entry as well as an array.
                     val entries = if (value is List<*>) value else listOf(value)
                     for (entry in entries) {
                         val ref = when (entry) {
@@ -298,18 +327,69 @@ internal object MetadataChecker {
                 }
             }
         }
-        for (config in quiltMixins(root["mixin"])) {
-            if (!ctx.resourceExists(config)) out.add(Finding.error("mixin config '$config' is not in this jar"))
+
+        (root["mixin"])?.let { mixin ->
+            val configs = when (mixin) {
+                is String -> listOf(mixin)
+                is List<*> -> mixin
+                else -> {
+                    out.add(Finding.error("'mixin' must be a string or an array of strings"))
+                    emptyList()
+                }
+            }
+            for (config in configs) {
+                if (config !is String) {
+                    out.add(Finding.error("'mixin' has an entry that is not a string"))
+                } else if (!ctx.resourceExists(config)) {
+                    out.add(Finding.error("mixin config '$config' is not in this jar"))
+                }
+            }
         }
-        (loader["depends"] as? List<*>)?.forEach { dep ->
-            val depId = when (dep) {
-                is String -> dep
-                is Map<*, *> -> if (dep["optional"] == true) null else dep["id"] as? String
-                else -> null
-            } ?: return@forEach
-            if (depId !in QUILT_BUILTIN && depId !in ctx.modIds) out.add(missingDependency(depId))
+
+        (loader["jars"])?.let { jars ->
+            if (jars !is List<*>) {
+                out.add(Finding.error("'quilt_loader.jars' must be an array"))
+            } else {
+                for (file in jars) {
+                    if (file !is String) {
+                        out.add(Finding.error("'quilt_loader.jars' has an entry that is not a string path"))
+                    } else if (!ctx.resourceExists(file)) {
+                        out.add(Finding.error("nested jar '$file' is not in this jar"))
+                    }
+                }
+            }
+        }
+
+        (loader["depends"])?.let { depends ->
+            if (depends !is List<*>) {
+                out.add(Finding.error("'quilt_loader.depends' must be an array"))
+                return@let
+            }
+            for (dep in depends) {
+                when (dep) {
+                    is String -> checkQuiltDependency(dep, ctx, out)
+                    is Map<*, *> -> {
+                        val depId = dep["id"] as? String
+                        if (depId == null) {
+                            out.add(Finding.error("a 'quilt_loader.depends' entry has no 'id'"))
+                        } else if (dep["optional"] != true) {
+                            checkQuiltDependency(depId, ctx, out)
+                        }
+                    }
+                    // An array is a set of alternatives; any one of them satisfies it.
+                    is List<*> -> Unit
+                    else -> out.add(Finding.error("'quilt_loader.depends' has an entry that is neither a string, an object nor an array"))
+                }
+            }
         }
         return out
+    }
+
+    /** A Quilt dependency id may be `group:id`; only the mod id is matched. */
+    private fun checkQuiltDependency(raw: String, ctx: Context, out: MutableList<Finding>) {
+        val depId = raw.substringAfter(':')
+        if (raw in ctx.modIds || depId in QUILT_BUILTIN || depId in ctx.modIds) return
+        out.add(missingDependency(depId))
     }
 
     // -- Forge / NeoForge -----------------------------------------------------

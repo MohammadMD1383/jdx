@@ -99,9 +99,9 @@ jdx resources --check --in 'examplemod*' --jars 'mods/*.jar' --no-jdk
 `--check` reads `fabric.mod.json`, `quilt.mod.json`, `META-INF/mods.toml`, `META-INF/neoforge.mods.toml` and mixin configs, plus the mixin configs those files name. It reports:
 
 - JSON or TOML that does not parse, with the line and column.
-- Required fields that are missing: `schemaVersion`, `id` and `version` for Fabric; `modLoader`, `loaderVersion`, `license` and `[[mods]]` with a `modId` for Forge and NeoForge.
-- Entrypoint, mixin and mixin-plugin classes that are not in any opened jar, and mixin configs, refmaps and nested jars that are not in the same jar.
-- Dependencies that no opened jar declares as its mod id or `provides`, including libraries already opened as nested jars (`META-INF/jars`, `META-INF/jarjar`, `BOOT-INF/lib`, `WEB-INF/lib`). Fabric `depends`, Quilt `depends` and required Forge or NeoForge dependencies count; optional ones, `minecraft`, `java` and the loaders do not. A dependency that is still absent keeps a warning. Issue #201.
+- Required fields that are missing: `schemaVersion`, `id` and `version` for Fabric; `schema_version` and `quilt_loader` with `group`, `id` and `version` for Quilt; `modLoader`, `loaderVersion`, `license` and `[[mods]]` with a `modId` for Forge and NeoForge.
+- Entrypoint, mixin and mixin-plugin classes that are not in any opened jar, and mixin configs, refmaps and nested jars (Fabric `jars`, Quilt `quilt_loader.jars`) that are not in the same jar. Fabric and Quilt get the same checks wherever the two formats share a field; a field of the wrong shape (for example Quilt `mixin` that is neither a string nor an array of strings) is an error. Issue #200.
+- Dependencies that no opened jar declares as its mod id or `provides`, including libraries already opened as nested jars (`META-INF/jars`, `META-INF/jarjar`, `BOOT-INF/lib`, `WEB-INF/lib`). Fabric `depends`, Quilt `depends` (a `group:id` entry is matched by its mod id; an array of alternatives is not checked) and required Forge or NeoForge dependencies count; optional ones, `minecraft`, `java` and the loaders do not. A dependency that is still absent keeps a warning. Issue #201.
 
 ```text
 checked 2 metadata files: 2 errors, 1 warning
