@@ -37,7 +37,13 @@ object SiteManifest {
         summary = "What jdx is, how to install it, your first queries, and wiring it into your AI agent.",
         docs = listOf(
             DocSource("docs/guide/introduction.md", "docs/introduction/", navTitle = "Introduction"),
-            DocSource("docs/guide/installation.md", "docs/installation/", navTitle = "Installation"),
+            DocSource(
+                "docs/guide/installation.md",
+                "docs/installation/",
+                navTitle = "Installation",
+                headTitle = "Install jdx — the CLI and MCP server for JVM jars",
+                description = "Install the jdx CLI and MCP server with one command on Linux, macOS or Windows. Needs JDK 21+. Read members, method bodies and usages from any jar.",
+            ),
             DocSource("docs/guide/quickstart.md", "docs/quickstart/", navTitle = "Quickstart"),
             DocSource("docs/guide/ai-agents.md", "docs/ai-agents/", navTitle = "Use with AI agents"),
         ),
@@ -148,7 +154,8 @@ object SiteManifest {
                 "docs/COMMANDS.md",
                 "docs/reference/",
                 navTitle = "Command catalogue",
-                description = "Every jdx command with its IDE equivalent and key flags: read, search, graph, API diff, workspaces, serving.",
+                headTitle = "jdx command reference — members, bodies and usages",
+                description = "Every jdx command with its IDE equivalent, generated from the binary. A CLI and MCP server that reads members, bodies and usages from Java and Kotlin jars.",
             ),
         ),
     )
