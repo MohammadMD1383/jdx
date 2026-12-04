@@ -33,7 +33,8 @@ class ReferencePages(
         val html = StringBuilder()
         val title = "jdx $name"
         val lead = row?.summary?.let { "IDE equivalent: $it" }
-        val description = DocRenderer.clipDescription("jdx $name: ${firstSentence(help.description)}")
+        val description = COMMAND_DESCRIPTIONS[name]
+            ?: DocRenderer.clipDescription("jdx $name: ${firstSentence(help.description)}")
 
         markdown.append("# $title\n\n")
         lead?.let { markdown.append("$it\n\n") }
@@ -152,7 +153,8 @@ class ReferencePages(
         return Page(
             path = path,
             title = title,
-            headTitle = "$title — ${row?.summary ?: firstSentence(help.description)} · jdx",
+            headTitle = COMMAND_HEAD_TITLES[name]
+                ?: "$title — ${row?.summary ?: firstSentence(help.description)} · jdx",
             description = description,
             bodyHtml = html.toString(),
             kind = PageKind.DOC,
@@ -421,6 +423,14 @@ class ReferencePages(
 
     companion object {
         private const val EXAMPLE_MAX_LINES = 30
+
+        /** Optional `<title>` and meta description when the help-sheet summary would be repetitive. */
+        val COMMAND_HEAD_TITLES: Map<String, String> = mapOf(
+            "usages" to "jdx usages — find Java method calls in a jar",
+        )
+        val COMMAND_DESCRIPTIONS: Map<String, String> = mapOf(
+            "usages" to "Find every use of a Java or Kotlin type or member across the jars on your classpath. jdx usages reads bytecode from the CLI or an MCP client.",
+        )
 
         /** Pinned fixture for examples: Gson is the project's everyday correctness fixture (AGENTS.md §11). */
         const val GSON = "com.google.code.gson:gson:2.14.0"

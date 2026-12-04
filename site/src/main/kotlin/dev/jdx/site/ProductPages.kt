@@ -433,8 +433,8 @@ class ProductPages(
         return Page(
             path = "changelog/",
             title = "Changelog",
-            headTitle = "jdx changelog — release notes",
-            description = "Release notes for every jdx version: new commands, flags, agent integrations and fixes${latestTag?.let { ", up to $it" }.orEmpty()}.",
+            headTitle = CHANGELOG_HEAD_TITLE,
+            description = changelogDescription(latestTag),
             bodyHtml = html.toString(),
             kind = PageKind.PRODUCT,
             markdown = markdown.toString(),
@@ -480,8 +480,8 @@ class ProductPages(
         return Page(
             path = "docs/",
             title = "Documentation",
-            headTitle = "jdx documentation — getting started, guides, reference",
-            description = "jdx documentation: install, quickstart, AI agent setup, guides for every task, the full command and MCP reference, and the design spec.",
+            headTitle = DOCS_HEAD_TITLE,
+            description = DOCS_DESCRIPTION,
             bodyHtml = html.toString(),
             kind = PageKind.DOC,
             markdown = markdown.toString(),
@@ -512,6 +512,17 @@ class ProductPages(
         Regex("""^(.+?[.!?])(\s|$)""").find(text)?.groupValues?.get(1) ?: text
 
     companion object {
+        const val CHANGELOG_HEAD_TITLE = "jdx changelog — CLI and MCP server for JVM jars"
+        const val DOCS_HEAD_TITLE = "jdx docs — CLI and MCP server for Java and Kotlin jars"
+        const val DOCS_DESCRIPTION =
+            "Guides and reference for jdx, a CLI and MCP server that reads members, bodies and usages from Java and Kotlin jars. Start with install and the quickstart."
+
+        fun changelogDescription(latestTag: String?): String {
+            val base =
+                "Release notes for jdx, a CLI and MCP server that reads members, bodies and usages from Java and Kotlin jars. New commands and fixes"
+            return if (latestTag != null) "$base, up to $latestTag." else "$base."
+        }
+
         /** Display names for `jdx setup --agent` values. A new agent without a name fails the build on purpose. */
         val AGENT_NAMES: Map<String, String> = mapOf(
             "opencode" to "OpenCode",
