@@ -12,7 +12,8 @@ package dev.jdx.core.model
  * Nested elements accept dotted path keys (`--where nested.k=1` walks a
  * [AnnotationValue.Nested] or peels a stored `@Inner(…)` string). Array
  * values compare as order-insensitive multisets (`{2, 1}` matches `{1, 2}`),
- * with the same quote tolerance per element.
+ * with the same quote tolerance per element. Enum constants also match by
+ * simple name or `Type.CONSTANT` (`--where priority=HIGHEST`, issue #211).
  *
  * When an element is omitted in bytecode, [defaults] (from the annotation
  * type's `AnnotationDefault` methods via [ClassInfo.annotationElementDefaults])
@@ -185,8 +186,32 @@ internal fun annotationValueMatches(stored: String, wanted: String): Boolean {
     if (looksLikeArray(stored) && looksLikeArray(wanted)) {
         return arrayElementsMatch(stored, wanted)
     }
-    return false
+    return enumConstantMatches(stored, wanted)
 }
+
+/**
+ * Issue #211: an enum constant is stored fully qualified
+ * (`net.neoforged.bus.api.EventPriority.HIGHEST`, nested types with `$`),
+ * but agents write it the way Java source does — `HIGHEST` or
+ * `EventPriority.HIGHEST`. True when [stored] looks like an enum constant
+ * (two or more identifier segments, not a `.class` literal) and [wanted]
+ * is a whole-segment dotted suffix of it. `$` and `.` are interchangeable
+ * on both sides so `Outer.Inner.NAME` matches `Outer$Inner.NAME`.
+ * This narrows a filter, never resolves a symbol, so a suffix is safe.
+ */
+internal fun enumConstantMatches(stored: String, wanted: String): Boolean {
+    val storedParts = stored.replace('$', '.').split('.')
+    val wantedParts = wanted.replace('$', '.').split('.')
+    if (storedParts.size < 2 || storedParts.last() == "class") return false
+    if (wantedParts.isEmpty() || wantedParts.size > storedParts.size) return false
+    if (!storedParts.all(::isJavaIdentifier) || !wantedParts.all(::isJavaIdentifier)) return false
+    return storedParts.takeLast(wantedParts.size) == wantedParts
+}
+
+private fun isJavaIdentifier(segment: String): Boolean =
+    segment.isNotEmpty() &&
+        Character.isJavaIdentifierStart(segment[0]) &&
+        segment.all { Character.isJavaIdentifierPart(it) }
 
 private fun looksLikeArray(raw: String): Boolean =
     raw.length >= 2 && raw.first() == '{' && raw.last() == '}'

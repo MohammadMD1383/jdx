@@ -22,7 +22,10 @@ Narrow by edge kind with `--kind`:
 | `annotation` | classes and members carrying the annotation |
 
 With `--kind annotation`, filter by element values via `--where key=value` (repeatable,
-AND), or spell the predicate inline as an annotation use (omit the leading `@` on the
+AND). An enum constant can be written by its simple name or as `Type.CONSTANT`
+(`--where priority=HIGHEST` matches `net.neoforged.bus.api.EventPriority.HIGHEST`).
+If the annotation is used but no use matches, jdx exits 1 and says how many annotated
+elements it found, so you can drop `--where` to see their values. Or spell the predicate inline as an annotation use (omit the leading `@` on the
 CLI — Clikt reserves `@file` for argfiles; MCP accepts `@Type(k=v)`):
 
 ```console

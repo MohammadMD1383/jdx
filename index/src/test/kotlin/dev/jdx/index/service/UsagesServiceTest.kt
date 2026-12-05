@@ -332,6 +332,76 @@ class UsagesServiceTest {
         textOf(level1) shouldNotContain "u.Boom"
     }
 
+    private fun enumRoots(): RootsSpec =
+        RootsSpec(jarSpecs = listOf(buildEnumWhereJar(tempDir).toString()), includeJdk = false)
+
+    @Test
+    fun `where matches enum constants by simple name and Type dot CONSTANT`() {
+        // Issue #211: stored `e.Bus$Priority.HIGHEST`; Java-source spellings match.
+        for (spelling in listOf(
+            "HIGHEST",
+            "Priority.HIGHEST",
+            "Bus.Priority.HIGHEST",
+            "Bus\$Priority.HIGHEST",
+            "e.Bus\$Priority.HIGHEST",
+            "e.Bus.Priority.HIGHEST",
+        )) {
+            val outcome = JdxService.annotated(
+                "e.Sub",
+                enumRoots(),
+                JdxService.AnnotatedOptions(where = listOf(AnnotationWhere("priority", spelling))),
+            )
+            outcome.exitCode shouldBe 0
+            usageListOf(outcome).hits.map { it.fromRef } shouldBe listOf("e.Handlers#onHigh()")
+        }
+        // Use spelling peels to the same clause.
+        val peeled = JdxService.annotated("e.Sub(priority=LOWEST)", enumRoots())
+        peeled.exitCode shouldBe 0
+        usageListOf(peeled).hits.map { it.fromRef } shouldBe listOf("e.Handlers#onLow()")
+        // A partial segment is not a suffix match.
+        JdxService.annotated(
+            "e.Sub",
+            enumRoots(),
+            JdxService.AnnotatedOptions(where = listOf(AnnotationWhere("priority", "EST"))),
+        ).exitCode shouldBe 1
+    }
+
+    @Test
+    fun `where that drops every use says the annotation was found`() {
+        // Issue #211: not "no usages" when the annotation is used but filtered out.
+        val outcome = JdxService.annotated(
+            "e.Sub",
+            enumRoots(),
+            JdxService.AnnotatedOptions(where = listOf(AnnotationWhere("priority", "NORMAL"))),
+        )
+        outcome.exitCode shouldBe 1
+        val text = textOf(outcome)
+        text shouldContain "2 annotated elements carry '@e.Sub' but none match --where priority=NORMAL"
+        text shouldNotContain "no usages of"
+        outcome.toJson("annotated") shouldContain "none match --where priority=NORMAL"
+
+        val one = JdxService.annotated(
+            "e.Sub",
+            enumRoots(),
+            JdxService.AnnotatedOptions(
+                inArtifact = "enum-where.jar",
+                where = listOf(AnnotationWhere("priority", "HIGHEST"), AnnotationWhere("other", "1")),
+            ),
+        )
+        one.exitCode shouldBe 1
+        textOf(one) shouldContain
+            "2 annotated elements carry '@e.Sub' but none match --where priority=HIGHEST --where other=1"
+
+        // Truly unused annotation keeps the old message.
+        val unused = JdxService.usages(
+            "e.Bus\$Priority",
+            enumRoots(),
+            UsageOptions(kind = UsageKindFilter.ANNOTATION, where = listOf(AnnotationWhere("x", "1"))),
+        )
+        unused.exitCode shouldBe 1
+        textOf(unused) shouldContain "no usages of"
+    }
+
     @Test
     fun `annotated forRemoval recipe expands Deprecated predicate`() {
         // Recipe expands before resolve. JDK must be on the classpath so

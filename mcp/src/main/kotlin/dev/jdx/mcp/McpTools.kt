@@ -747,7 +747,8 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
                 name = "where",
                 description = "Comma-separated annotation value predicates key=value, AND-ed. " +
                     "Requires kind=annotation. Example: 'forRemoval=true'. Dotted keys walk nested " +
-                    "annotations ('nested.k=1'). Brace arrays match order-insensitively. Omitted elements " +
+                    "annotations ('nested.k=1'). Brace arrays match order-insensitively. Enum constants " +
+                    "match by simple name or Type.CONSTANT ('priority=HIGHEST'). Omitted elements " +
                     "are filled from AnnotationDefault for matching only. The same filter inline is " +
                     "query '@Type(k=v)' with kind annotation.",
                 examples = listOf("forRemoval=true"),
@@ -795,7 +796,8 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
                 name = "where",
                 description = "Comma-separated annotation value predicates key=value, AND-ed. " +
                     "Example: 'forRemoval=true'. Dotted keys walk nested annotations. Brace arrays " +
-                    "match order-insensitively. Omitted elements are filled from AnnotationDefault " +
+                    "match order-insensitively. Enum constants match by simple name or Type.CONSTANT " +
+                    "('priority=HIGHEST'). Omitted elements are filled from AnnotationDefault " +
                     "for matching only. The same filter inline is query '@Type(k=v)'.",
                 examples = listOf("forRemoval=true"),
             ),

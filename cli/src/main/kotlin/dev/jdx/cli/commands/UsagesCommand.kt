@@ -87,7 +87,8 @@ class UsagesCommand(
         help = "Annotation value predicate key=value (repeatable; requires --kind annotation). " +
             "Every clause must match (AND). String values may omit the surrounding quotes " +
             "(--where since=99 matches since=\"99\"). Dotted keys walk nested annotations " +
-            "(--where nested.k=1); {…} arrays match order-insensitively. Equivalent inline " +
+            "(--where nested.k=1); {…} arrays match order-insensitively. Enum constants match " +
+            "by simple name or Type.CONSTANT (--where priority=HIGHEST). Equivalent inline " +
             "form: jdx usages 'Type(k=v)' --kind annotation.",
     ).multiple()
 
