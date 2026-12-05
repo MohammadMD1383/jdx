@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- `callers` and `usages` find calls to inherited members made through a
+  subtype (issue #212). NeoForge's `event.setCanceled(true)` compiles to
+  `invokevirtual LivingDeathEvent.setCanceled`, while the method is a default
+  on `ICancellableEvent`. `jdx callers` and `jdx usages` on
+  `ICancellableEvent#setCanceled(boolean)` used to miss that call; now they
+  list it. The same goes for superclass methods and fields reached through a
+  subclass. You can also ask through the subtype:
+  `LivingDeathEvent#setCanceled(boolean)` used to exit 1 even though
+  `members` lists it as inherited, and now resolves to the inherited method.
+  `usages` matches the way the JVM resolves the call, so a call through a
+  subtype that overrides the method is not counted. `callers --exact` still
+  matches the named owner only, and `calls` on an inherited member walks the
+  declaring type's body.
+
 - `annotated` and `usages --kind annotation` match enum values the way Java
   source writes them (issue #211). `--where priority=HIGHEST` and
   `--where priority=EventPriority.HIGHEST` now match a stored

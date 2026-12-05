@@ -185,3 +185,90 @@ internal fun buildOverrideCallsCaseJar(dir: Path): Path {
         ),
     )
 }
+
+/**
+ * Inherited-member corpus (issue #212): NeoForge's `event.setCanceled(true)`
+ * shape, where the body is an interface default but the call site names the
+ * concrete event (`invokevirtual DeathEvent.setCanceled`).
+ *
+ * - `i.ICancel` declares a default `setCanceled(boolean)` whose body calls
+ *   static `i.Util#log()`.
+ * - `i.Event` is the base class; `i.DeathEvent extends Event implements
+ *   ICancel` inherits the default; `i.SubDeath extends DeathEvent` inherits
+ *   it one level deeper; `i.Overrider extends Event implements ICancel`
+ *   overrides it.
+ * - `i.ViaIface` calls through the interface, `i.ViaSub` through
+ *   `DeathEvent`, `i.ViaDeep` through `SubDeath`, `i.ViaOverride` through
+ *   `Overrider`.
+ * - `i.Event` declares `fire()` and a public `int count` field; `i.ViaField`
+ *   calls `fire()` and reads `count` through `DeathEvent` (class
+ *   inheritance, method and field).
+ */
+internal fun buildInheritedCallsCaseJar(dir: Path): Path {
+    val setCanceled = "(Z)V"
+    val viaClass = { name: String, opcode: Int, owner: String ->
+        buildClass(name) {
+            method(Opcodes.ACC_PUBLIC, "run", "()V", null, null) {
+                invoke(opcode, owner, "setCanceled", setCanceled)
+                code(Opcodes.RETURN to null)
+            }
+        }
+    }
+    return ArtifactTestJars.craftJar(
+        dir.resolve("inherited-calls-case.jar"),
+        mapOf(
+            "i/ICancel.class" to buildClass(
+                "i/ICancel",
+                access = Opcodes.ACC_PUBLIC or Opcodes.ACC_INTERFACE or Opcodes.ACC_ABSTRACT,
+            ) {
+                method(Opcodes.ACC_PUBLIC, "setCanceled", setCanceled, null, null) {
+                    invoke(Opcodes.INVOKESTATIC, "i/Util", "log", "()V")
+                    code(Opcodes.RETURN to null)
+                }
+            },
+            "i/Util.class" to buildClass("i/Util") {
+                method(Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC, "log", "()V", null, null) {
+                    code(Opcodes.RETURN to null)
+                }
+            },
+            "i/Event.class" to buildClass("i/Event", access = Opcodes.ACC_PUBLIC or Opcodes.ACC_SUPER) {
+                field(Opcodes.ACC_PUBLIC, "count", "I", null, null)
+                method(Opcodes.ACC_PUBLIC, "fire", "()V", null, null) {
+                    code(Opcodes.RETURN to null)
+                }
+            },
+            "i/DeathEvent.class" to buildClass(
+                "i/DeathEvent",
+                access = Opcodes.ACC_PUBLIC or Opcodes.ACC_SUPER,
+                superName = "i/Event",
+                interfaces = arrayOf("i/ICancel"),
+            ),
+            "i/SubDeath.class" to buildClass(
+                "i/SubDeath",
+                access = Opcodes.ACC_PUBLIC or Opcodes.ACC_SUPER,
+                superName = "i/DeathEvent",
+            ),
+            "i/Overrider.class" to buildClass(
+                "i/Overrider",
+                access = Opcodes.ACC_PUBLIC or Opcodes.ACC_SUPER,
+                superName = "i/Event",
+                interfaces = arrayOf("i/ICancel"),
+            ) {
+                method(Opcodes.ACC_PUBLIC, "setCanceled", setCanceled, null, null) {
+                    code(Opcodes.RETURN to null)
+                }
+            },
+            "i/ViaIface.class" to viaClass("i/ViaIface", Opcodes.INVOKEINTERFACE, "i/ICancel"),
+            "i/ViaSub.class" to viaClass("i/ViaSub", Opcodes.INVOKEVIRTUAL, "i/DeathEvent"),
+            "i/ViaDeep.class" to viaClass("i/ViaDeep", Opcodes.INVOKEVIRTUAL, "i/SubDeath"),
+            "i/ViaOverride.class" to viaClass("i/ViaOverride", Opcodes.INVOKEVIRTUAL, "i/Overrider"),
+            "i/ViaField.class" to buildClass("i/ViaField") {
+                method(Opcodes.ACC_PUBLIC, "run", "()V", null, null) {
+                    invoke(Opcodes.INVOKEVIRTUAL, "i/DeathEvent", "fire", "()V")
+                    fieldInsn(Opcodes.GETFIELD, "i/DeathEvent", "count", "I")
+                    code(Opcodes.RETURN to null)
+                }
+            },
+        ),
+    )
+}

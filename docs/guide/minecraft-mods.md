@@ -83,7 +83,7 @@ Swap `--coord` for `--jars "$MAPPED_JAR" --no-jdk` when the jar is yours.
 
 ## Find callers before you write a mixin
 
-`callers` is override-aware by default. A query for an interface or base method also finds call sites that go through overrides, and a query for an override also finds polymorphic calls through its declaring supertypes. Constructors, static methods, and private methods stay exact. `--exact` restricts every query to invoke-owner matching. `--depth N` walks further (cycles are marked).
+`callers` is override-aware by default. A query for an interface or base method also finds call sites that go through overrides, and a query for an override also finds polymorphic calls through its declaring supertypes. Calls that go through a subtype which only inherits the method count too, so `jdx callers 'net.neoforged.bus.api.ICancellableEvent#setCanceled(boolean)'` finds `event.setCanceled(true)` in a `LivingDeathEvent` handler, and `LivingDeathEvent#setCanceled(boolean)` works as a query. Constructors, static methods, and private methods stay exact. `--exact` restricts every query to invoke-owner matching. `--depth N` walks further (cycles are marked).
 
 ```bash
 jdx callers '<canonical ref from signature>' --jars "$MAPPED_JAR" --jars "$MOD_JAR" --no-jdk

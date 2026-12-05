@@ -52,8 +52,10 @@ class CallersCommand(
     override fun help(context: Context): String =
         "Show who calls a method, transitively to --depth (default 1): one " +
             "indented row per calling method, cycle-safe with …(cycle) markers. " +
-            "Override-aware by default (call sites through overrides and " +
-            "declaring supertypes); --exact keeps invoke-owner matching. " +
+            "Override-aware by default (call sites through overrides, " +
+            "declaring supertypes and subtypes that only inherit the method; " +
+            "an inherited member can be queried through the subtype); " +
+            "--exact keeps invoke-owner matching. " +
             "--in/--exclude filter rows by artifact label (jar file, JDK module " +
             "or class-dir name). Member refs only (methods + constructors); " +
             "type refs and field refs exit 3 (fields belong to jdx usages). " +

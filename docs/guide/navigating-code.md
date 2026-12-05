@@ -167,6 +167,12 @@ $ jdx resources META-INF/MANIFEST.MF --cat --coord com.google.code.gson:gson:2.1
 - `callers` is override-aware by default (issue #6): querying an interface/base method also
   finds call sites through overrides, and querying an override also finds polymorphic call
   sites through declaring supertypes. Pass `--exact` for invoke-owner matching only.
+- Calls that name a subtype which only inherits a method count as call sites of the
+  declaration (issue #212): `event.setCanceled(true)` compiles to
+  `invokevirtual LivingDeathEvent.setCanceled` even though the body is an interface default
+  on `ICancellableEvent`, and both `callers` and `usages` of
+  `ICancellableEvent#setCanceled(boolean)` now find it. You can also query the inherited
+  member through the subtype (`LivingDeathEvent#setCanceled(boolean)`), as `members` lists it.
   `calls` stays bytecode-exact — an invoke instruction names one owner, so callees are not
   expanded to the override set.
 - Usages found in source directories are textual (`ref` kind only).

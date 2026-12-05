@@ -874,8 +874,9 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
         description = paragraph(
             """
             Returns who calls this method, as a depth-bounded tree (default depth 1, direct callers).
-            Override-aware: call sites through overrides and declaring supertypes are included.
-            Constructors, static methods and private methods stay exact. exact true matches invoke
+            Override-aware: call sites through overrides and declaring supertypes are included, and
+            so are calls naming a subtype that only inherits the method (an interface default called
+            as event.setCanceled). An inherited member can be queried through the subtype. Constructors, static methods and private methods stay exact. exact true matches invoke
             owners only. A cycle is marked …(cycle).
             Use it for the incoming call hierarchy. Use jdx_usages for every reference kind (reads,
             writes, annotations, throws declarations) as a flat list, jdx_calls for what this method
