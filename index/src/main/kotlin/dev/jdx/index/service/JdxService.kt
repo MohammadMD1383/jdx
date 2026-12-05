@@ -3006,6 +3006,9 @@ public object JdxService {
             // overload's edges count — and narrow to one overload only when
             // the ref carries a parameter list.
             val memberName: String?
+            // Issue #212: the type that declares the queried member — the
+            // queried type itself, or the supertype it inherits it from.
+            var memberDeclaringOwner: String = binary
             val memberDescriptors: Set<String>?
             val wantFieldEdges: Boolean
             val canonicalTarget: String
@@ -3013,12 +3016,17 @@ public object JdxService {
                 if (ref.name == "<clinit>") {
                     return failure(3, rawRef, "usage error: static initialisers have no usages to show: '$rawRef'")
                 }
-                val matches = matchBytecodeMembers(target, ref)
+                val declaredMatches = matchBytecodeMembers(target, ref)
+                // Issue #212: a member the type only inherits resolves through
+                // its declaring supertype (what `members` lists as inherited).
+                val inherited = if (declaredMatches.isEmpty()) findInheritedMember(target, ref, workspace) else null
+                val matches = if (declaredMatches.isNotEmpty()) declaredMatches else inherited?.second.orEmpty()
                 if (matches.isEmpty()) {
                     return ServiceOutcome.Failure(
                         ErrorResult.notFound(rawRef, suggestSimilarMember(target, ref.name)),
                     )
                 }
+                memberDeclaringOwner = inherited?.first?.name?.binaryName ?: binary
                 memberName = ref.name
                 memberDescriptors = if (ref.parameterTypes != null) {
                     matches.filterIsInstance<BytecodeMember.Method>()
@@ -3082,6 +3090,17 @@ public object JdxService {
             // sourced — same pattern as samples).
             val pending = mutableListOf<PendingUsage>()
             val reported = mutableSetOf<String>()
+            // Issue #212: per (owner, member, descriptor) — does an edge naming a
+            // subtype resolve to the queried member through [binary]?
+            val resolvesCache = mutableMapOf<Triple<String, String, String?>, Boolean>()
+            val inheritedOwnerResolves = { owner: String, name: String, descriptor: String? ->
+                resolvesCache.getOrPut(Triple(owner, name, descriptor)) {
+                    val ownerInfo = workspace.load(owner)
+                    ownerInfo != null &&
+                        resolutionOrder(ownerInfo, workspace).any { it.name.binaryName == binary } &&
+                        declaringOwnerOf(owner, name, descriptor, workspace) == memberDeclaringOwner
+                }
+            }
             // Issue #211: annotation uses of the target that `--where` dropped,
             // so an empty result can say "found, but none matched".
             val whereFiltered = intArrayOf(0)
@@ -3122,7 +3141,14 @@ public object JdxService {
                     }
                     if (edgeKinds.isNotEmpty()) {
                         for (edge in ReferenceExtractor.extract(bytes)) {
-                            if (edge.toOwner != binary) continue
+                            if (edge.toOwner != binary) {
+                                // Issue #212: `sub.inheritedMember()` compiles to an
+                                // edge naming the subtype — it still resolves to
+                                // this declaration when nothing in between
+                                // redeclares it.
+                                if (memberName == null || edge.toMember != memberName) continue
+                                if (!inheritedOwnerResolves(edge.toOwner, memberName, edge.toDescriptor)) continue
+                            }
                             if (edge.kind !in edgeKinds) continue
                             if (newOnly && edge.toMember != "<init>") continue
                             if (memberName != null) {
@@ -3956,8 +3982,10 @@ public object JdxService {
      * machinery before any scan, so a typo reports did-you-mean instead of an
      * empty answer. Matching is override-aware by default (issue #6): call sites
      * through subtypes that override the method and through declaring
-     * supertypes (polymorphic receivers) are included; [CallOptions.exact]
-     * restores exact name+descriptor matching. Constructors, static and private
+     * supertypes (polymorphic receivers) are included, as are call sites naming
+     * a subtype that only inherits the method (issue #212); a member the
+     * queried type inherits resolves through its declaring supertype.
+     * [CallOptions.exact] restores exact name+descriptor matching. Constructors, static and private
      * methods stay exact. Overload-blind at the root unless the ref carries a
      * parameter list (the usages rule, D-042 §5).
      */
@@ -4141,11 +4169,22 @@ public object JdxService {
             // `matchBytecodeMembers` row by design, so it is read off the
             // class directly — static initialisers do call out.
             val bytecodeMethods = matchBytecodeMembers(target, ref).filterIsInstance<BytecodeMember.Method>()
+            // Issue #212: a member the type only inherits (a superclass method,
+            // an interface default) resolves through its declaring supertype,
+            // the way `members` lists it — `Sub#m` is a real call-site owner.
+            val inherited = if (bytecodeMethods.isEmpty() && matchBytecodeMembers(target, ref).isEmpty()) {
+                findInheritedMember(target, ref, workspace)
+            } else {
+                null
+            }
+            val inheritedMethods = inherited?.second?.filterIsInstance<BytecodeMember.Method>().orEmpty()
             val rootMethods = if (bytecodeMethods.isNotEmpty()) {
                 bytecodeMethods.map { it.info }
+            } else if (inheritedMethods.isNotEmpty()) {
+                inheritedMethods.map { it.info }
             } else if (ref.name == "<clinit>") {
                 target.methods.filter { it.name == "<clinit>" }
-            } else if (matchBytecodeMembers(target, ref).isEmpty()) {
+            } else if (matchBytecodeMembers(target, ref).isEmpty() && inherited == null) {
                 return ServiceOutcome.Failure(
                     ErrorResult.notFound(rawRef, suggestSimilarMember(target, ref.name)),
                 )
@@ -4165,12 +4204,16 @@ public object JdxService {
             // Overload-blind at the root unless the ref carries parameters —
             // the usages rule (D-042 §5). Tree nodes below the root are always
             // descriptor-specific, so sibling overloads render as distinct rows.
-            val rootDescriptors = if (ref.parameterTypes != null) {
+            // An inherited root always carries its descriptors: the subtype
+            // declares nothing to match the name against.
+            val rootDescriptors = if (ref.parameterTypes != null || inheritedMethods.isNotEmpty()) {
                 rootMethods.map { it.descriptor.descriptor }.toSet()
             } else {
                 null
             }
             val canonicalTarget = SymbolRefPrinter.print(MemberSymbolRef(target.name, ref.name))
+            // `calls` walks the body, which lives on the declaring supertype.
+            val bodyOwner = if (inheritedMethods.isNotEmpty()) inherited!!.first.name.binaryName else binary
 
             val targetArtifact = rootLabel(opened[winner], binary)
             val scanned = scanCallEdges(opened, warnings)
@@ -4205,14 +4248,14 @@ public object JdxService {
                 )
             } else {
                 expandCallees(
-                    seeds = rootMethods.map { ExactMethod(binary, ref.name, it.descriptor.descriptor) },
+                    seeds = rootMethods.map { ExactMethod(bodyOwner, ref.name, it.descriptor.descriptor) },
                     scanned = scanned,
                     providers = providers,
                     opened = opened,
                     options = options,
                     targetArtifact = targetArtifact,
                     path = rootMethods.map {
-                        CallNodeKey(binary, ref.name, it.descriptor.descriptor, targetArtifact)
+                        CallNodeKey(bodyOwner, ref.name, it.descriptor.descriptor, targetArtifact)
                     }.toSet(),
                     remaining = options.depth,
                 )
@@ -4420,6 +4463,94 @@ public object JdxService {
     }
 
     /**
+     * The JVM member-resolution order above [target] (issue #212): the whole
+     * superclass chain first, then every superinterface breadth-first —
+     * superclass methods win over interface defaults, as at link time.
+     * Cycle-safe; types outside the workspace are skipped.
+     */
+    private fun resolutionOrder(target: ClassInfo, workspace: Workspace): List<ClassInfo> {
+        val seen = mutableSetOf(target.name.binaryName)
+        val classes = mutableListOf<ClassInfo>()
+        var current: ClassInfo? = target
+        while (current != null) {
+            val superBinary = (current.superclass as? TypeName.ClassType)?.binaryName ?: break
+            if (!seen.add(superBinary)) break
+            current = workspace.load(superBinary)?.also { classes.add(it) }
+        }
+        val interfaces = mutableListOf<ClassInfo>()
+        val queue = ArrayDeque<ClassInfo>()
+        queue.add(target)
+        queue.addAll(classes)
+        while (queue.isNotEmpty()) {
+            for (iface in queue.removeFirst().interfaces) {
+                val binary = (iface as? TypeName.ClassType)?.binaryName ?: continue
+                if (!seen.add(binary)) continue
+                val info = workspace.load(binary) ?: continue
+                interfaces.add(info)
+                queue.add(info)
+            }
+        }
+        return classes + interfaces
+    }
+
+    /**
+     * Issue #212: the first supertype (in [resolutionOrder]) that declares a
+     * member matching [ref] which [target] inherits but does not declare —
+     * a superclass method or an interface default. Constructors, private
+     * members and interface statics are never inherited. Null when nothing
+     * up the chain matches.
+     */
+    private fun findInheritedMember(
+        target: ClassInfo,
+        ref: MemberSymbolRef,
+        workspace: Workspace,
+    ): Pair<ClassInfo, List<BytecodeMember>>? {
+        if (ref.name == "<init>" || ref.name == "<clinit>") return null
+        for (superInfo in resolutionOrder(target, workspace)) {
+            val isInterface = superInfo.kind == TypeKind.INTERFACE || superInfo.kind == TypeKind.ANNOTATION
+            val matches = matchBytecodeMembers(superInfo, ref.copy(declaringType = superInfo.name)).filter { member ->
+                when (member) {
+                    is BytecodeMember.Method -> member.info.name != "<init>" &&
+                        !member.info.access.has(AccessFlag.PRIVATE) &&
+                        !(isInterface && member.info.access.has(AccessFlag.STATIC))
+                    is BytecodeMember.Field -> !member.info.access.has(AccessFlag.PRIVATE)
+                    is BytecodeMember.Property -> false
+                }
+            }
+            if (matches.isNotEmpty()) return superInfo to matches
+        }
+        return null
+    }
+
+    /**
+     * Issue #212: the type whose declaration a member edge naming
+     * `[owner].[name]` resolves to — [owner] itself when it declares the
+     * member, else the first declaring type in [resolutionOrder]. A
+     * descriptor starting with `(` names a method (matched exactly when
+     * given); anything else names a field. Null when nothing in the
+     * workspace declares it.
+     */
+    private fun declaringOwnerOf(
+        owner: String,
+        name: String,
+        descriptor: String?,
+        workspace: Workspace,
+    ): String? {
+        val info = workspace.load(owner) ?: return null
+        val isMethod = descriptor == null || descriptor.startsWith("(")
+        fun declares(type: ClassInfo, self: Boolean): Boolean = if (isMethod) {
+            type.methods.any {
+                it.name == name && (descriptor == null || it.descriptor.descriptor == descriptor) &&
+                    (self || !it.access.has(AccessFlag.PRIVATE))
+            }
+        } else {
+            type.fields.any { it.name == name && (self || !it.access.has(AccessFlag.PRIVATE)) }
+        }
+        if (declares(info, self = true)) return owner
+        return resolutionOrder(info, workspace).firstOrNull { declares(it, self = false) }?.name?.binaryName
+    }
+
+    /**
      * Call-site targets for one `callers` expansion: the queried method(s) plus,
      * unless [exact], every override in subtypes and every same-shape declaration
      * in supertypes (polymorphic receivers). Constructors / static / private
@@ -4463,7 +4594,10 @@ public object JdxService {
         val paramKeys = exactTargets.map { methodParameterKey(it.descriptor) }.toSet()
         val related = exactTargets.toMutableSet()
 
-        // Subtypes: call sites that name an override / bridge.
+        // Subtypes: call sites that name an override / bridge, and (issue #212)
+        // call sites that name a subtype which only inherits the method —
+        // `event.setCanceled(true)` compiles to `invokevirtual Sub.setCanceled`
+        // even when the body is an interface default up the chain.
         val subtypeQueue = ArrayDeque<String>()
         subtypeQueue.add(owner)
         val seenSubtypes = mutableSetOf(owner)
@@ -4472,6 +4606,7 @@ public object JdxService {
             for (child in childrenOf[current].orEmpty()) {
                 if (!seenSubtypes.add(child)) continue
                 subtypeQueue.add(child)
+                for (target in exactTargets) related.add(ExactMethod(child, name, target.descriptor))
                 val childInfo = workspace.load(child) ?: continue
                 for (method in childInfo.methods) {
                     if (method.name != name) continue
@@ -4756,6 +4891,9 @@ public object JdxService {
             // usages redirect — fields have no call sites to exemplify.
             // Overload-blind unless the ref carries parameters (D-042 §5).
             val memberName: String?
+            // Issue #212: the type that declares the queried member — the
+            // queried type itself, or the supertype it inherits it from.
+            var memberDeclaringOwner: String = binary
             val memberDescriptors: Set<String>?
             val canonicalTarget: String
             if (ref is MemberSymbolRef) {
