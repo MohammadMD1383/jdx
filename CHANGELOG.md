@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.8.7 (2026-12-05)
+
 - `callers` and `usages` find calls to inherited members made through a
   subtype (issue #212). NeoForge's `event.setCanceled(true)` compiles to
   `invokevirtual LivingDeathEvent.setCanceled`, while the method is a default
