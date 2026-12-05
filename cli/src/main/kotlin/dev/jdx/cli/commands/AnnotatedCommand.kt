@@ -71,6 +71,8 @@ class AnnotatedCommand(
             "String values may omit surrounding quotes (--where since=99 " +
             "matches since=\"99\"). Dotted keys walk nested annotations " +
             "(--where nested.k=1); {…} arrays match order-insensitively. " +
+            "Enum constants match by simple name or Type.CONSTANT " +
+            "(--where priority=HIGHEST). " +
             "Equivalent inline form: jdx annotated 'Type(k=v)'.",
     ).multiple()
 

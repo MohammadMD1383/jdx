@@ -56,6 +56,31 @@ class AnnotationMatchTest {
     }
 
     @Test
+    fun `enum constants match by simple name or Type dot CONSTANT`() {
+        // Issue #211: bytecode stores the fully qualified constant.
+        val stored = "net.neoforged.bus.api.EventPriority.HIGHEST"
+        annotationValueMatches(stored, "HIGHEST") shouldBe true
+        annotationValueMatches(stored, "EventPriority.HIGHEST") shouldBe true
+        annotationValueMatches(stored, stored) shouldBe true
+        annotationValueMatches(stored, "LOWEST") shouldBe false
+        annotationValueMatches(stored, "EST") shouldBe false
+        annotationValueMatches(stored, "Priority.HIGHEST") shouldBe false
+        annotationValueMatches(stored, "other.EventPriority.HIGHEST") shouldBe false
+        // Nested enum types render with `$`; either separator works.
+        annotationValueMatches("a.Bus\$Prio.HIGH", "Prio.HIGH") shouldBe true
+        annotationValueMatches("a.Bus\$Prio.HIGH", "Bus.Prio.HIGH") shouldBe true
+        annotationValueMatches("a.Bus.Prio.HIGH", "Bus\$Prio.HIGH") shouldBe true
+        // Arrays of constants reuse the scalar rule per element.
+        annotationValueMatches("{a.E.X, a.E.Y}", "{Y, X}") shouldBe true
+        // Not enum-shaped: strings, class literals, numbers, booleans.
+        annotationValueMatches("\"a.b.HIGHEST\"", "HIGHEST") shouldBe false
+        annotationValueMatches("java.lang.String.class", "class") shouldBe false
+        annotationValueMatches("java.lang.String.class", "String.class") shouldBe false
+        annotationValueMatches("1.5", "5") shouldBe false
+        annotationValueMatches("true", "true") shouldBe true
+    }
+
+    @Test
     fun `matchesWhere fills omitted elements from annotation defaults`() {
         // Issue #26: bare @Deprecated omits forRemoval; default false matches.
         val bare = deprecated()

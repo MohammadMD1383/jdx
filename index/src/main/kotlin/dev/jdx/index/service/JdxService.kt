@@ -3082,6 +3082,9 @@ public object JdxService {
             // sourced — same pattern as samples).
             val pending = mutableListOf<PendingUsage>()
             val reported = mutableSetOf<String>()
+            // Issue #211: annotation uses of the target that `--where` dropped,
+            // so an empty result can say "found, but none matched".
+            val whereFiltered = intArrayOf(0)
             // Issue #26: annotation-element defaults from the resolved
             // annotation type fill omitted bytecode values for `--where`
             // matching only (renderUse stays explicit-values).
@@ -3153,6 +3156,7 @@ public object JdxService {
                         collectMetadataUsages(
                             bytes, fromBinary, label, binary, wantThrows, wantAnnotations,
                             options.where, annotationDefaults, reported, warnings, metaHits,
+                            whereFiltered,
                         )
                         for (hit in metaHits) pending.add(PendingUsage(hit = hit))
                     }
@@ -3198,12 +3202,18 @@ public object JdxService {
             }
 
             if (pending.isEmpty()) {
+                val filtered = whereFiltered[0]
+                val detail = if (filtered > 0 && options.where.isNotEmpty()) {
+                    // Issue #211: the annotation is used — the filter emptied it.
+                    val clauses = options.where.joinToString(" ") { "--where ${it.key}=${it.value}" }
+                    val noun = if (filtered == 1) "element carries" else "elements carry"
+                    "$filtered annotated $noun '@$canonicalTarget' but none match $clauses " +
+                        "(drop --where to list them with their values)"
+                } else {
+                    "no usages of '$canonicalTarget' in the workspace"
+                }
                 return ServiceOutcome.Failure(
-                    ErrorResult.notFound(
-                        rawRef,
-                        emptyList(),
-                        detail = "no usages of '$canonicalTarget' in the workspace",
-                    ),
+                    ErrorResult.notFound(rawRef, emptyList(), detail = detail),
                 )
             }
             val sorted = pending.sortedWith(
@@ -3327,7 +3337,8 @@ public object JdxService {
      * (structured [dev.jdx.core.model.AnnotationValue] AST when present,
      * else rendered map); [annotationDefaults] fills elements omitted in
      * bytecode from the annotation type's `AnnotationDefault`s. Matching
-     * rows carry [UsageHit.annotation] (explicit values only). Never throws:
+     * rows carry [UsageHit.annotation] (explicit values only); uses of the
+     * target that [where] rejects bump [whereFiltered] (issue #211). Never throws:
      * unparseable bytes warn once via [reported] and read as no hits (D-017).
      */
     private fun collectMetadataUsages(
@@ -3342,6 +3353,7 @@ public object JdxService {
         reported: MutableSet<String>,
         warnings: MutableList<Warning>,
         hits: MutableList<UsageHit>,
+        whereFiltered: IntArray? = null,
     ) {
         val info = when (val read = AsmClassReader.read(bytes, fromBinary)) {
             is ClassReadResult.Ok -> read.info
@@ -3382,8 +3394,14 @@ public object JdxService {
         if (wantAnnotations) {
             fun matching(annotations: List<AnnotationInfo>): List<AnnotationInfo> =
                 annotations.filter { annotation ->
-                    (annotation.type as? TypeName.ClassType)?.binaryName == targetBinary &&
-                        annotation.matchesWhere(where, annotationDefaults)
+                    if ((annotation.type as? TypeName.ClassType)?.binaryName != targetBinary) {
+                        false
+                    } else if (annotation.matchesWhere(where, annotationDefaults)) {
+                        true
+                    } else {
+                        if (whereFiltered != null) whereFiltered[0]++
+                        false
+                    }
                 }
             for (annotation in matching(info.annotations)) {
                 hits.add(

@@ -172,3 +172,49 @@ internal fun buildUsagesCaseJar(dir: Path): Path {
         ),
     )
 }
+
+/**
+ * Enum-valued annotation corpus (issue #211): `e.Sub` has a
+ * `priority()` element typed by the nested enum `e.Bus$Priority`.
+ * `e.Handlers#onHigh()` carries `@Sub(priority=HIGHEST)` and
+ * `e.Handlers#onLow()` carries `@Sub(priority=LOWEST)`, stored in bytecode
+ * as the fully qualified `e.Bus$Priority.HIGHEST` — so short spellings
+ * (`HIGHEST`, `Priority.HIGHEST`, `Bus.Priority.HIGHEST`) can be asserted
+ * against the stored form, and a filter that drops both uses can assert the
+ * "found, but none matched" message.
+ */
+internal fun buildEnumWhereJar(dir: Path): Path {
+    val abstractMethod = Opcodes.ACC_PUBLIC or Opcodes.ACC_ABSTRACT
+    return ArtifactTestJars.craftJar(
+        dir.resolve("enum-where.jar"),
+        mapOf(
+            "e/Sub.class" to buildClass(
+                "e/Sub",
+                access = Opcodes.ACC_PUBLIC or Opcodes.ACC_ABSTRACT or Opcodes.ACC_ANNOTATION or Opcodes.ACC_INTERFACE,
+            ) {
+                method(abstractMethod, "priority", "()Le/Bus\$Priority;", null, null)
+            },
+            "e/Bus\$Priority.class" to buildClass(
+                "e/Bus\$Priority",
+                access = Opcodes.ACC_PUBLIC or Opcodes.ACC_FINAL or Opcodes.ACC_SUPER or Opcodes.ACC_ENUM,
+                superName = "java/lang/Enum",
+            ),
+            "e/Handlers.class" to buildClass("e/Handlers") {
+                method(Opcodes.ACC_PUBLIC, "onHigh", "()V", null, null) {
+                    annotation("Le/Sub;", true).apply {
+                        visitEnum("priority", "Le/Bus\$Priority;", "HIGHEST")
+                        visitEnd()
+                    }
+                    code(Opcodes.RETURN to null)
+                }
+                method(Opcodes.ACC_PUBLIC, "onLow", "()V", null, null) {
+                    annotation("Le/Sub;", true).apply {
+                        visitEnum("priority", "Le/Bus\$Priority;", "LOWEST")
+                        visitEnd()
+                    }
+                    code(Opcodes.RETURN to null)
+                }
+            },
+        ),
+    )
+}

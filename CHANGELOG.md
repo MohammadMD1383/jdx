@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- `annotated` and `usages --kind annotation` match enum values the way Java
+  source writes them (issue #211). `--where priority=HIGHEST` and
+  `--where priority=EventPriority.HIGHEST` now match a stored
+  `net.neoforged.bus.api.EventPriority.HIGHEST`, as does the
+  `'SubscribeEvent(priority=HIGHEST)'` spelling. The value must be whole
+  trailing segments of the constant, `$` and `.` are interchangeable for
+  nested enum types, and arrays of constants match element by element.
+  The fully qualified form still works.
+
+- When `--where` filters out every use of an annotation that is used, the
+  exit-1 message now says so: `2 annotated elements carry
+  '@net.neoforged.bus.api.SubscribeEvent' but none match --where
+  priority=NORMAL (drop --where to list them with their values)`. Before, it
+  said "no usages of ... in the workspace", which was wrong. The exit code
+  is still 1. An annotation that is not used at all keeps the old message.
+
 ## v1.8.6 (2026-12-03)
 
 - `resources --check` checks `quilt.mod.json` as deeply as `fabric.mod.json`
