@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- `resources --check` checks version ranges (issue #199). A mod could name
+  the right dependency id and still fail to load because the opened jar was
+  too old or too new, while `--check` reported it clean. Now, when an opened
+  jar (or nested jar) declares the dependency's mod id or `provides` it with
+  a version, the declared range must accept one of those versions, or it is
+  an error:
+  `error: dependency 'libmod' needs version ">=2.0 <3" but the opened jars provide version 1.5.0`.
+  Fabric `depends` and Quilt `versions` use Fabric predicates (`>=`, `<`,
+  `=`, `~`, `^`, `1.20.x`, `*`, space-separated terms, arrays of
+  alternatives, Quilt `any`/`all`); Forge and NeoForge `versionRange` on a
+  required dependency is a Maven range (`[47,)`, `[1.20.1,1.21)`, `[1.0]`),
+  and a `${file.jarVersion}` version is read from the jar's
+  `Implementation-Version`. `minecraft`, `java` and the loaders are checked
+  only when a jar declaring them is open. A range or version that cannot be
+  read (such as snapshot `23w13a`) is a warning that says so, never a guess.
+  Nothing is downloaded, the exit code is unchanged, and `--json` carries the
+  new findings in the existing `findings` rows. MCP `jdx_resources` too.
+
 - `literals` finds strings that are concatenated with a variable (issue
   #217). javac 9+ compiles `"http://" + host + "/p"` to an `invokedynamic`
   `StringConcatFactory.makeConcatWithConstants` call whose recipe
