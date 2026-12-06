@@ -6044,7 +6044,8 @@ public object JdxService {
      * `--in` / `--exclude` and match the optional pattern, plus the mixin
      * configs those files name. Class and dependency presence is judged
      * against every opened root, including nested jars the index already
-     * opens (issue #201), so `--jars` supplies the context. Findings
+     * opens (issue #201), so `--jars` supplies the context; so are the
+     * versions that satisfy a declared range (issue #199). Findings
      * are reported, never thrown: exit 0 whenever at least one metadata file
      * was checked, exit 1 when none matched. Nothing is downloaded or loaded.
      */
@@ -6064,12 +6065,29 @@ public object JdxService {
         // already opens (issue #201: META-INF/jars, META-INF/jarjar,
         // BOOT-INF/lib, WEB-INF/lib). --in / --exclude filter which files are
         // reported, not which ids satisfy a dependency.
+        // Versions per id feed the version-range check (issue #199); a Forge
+        // ${file.jarVersion} reads the jar's Implementation-Version.
         val modIds = HashSet<String>()
+        val modVersions = HashMap<String, MutableSet<String>>()
         for ((index, open) in opened.withIndex()) {
+            var jarVersion: String? = null
+            var jarVersionRead = false
             for (path in resourcesByRoot[index]) {
                 val kind = MetadataChecker.kindOf(path)
                     ?.takeIf { it != MetadataChecker.Kind.MIXIN_CONFIG } ?: continue
-                modIds.addAll(MetadataChecker.declaredIds(kind, readResourceBytes(open, path) ?: continue))
+                val bytes = readResourceBytes(open, path) ?: continue
+                modIds.addAll(MetadataChecker.declaredIds(kind, bytes))
+                if (!jarVersionRead && (kind == MetadataChecker.Kind.FORGE || kind == MetadataChecker.Kind.NEOFORGE)) {
+                    jarVersionRead = true
+                    jarVersion = readResourceBytes(open, "META-INF/MANIFEST.MF")?.let { manifestBytes ->
+                        runCatching {
+                            java.util.jar.Manifest(manifestBytes.inputStream()).mainAttributes.getValue("Implementation-Version")
+                        }.getOrNull()
+                    }
+                }
+                for ((id, version) in MetadataChecker.declaredVersions(kind, bytes, jarVersion)) {
+                    modVersions.getOrPut(id) { sortedSetOf() }.add(version)
+                }
             }
         }
         val checked = mutableListOf<CheckedMetadata>()
@@ -6086,6 +6104,7 @@ public object JdxService {
                 classExists = { it in classes },
                 resourceExists = { it in present },
                 modIds = modIds,
+                modVersions = modVersions,
             )
             val targets = LinkedHashMap<String, MetadataChecker.Kind>()
             for (path in present.sorted()) {

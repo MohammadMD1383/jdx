@@ -12,6 +12,11 @@ package dev.jdx.index.metadata
  * or file that is not in the jar or on the classpath) and `warning` for what
  * is merely suspicious (a declared dependency that none of the opened jars
  * or already-opened nested jars provides, a misshapen optional field).
+ *
+ * Version ranges (issue #199): when an opened jar declares a dependency's id
+ * with a version ([Context.modVersions]), the declared range is checked
+ * against it. A version no opened jar satisfies is an error; a range or
+ * version that [VersionRanges] cannot read is a warning that says so.
  */
 internal object MetadataChecker {
 
@@ -30,11 +35,15 @@ internal object MetadataChecker {
         }
     }
 
-    /** What the opened roots offer: classes by binary name, files of the same jar, declared mod ids. */
+    /**
+     * What the opened roots offer: classes by binary name, files of the same
+     * jar, declared mod ids, and the versions declared for each id (issue #199).
+     */
     class Context(
         val classExists: (String) -> Boolean,
         val resourceExists: (String) -> Boolean,
         val modIds: Set<String>,
+        val modVersions: Map<String, Set<String>> = emptyMap(),
     )
 
     /** Fixed locations of mod metadata inside a jar. */
@@ -107,6 +116,60 @@ internal object MetadataChecker {
             }
         } catch (_: Exception) {
             emptySet()
+        }
+    }
+
+    /**
+     * The version [bytes] declares for each of its mod ids (own id and
+     * `provides`), for version-range checks (issue #199). A Forge
+     * `${file.jarVersion}` is replaced by [jarVersion] (the manifest's
+     * `Implementation-Version`) and the id is skipped when that is unknown.
+     * Never throws.
+     */
+    fun declaredVersions(kind: Kind, bytes: ByteArray, jarVersion: String? = null): Map<String, String> {
+        val text = decode(bytes) ?: return emptyMap()
+        return try {
+            when (kind) {
+                Kind.FABRIC -> {
+                    val root = MiniJson.parse(text) as? Map<*, *> ?: return emptyMap()
+                    jsonVersions(root["id"], root["version"], root["provides"])
+                }
+                Kind.QUILT -> {
+                    val loader = (MiniJson.parse(text) as? Map<*, *>)?.get("quilt_loader") as? Map<*, *>
+                        ?: return emptyMap()
+                    jsonVersions(loader["id"], loader["version"], loader["provides"])
+                }
+                Kind.FORGE, Kind.NEOFORGE -> {
+                    val mods = MiniToml.parse(text)["mods"] as? List<*> ?: return emptyMap()
+                    buildMap {
+                        for (mod in mods) {
+                            val table = mod as? Map<*, *> ?: continue
+                            val id = table["modId"] as? String ?: continue
+                            var version = table["version"] as? String ?: continue
+                            if ("${'$'}{file.jarVersion}" in version) {
+                                version = version.replace("${'$'}{file.jarVersion}", jarVersion ?: continue)
+                            }
+                            put(id, version)
+                        }
+                    }
+                }
+                Kind.MIXIN_CONFIG -> emptyMap()
+            }
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    private fun jsonVersions(id: Any?, version: Any?, provides: Any?): Map<String, String> {
+        val own = version as? String ?: return emptyMap()
+        return buildMap {
+            (id as? String)?.let { put(it, own) }
+            (provides as? List<*>)?.forEach { p ->
+                when (p) {
+                    is String -> put(p, own)
+                    is Map<*, *> -> (p["id"] as? String)?.let { put(it, p["version"] as? String ?: own) }
+                }
+            }
         }
     }
 
@@ -256,7 +319,9 @@ internal object MetadataChecker {
             if (depends !is Map<*, *>) {
                 out.add(Finding.error("'depends' must be an object"))
             } else {
-                for (dep in depends.keys.filterIsInstance<String>()) {
+                for ((dep, range) in depends) {
+                    if (dep !is String) continue
+                    checkVersion(dep, range, VersionRanges::fabricAny, ctx, out)
                     if (dep in FABRIC_BUILTIN || dep in ctx.modIds) continue
                     out.add(missingDependency(dep))
                 }
@@ -374,6 +439,9 @@ internal object MetadataChecker {
                             out.add(Finding.error("a 'quilt_loader.depends' entry has no 'id'"))
                         } else if (dep["optional"] != true) {
                             checkQuiltDependency(depId, ctx, out)
+                            if (dep.containsKey("versions")) {
+                                checkVersion(depId.substringAfter(':'), dep["versions"], VersionRanges::quilt, ctx, out)
+                            }
                         }
                     }
                     // An array is a set of alternatives; any one of them satisfies it.
@@ -444,6 +512,14 @@ internal object MetadataChecker {
                         table["mandatory"] == true
                     }
                     if (required && depId !in FORGE_BUILTIN && depId !in ctx.modIds) out.add(missingDependency(depId))
+                    if (required && table.containsKey("versionRange")) {
+                        val range = table["versionRange"]
+                        if (range !is String) {
+                            out.add(Finding.error("'versionRange' of dependency '$depId' must be a string"))
+                        } else {
+                            checkVersion(depId, range, { VersionRanges.maven(it as String) }, ctx, out)
+                        }
+                    }
                 }
             }
         }
@@ -514,6 +590,61 @@ internal object MetadataChecker {
         } else if (!ctx.classExists(className)) {
             out.add(Finding.error("$what class $className is not on the classpath"))
         }
+    }
+
+    /**
+     * Issue #199: when opened jars declare [depId] with a version, at least one
+     * of those versions must satisfy [spec]. No declared version means there
+     * is nothing to compare (presence is checked separately); an unreadable
+     * range or version is a warning, never a guess.
+     */
+    private fun checkVersion(
+        depId: String,
+        spec: Any?,
+        parse: (Any?) -> VersionRanges.Parsed,
+        ctx: Context,
+        out: MutableList<Finding>,
+    ) {
+        val provided = ctx.modVersions[depId].orEmpty().sorted()
+        if (provided.isEmpty()) return
+        val shown = showRange(spec)
+        val range = when (val parsed = parse(spec)) {
+            is VersionRanges.Parsed.Bad -> {
+                out.add(Finding.warning("version range \"$shown\" of dependency '$depId' could not be checked: ${parsed.reason}"))
+                return
+            }
+            is VersionRanges.Parsed.Ok -> parsed.range
+        }
+        val versions = provided.map { it to VersionRanges.version(it) }
+        if (versions.any { (_, v) -> v != null && range.matches(v) }) return
+        val unreadable = versions.filter { it.second == null }.map { it.first }
+        if (unreadable.isNotEmpty()) {
+            out.add(
+                Finding.warning(
+                    "version range \"$shown\" of dependency '$depId' could not be checked: " +
+                        "opened version ${unreadable.joinToString(", ")} is not a version number",
+                ),
+            )
+            return
+        }
+        val noun = if (provided.size == 1) "version" else "versions"
+        out.add(
+            Finding.error(
+                "dependency '$depId' needs version \"$shown\" but the opened jars provide $noun ${provided.joinToString(", ")}",
+            ),
+        )
+    }
+
+    /** A range as written: alternatives joined by `||`, a Quilt `all` by spaces (both terms must hold). */
+    private fun showRange(spec: Any?): String = when (spec) {
+        is String -> spec
+        is List<*> -> spec.joinToString(" || ") { showRange(it) }
+        is Map<*, *> -> when {
+            spec.size == 1 && spec["any"] is List<*> -> showRange(spec["any"])
+            spec.size == 1 && spec["all"] is List<*> -> (spec["all"] as List<*>).joinToString(" ") { showRange(it) }
+            else -> spec.entries.joinToString(", ", "{", "}") { "${it.key}: ${showRange(it.value)}" }
+        }
+        else -> spec.toString()
     }
 
     private fun missingDependency(id: String): Finding =

@@ -102,19 +102,21 @@ jdx resources --check --in 'examplemod*' --jars 'mods/*.jar' --no-jdk
 - Required fields that are missing: `schemaVersion`, `id` and `version` for Fabric; `schema_version` and `quilt_loader` with `group`, `id` and `version` for Quilt; `modLoader`, `loaderVersion`, `license` and `[[mods]]` with a `modId` for Forge and NeoForge.
 - Entrypoint, mixin and mixin-plugin classes that are not in any opened jar, and mixin configs, refmaps and nested jars (Fabric `jars`, Quilt `quilt_loader.jars`) that are not in the same jar. Fabric and Quilt get the same checks wherever the two formats share a field; a field of the wrong shape (for example Quilt `mixin` that is neither a string nor an array of strings) is an error. Issue #200.
 - Dependencies that no opened jar declares as its mod id or `provides`, including libraries already opened as nested jars (`META-INF/jars`, `META-INF/jarjar`, `BOOT-INF/lib`, `WEB-INF/lib`). Fabric `depends`, Quilt `depends` (a `group:id` entry is matched by its mod id; an array of alternatives is not checked) and required Forge or NeoForge dependencies count; optional ones, `minecraft`, `java` and the loaders do not. A dependency that is still absent keeps a warning. Issue #201.
+- Version ranges that no opened jar satisfies. When an opened jar declares the dependency's mod id (or `provides` it) with a version, the declared range must accept at least one such version, or it is an error that names the range and the versions found. Fabric `depends` values and Quilt `versions` use the Fabric predicate syntax (`>=0.15`, `~1.20.1`, `^2.0`, `1.20.x`, `*`, space-separated terms that must all hold, an array of alternatives; Quilt also takes `{"any": [...]}` and `{"all": [...]}`). Forge and NeoForge `versionRange` on a required dependency is a Maven range (`[47,)`, `[1.20.1,1.21)`, `[1.0]`; a bare version is a soft requirement and accepts any version); a `${file.jarVersion}` version is read from the jar's `Implementation-Version`. `minecraft`, `java` and the loaders are checked only when a jar that declares them is open. A range or version jdx cannot read (for example a snapshot like `23w13a`) is a warning that says so, never a guess. Issue #199.
 
 ```text
-checked 2 metadata files: 2 errors, 1 warning
+checked 2 metadata files: 3 errors, 1 warning
 examplemod.jar
   examplemod.mixins.json (mixin config): 1 error
     error: mixin class examplemod.mixin.FooMixin (in 'mixins') is not on the classpath
-  fabric.mod.json (fabric.mod.json): 1 error, 1 warning
+  fabric.mod.json (fabric.mod.json): 2 errors, 1 warning
     error: entrypoint 'main' class examplemod.Main is not on the classpath
+    error: dependency 'fabric-api' needs version ">=0.92" but the opened jars provide version 0.83.0+1.20.1
     warning: dependency 'libmod' is not provided by any opened jar or nested jar (add it to --jars, or the game or loader supplies it)
 note: --check reads metadata in place; use --cat to print a file raw. Nothing is downloaded.
 ```
 
-Findings do not change the exit code: the command exits 0 when it checked at least one file and 1 when it found no metadata. Pass the whole mods folder in `--jars` so dependencies and classes can be found, including libraries bundled as jar-in-jar; jdx never downloads a missing dependency. It does not check version ranges. `--limit` caps how many files are listed, and `--json` carries every finding with its severity. Issue #179.
+Findings do not change the exit code: the command exits 0 when it checked at least one file and 1 when it found no metadata. Pass the whole mods folder in `--jars` so dependencies and classes can be found, including libraries bundled as jar-in-jar; jdx never downloads a missing dependency, so a range is only checked against versions in the jars you opened. `--limit` caps how many files are listed, and `--json` carries every finding with its severity. Issue #179.
 
 ## Java 25 mods
 

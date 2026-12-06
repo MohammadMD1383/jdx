@@ -430,4 +430,113 @@ class ResourceCheckTest {
         text shouldContain "dependency 'libmod' is not provided by any opened jar or nested jar"
         text shouldContain "NESTED_JAR_SKIPPED"
     }
+
+    // -- version ranges (issue #199) ----------------------------------------
+
+    private fun fabricMod(id: String, version: String, depends: String = "{}") =
+        """{"schemaVersion":1,"id":"$id","version":"$version","depends":$depends}"""
+
+    @Test
+    fun `a fabric dependency whose opened version is outside the range is an error`() {
+        val app = jar("app.jar", mapOf("fabric.mod.json" to fabricMod("app", "1", """{"libmod":">=2.0 <3"}""")))
+        val old = jar("libmod-1.5.jar", mapOf("fabric.mod.json" to fabricMod("libmod", "1.5.0")))
+        val r = report(JdxService.resources(null, roots(app, old), check))
+        r.renderText() shouldContain
+            "error: dependency 'libmod' needs version \">=2.0 <3\" but the opened jars provide version 1.5.0"
+        r.totalErrors shouldBe 1
+        r.toJson("resources") shouldContain "needs version"
+
+        val good = jar("libmod-2.4.jar", mapOf("fabric.mod.json" to fabricMod("libmod", "2.4.1")))
+        report(JdxService.resources(null, roots(app, good), check)).totalErrors shouldBe 0
+        // Two copies open: one that satisfies the range is enough.
+        report(JdxService.resources(null, roots(app, old, good), check)).totalErrors shouldBe 0
+    }
+
+    @Test
+    fun `minecraft and loader ranges are checked only when a jar declaring them is opened`() {
+        val app = jar(
+            "app.jar",
+            mapOf("fabric.mod.json" to fabricMod("app", "1", """{"minecraft":"~1.20.1","fabricloader":">=0.15"}""")),
+        )
+        report(JdxService.resources(null, roots(app), check)).totalFiles shouldBe 1
+        report(JdxService.resources(null, roots(app), check)).totalErrors shouldBe 0
+        val loader = jar("fabric-loader.jar", mapOf("fabric.mod.json" to fabricMod("fabricloader", "0.14.21")))
+        val text = report(JdxService.resources(null, roots(app, loader), check.copy(inArtifact = "app.jar"))).renderText()
+        text shouldContain "dependency 'fabricloader' needs version \">=0.15\" but the opened jars provide version 0.14.21"
+        text shouldNotContain "'minecraft' needs"
+    }
+
+    @Test
+    fun `a provides entry carries the providing mod's version`() {
+        val app = jar("app.jar", mapOf("fabric.mod.json" to fabricMod("app", "1", """{"alias":"^3"}""")))
+        val lib = jar(
+            "lib.jar",
+            mapOf("fabric.mod.json" to """{"schemaVersion":1,"id":"libmod","version":"2.0.0","provides":["alias"]}"""),
+        )
+        report(JdxService.resources(null, roots(app, lib), check)).renderText() shouldContain
+            "dependency 'alias' needs version \"^3\" but the opened jars provide version 2.0.0"
+    }
+
+    @Test
+    fun `an unreadable range or version is a warning, never a guess`() {
+        val app = jar("app.jar", mapOf("fabric.mod.json" to fabricMod("app", "1", """{"libmod":">=banana"}""")))
+        val lib = jar("lib.jar", mapOf("fabric.mod.json" to fabricMod("libmod", "1.0")))
+        val r = report(JdxService.resources(null, roots(app, lib), check))
+        r.renderText() shouldContain "warning: version range \">=banana\" of dependency 'libmod' could not be checked: 'banana' is not a version number"
+        r.totalErrors shouldBe 0
+
+        val app2 = jar("app2.jar", mapOf("fabric.mod.json" to fabricMod("app2", "1", """{"snap":">=1.0"}""")))
+        val snap = jar("snap.jar", mapOf("fabric.mod.json" to fabricMod("snap", "23w13a")))
+        report(JdxService.resources(null, roots(app2, snap), check)).renderText() shouldContain
+            "opened version 23w13a is not a version number"
+    }
+
+    @Test
+    fun `forge versionRange is a maven range checked against the jar version`() {
+        val toml = """
+            modLoader = "javafml"
+            loaderVersion = "[47,)"
+            license = "MIT"
+            [[mods]]
+            modId = "examplemod"
+            [[dependencies.examplemod]]
+            modId = "needslib"
+            mandatory = true
+            versionRange = "[2.0,3.0)"
+            [[dependencies.examplemod]]
+            modId = "optlib"
+            mandatory = false
+            versionRange = "[9,)"
+        """.trimIndent()
+        val libToml = { id: String, version: String ->
+            "modLoader = \"javafml\"\nloaderVersion = \"[47,)\"\nlicense = \"MIT\"\n[[mods]]\nmodId = \"$id\"\nversion = \"$version\"\n"
+        }
+        val mod = jar("mod.jar", mapOf("META-INF/mods.toml" to toml))
+        val lib = jar(
+            "needslib.jar",
+            mapOf(
+                "META-INF/mods.toml" to libToml("needslib", "\${file.jarVersion}"),
+                "META-INF/MANIFEST.MF" to "Manifest-Version: 1.0\r\nImplementation-Version: 1.9.2\r\n\r\n",
+            ),
+        )
+        val opt = jar("optlib.jar", mapOf("META-INF/mods.toml" to libToml("optlib", "1.0")))
+        val text = report(JdxService.resources(null, roots(mod, lib, opt), check)).renderText()
+        text shouldContain "dependency 'needslib' needs version \"[2.0,3.0)\" but the opened jars provide version 1.9.2"
+        text shouldNotContain "'optlib' needs"
+
+        val newer = jar("needslib2.jar", mapOf("META-INF/mods.toml" to libToml("needslib", "2.1")))
+        report(JdxService.resources(null, roots(mod, newer), check)).totalErrors shouldBe 0
+    }
+
+    @Test
+    fun `quilt versions are checked`() {
+        val quilt = """
+            {"schema_version":1,"quilt_loader":{"group":"com.example","id":"qapp","version":"1",
+             "depends":[{"id":"com.example:qlib","versions":{"any":["1.x","2.x"]}}]}}
+        """.trimIndent()
+        val app = jar("qapp.jar", mapOf("quilt.mod.json" to quilt))
+        val lib = jar("qlib.jar", mapOf("fabric.mod.json" to fabricMod("qlib", "3.0.0")))
+        report(JdxService.resources(null, roots(app, lib), check)).renderText() shouldContain
+            "dependency 'qlib' needs version \"1.x || 2.x\" but the opened jars provide version 3.0.0"
+    }
 }
