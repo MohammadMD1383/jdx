@@ -97,8 +97,10 @@ To find *which class holds this English string / resource key* without `unzip | 
 $ jdx literals 'com.google.gson' --coord com.google.code.gson:gson:2.14.0 --limit 5 --no-jdk
 ```
 
-Matches bytecode `LDC` loads, `String` field `ConstantValue`s, and `.properties`
-resource keys/values. A properties hit looks like
+Matches bytecode `LDC` loads, `String` field `ConstantValue`s, string
+concatenation recipes, and `.properties` resource keys/values. A string built
+with `+` (`"http://" + host + "/p"`) is a `concat` row whose value shows each
+runtime part as `\u0001`: `concat app.Net#ping()  "http://\u0001/p"  Net.java:8`. A properties hit looks like
 `prop messages/Bundle.properties#some.key  "English value"` — paste the path into
 `jdx resources … --cat` to read the whole bundle.
 

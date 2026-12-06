@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- `literals` finds strings that are concatenated with a variable (issue
+  #217). javac 9+ compiles `"http://" + host + "/p"` to an `invokedynamic`
+  `StringConcatFactory.makeConcatWithConstants` call whose recipe
+  (`"http://\u0001/p"`) lives in the bootstrap arguments, not in an `ldc`, so
+  `jdx literals 'http://'` used to miss it. Those recipes are now reported as
+  `concat` rows with the method and line, like `ldc` rows:
+  `concat net.shady.hud.Telemetry#ping()  "http://\u0001/p"  Telemetry.java:8`.
+  Each `\u0001` marks where a runtime value goes; a substring query matches
+  the text around it, and `--regex` can span it. Constants that javac passes
+  separately (`\u0002` slots) are filled in, and a `String` constant that
+  could not be inlined gets its own `concat` row. `--json` carries
+  `"kind":"concat"`; existing kinds and fields are unchanged.
+
 ## v1.8.7 (2026-12-05)
 
 - `callers` and `usages` find calls to inherited members made through a

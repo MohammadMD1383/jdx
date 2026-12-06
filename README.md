@@ -166,7 +166,7 @@ jdx diff gson-2.11.0.jar gson-2.14.0.jar --fail-on breaking
 - **Javadoc/KDoc**, including documentation inherited from a supertype.
 - **`jdx samples`** — real call sites from the classpath as usage examples. Evidence instead
   of recollection.
-- **`jdx literals`** — search string constants (`LDC` / `ConstantValue`) and
+- **`jdx literals`** — search string constants (`LDC` / `ConstantValue` / string-concat recipes) and
   `.properties` keys/values across a workspace for resource keys, log messages,
   and markers (issue #86). No more `unzip | tr | grep`.
 - **`jdx services`** — list `META-INF/services` SPI providers across a workspace
