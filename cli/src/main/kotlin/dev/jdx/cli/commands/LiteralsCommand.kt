@@ -28,7 +28,8 @@ import kotlin.system.exitProcess
  * asks [JdxService] for matching string constants, renders them, and maps the
  * outcome to an exit code (D-015).
  *
- * Searches bytecode `LDC` string loads, `String` field `ConstantValue`s, and
+ * Searches bytecode `LDC` string loads, `String` field `ConstantValue`s,
+ * string-concatenation recipes (`concat`, issue #217), and
  * `.properties` resource keys/values across the workspace. Exits 1 when
  * nothing matches.
  */
@@ -43,7 +44,8 @@ class LiteralsCommand(
 ) : CoreCliktCommand(name = "literals") {
     override fun help(context: Context): String =
         "Search string constants across the workspace's bytecode roots: every " +
-            "LDC string load and String field ConstantValue whose value matches " +
+            "LDC string load, String field ConstantValue and string-concatenation " +
+            "recipe (concat rows; \\u0001 marks a runtime value) whose value matches " +
             "<text>, plus every .properties key/value and Minecraft lang-file " +
             "(assets/<ns>/lang/*.json or *.lang) key/value that matches (substring by " +
             "default). --regex treats <text> as a Java regex; --ignore-case folds " +

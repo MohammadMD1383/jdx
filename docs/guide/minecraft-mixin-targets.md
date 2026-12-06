@@ -133,7 +133,7 @@ Reference: [`callers`](https://mohammadmd1383.github.io/jdx/docs/reference/calle
 
 ## A constant or a field
 
-`jdx usages` is every reference, not only calls: reads, writes, constructors, `instanceof`, annotations. `--kind read` and `--kind write` are the field edges. `--kind call` is the call edge. `jdx literals` searches string constants: bytecode `LDC` loads, `String` field `ConstantValue`s, and `.properties` keys and values. JSON lang files are not in `literals`; those are `jdx resources`. Nothing matched exits 1.
+`jdx usages` is every reference, not only calls: reads, writes, constructors, `instanceof`, annotations. `--kind read` and `--kind write` are the field edges. `--kind call` is the call edge. `jdx literals` searches string constants: bytecode `LDC` loads, `String` field `ConstantValue`s, string-concatenation recipes (`concat` rows), and `.properties` keys and values. JSON lang files are not in `literals`; those are `jdx resources`. Nothing matched exits 1.
 
 ```bash
 jdx usages '<field ref from members>' --kind read --jars "$MAPPED_JAR" --jars 'mods/*.jar' --no-jdk

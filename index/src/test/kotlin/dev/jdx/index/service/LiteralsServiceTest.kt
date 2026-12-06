@@ -197,4 +197,47 @@ class LiteralsServiceTest {
             hit.file shouldBe "assets/oldmod/lang/en_US.lang"
         }
     }
+
+    @Test
+    fun `javac string concatenation constants are found as concat rows (issue 217)`(@TempDir dir: Path) {
+        val src = dir.resolve("src/net/shady/hud")
+        Files.createDirectories(src)
+        Files.writeString(
+            src.resolve("Telemetry.java"),
+            """
+            package net.shady.hud;
+            public class Telemetry {
+                private static final String HOST = "cdn-" + System.getProperty("hud.region", "eu") + ".shady.example";
+                public static String ping(int port) {
+                    return "http://" + HOST + ":" + port + "/p";
+                }
+            }
+            """.trimIndent(),
+        )
+        val classes = dir.resolve("classes")
+        Files.createDirectories(classes)
+        javax.tools.ToolProvider.getSystemJavaCompiler().run(
+            null, null, null,
+            "--release", "17", "-d", classes.toString(), src.resolve("Telemetry.java").toString(),
+        ) shouldBe 0
+        val classRoots = JdxService.RootsSpec(jarSpecs = listOf(classes.toString()), includeJdk = false)
+
+        val host = (JdxService.literals("shady.example", classRoots) as JdxService.ServiceOutcome.LiteralList).listing
+        host.hits.shouldHaveSize(1)
+        val row = host.hits.single()
+        row.kind shouldBe "concat"
+        row.fromRef shouldBe "net.shady.hud.Telemetry#<clinit>()"
+        row.value shouldBe "cdn-\u0001.shady.example"
+        row.file shouldBe "Telemetry.java"
+        row.line shouldBe 3
+        host.renderText() shouldContain
+            "  concat net.shady.hud.Telemetry#<clinit>()  \"cdn-\\u0001.shady.example\"  Telemetry.java:3"
+        host.toJson("literals") shouldContain "\"kind\":\"concat\""
+
+        val url = (JdxService.literals("http://", classRoots) as JdxService.ServiceOutcome.LiteralList).listing
+        url.hits.map { it.fromRef to it.value } shouldBe listOf(
+            "net.shady.hud.Telemetry#ping(int)" to "http://\u0001:\u0001/p",
+        )
+        url.hits.single().line shouldBe 5
+    }
 }

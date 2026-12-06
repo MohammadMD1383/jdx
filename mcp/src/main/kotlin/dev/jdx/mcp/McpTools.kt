@@ -977,7 +977,9 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
         description = paragraph(
             """
             Returns string constants that contain query: bytecode LDC loads, String field
-            ConstantValue entries, and .properties resource keys and values. A properties hit is
+            ConstantValue entries, string-concatenation recipes, and .properties resource keys and
+            values. A string built with + is reported as a concat row whose value shows each
+            runtime part as \u0001. A properties hit is
             reported as prop path#key with the property value. Minecraft lang files
             (assets/<namespace>/lang/*.json, and pre-1.13 *.lang key=value files) are read too:
             a hit is lang path#key with the translated text.

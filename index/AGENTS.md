@@ -52,7 +52,9 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
   fail. `usages --context N` (issue #10) slices paired sources / `--src` files
   around that line (cap [MAX_SAMPLE_SNIPPET_LINES]); missing sources stay
   location-only.   `refs/LiteralExtractor` — string `LDC` loads + `String` field
-  `ConstantValue`s for `jdx literals` (issue #86); never throws; empty values
+  `ConstantValue`s for `jdx literals` (issue #86), plus `concat` rows for
+  `StringConcatFactory.makeConcatWithConstants` recipes (issue #217; `\u0001`
+  kept, plain `\u0002` constants inlined); never throws; empty values
   skipped; first-wins dedup per `(member, kind, value)`.
   `refs/PropertiesLiteralExtractor` — `.properties` key/value pairs for the
   same command (UTF-8 then ISO-8859-1; binary skipped; `prop path#key` hits).
@@ -105,7 +107,7 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
   aliases (`deprecated`/`forRemoval`/`test`/`bean`) via `resolveAnnotatedQuery`
   before peel/resolve. Nested ASM renders also sort keys (parity with `renderUse`).
   `literals` (issue #86) is live-roots-first like the graph queries: scans `LDC`
-  string loads + `String` field `ConstantValue`s and `.properties` resource
+  string loads + `String` field `ConstantValue`s + concat recipes and `.properties` resource
   keys/values (`prop` kind; match on key or value). `services` (issue #25) is live-roots-first over base
   `META-INF/services/<iface>` files (jar + class dir; `jrt:/` empty today);
   versioned copies under `META-INF/versions/` are out of that slice. `modules`
