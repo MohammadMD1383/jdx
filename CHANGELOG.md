@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.8.8 (2026-12-06)
+
 - `resources --check` checks version ranges (issue #199). A mod could name
   the right dependency id and still fail to load because the opened jar was
   too old or too new, while `--check` reported it clean. Now, when an opened
