@@ -85,7 +85,17 @@ is absent, so `check` stays green on machines with no corpus.
 tests, and any budget violations at the end of the run. Unit tests (`test`) must finish in <= 2.5 s
 (override with `-Punit.test.budget=<seconds>`), while integration tests (`integrationTest`) must finish in <= 120.0 s
 (override with `-Pintegration.test.budget=<seconds>`). When a unit test exceeds its budget, the fix is to optimize
-it or move it to integration with `@Tag("integration")`.
+it or move it to integration with `@Tag("integration")`. Never raise the default 2.5 s / 120 s
+budgets without a written note here.
+
+**Machine-variance slack (issue #2).** Wall-clock times jitter. A unit test that takes 2.55 s
+against a 2.50 s budget is not a slow suite — it is the same machine-variance that used to
+make `verifyTier1Budget` go red with 0 test failures. The gate still *reports* every test
+over the published budget, but it only *fails* the build when a test exceeds budget plus a
+documented slack: **0.5 s** for unit tests (`-Punit.test.budget.slack`) and **10 s** for
+integration tests (`-Pintegration.test.budget.slack`). Stay close to the budget? Optimize
+the test or move it to `@Tag("integration")`. Do not treat slack as permission to raise the
+default budgets.
 
 **CI mode (`-Pci`, issues #57/#61).** CI runners are slow, shared, and variable — the
 same suite passes locally and reds on CI with 0 test failures (issue #2). CI workflows
@@ -95,8 +105,9 @@ failures stays green) and PIT `timeoutConstInMillis` lifts from 10 s to 60 s in 
 gated module. No per-task `Test` timeout is set in either mode (fail-open by policy).
 Real product timeouts (Vineflower/javap 30 s, Maven connect/read) are degradation
 behavior and stay intact — never weaken product behavior to green CI. A local
-`verifyPerTestBudget` red (issue #2) is a machine-variance signal to move a suite to
-tier 2; a CI-infra red is a runner problem — do not confuse the two.
+`verifyPerTestBudget` red past budget *and* slack is a signal to move a suite to
+tier 2; a near-miss inside slack is reported and stays green (issue #2); a CI-infra
+red is a runner problem — do not confuse the three.
 
 ---
 

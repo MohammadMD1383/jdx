@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- `verifyPerTestBudget` no longer fails a green suite for a few tenths of a
+  second of machine variance (issue #2). The published unit-test budget stays
+  2.5 s and the integration budget stays 120 s; the gate still prints every
+  test that goes over, but it only fails the build when a test exceeds the
+  budget plus a documented slack (0.5 s for unit tests, 10 s for integration;
+  `-Punit.test.budget.slack` / `-Pintegration.test.budget.slack`).
+  `BodyBlockPropertyTest` and `SourceBlockPropertyTest` "every shown text
+  line is covered by the json" were also tightened so the 1,000-case
+  properties stay well under 2.5 s — the body test had been the one that
+  occasionally took 2.55 s and tripped the old hard cut.
+
 - `resources --check` reports mods that break each other (issue #222). A
   mod can declare that it cannot run next to another mod, and the loader
   refuses to start when both are installed, but `--check` used to report

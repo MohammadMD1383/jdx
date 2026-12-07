@@ -50,6 +50,17 @@ val integrationTestBudgetSeconds =
     (findProperty("integration.test.budget") as String?)?.toDoubleOrNull()
         ?: (findProperty("tier2.budget") as String?)?.toDoubleOrNull()
         ?: 120.0
+// Machine-variance slack (#2): the published budget stays 2.5s / 120s; the gate
+// only fails when a test exceeds budget + slack. A 2.55s unit test against a
+// 2.50s budget is jitter, not a slow suite. Override with
+// -Punit.test.budget.slack / -Pintegration.test.budget.slack. Never raise the
+// default budgets silently (docs/TESTING.md §2).
+val unitTestBudgetSlackSeconds =
+    (findProperty("unit.test.budget.slack") as String?)?.toDoubleOrNull()
+        ?: 0.5
+val integrationTestBudgetSlackSeconds =
+    (findProperty("integration.test.budget.slack") as String?)?.toDoubleOrNull()
+        ?: 10.0
 val corpusDir = (findProperty("corpus") as String?) ?: "${System.getProperty("user.home")}/.gradle/caches"
 // The two fixture-corpus system properties, named once so the PIT wiring and its gate
 // cannot drift apart. These strings must equal `FixtureJars.FIXTURES_DIR_PROPERTY` and
@@ -80,8 +91,10 @@ val tier4PermissionMessage =
         "To run them intentionally, pass -PconfirmTier4=true (or -PallowHeavy=true)."
 
 // Enforces per-test budgets: unit tests <= 2.5s (-Punit.test.budget), integration tests <= 120.0s
-// (-Pintegration.test.budget). Wired as a finalizer of every module's `test` and `integrationTest` tasks.
-// Times come from JUnit XML results. In CI mode (-Pci), violations are report-only.
+// (-Pintegration.test.budget). A documented slack (0.5s unit, 10s integration; issue #2) keeps
+// machine-variance near-misses from failing a green suite. Wired as a finalizer of every
+// module's `test` and `integrationTest` tasks. Times come from JUnit XML results. In CI mode
+// (-Pci), violations are report-only.
 tasks.register("verifyPerTestBudget") {
     group = "verification"
     description = "Enforces per-test budgets across unit and integration tests (docs/TESTING.md §2)."
@@ -96,6 +109,8 @@ tasks.register("verifyPerTestBudget") {
         }
     val unitBudget: Double = unitTestBudgetSeconds
     val integrationBudget: Double = integrationTestBudgetSeconds
+    val unitSlack: Double = unitTestBudgetSlackSeconds
+    val integrationSlack: Double = integrationTestBudgetSlackSeconds
     val ciMode: Boolean = isCi
     doLast {
         var totalTime = 0.0
@@ -104,7 +119,7 @@ tasks.register("verifyPerTestBudget") {
         val slowest = mutableListOf<ParsedTestCase>()
         val violations = mutableListOf<ParsedTestCase>()
 
-        fun parseResults(dirs: List<java.io.File>, tier: String, budget: Double) {
+        fun parseResults(dirs: List<java.io.File>, tier: String, budget: Double, slack: Double) {
             dirs.forEach { resultsDir ->
                 if (!resultsDir.isDirectory) return@forEach
                 resultsDir.walkTopDown().filter { it.isFile && it.extension == "xml" }.forEach { xml ->
@@ -127,6 +142,7 @@ tasks.register("verifyPerTestBudget") {
                                 name = name,
                                 tier = tier,
                                 budget = budget,
+                                slack = slack,
                             )
                             slowest.add(tc)
                             if (time > budget) {
@@ -140,20 +156,28 @@ tasks.register("verifyPerTestBudget") {
             }
         }
 
-        parseResults(unitResultsDirs, "unit", unitBudget)
-        parseResults(integrationResultsDirs, "integration", integrationBudget)
+        parseResults(unitResultsDirs, "unit", unitBudget, unitSlack)
+        parseResults(integrationResultsDirs, "integration", integrationBudget, integrationSlack)
 
         logger.lifecycle(
-            "[test-budget] total test time: %.1fs across %d tests (budgets: unit %.1fs, integration %.1fs)".format(
+            "[test-budget] total test time: %.1fs across %d tests (budgets: unit %.1fs + %.1fs slack, integration %.1fs + %.1fs slack)".format(
                 totalTime,
                 testCount,
                 unitBudget,
+                unitSlack,
                 integrationBudget,
+                integrationSlack,
             ),
         )
         logger.lifecycle("[test-budget] top 10 slowest tests:")
         slowest.sortedByDescending { it.time }.take(10).forEachIndexed { index, tc ->
-            val exceeded = if (tc.time > tc.budget) " [EXCEEDED > %.1fs]".format(tc.budget) else ""
+            val exceeded = when {
+                tc.time > tc.budget + tc.slack ->
+                    " [EXCEEDED > %.1fs + %.1fs slack]".format(tc.budget, tc.slack)
+                tc.time > tc.budget ->
+                    " [EXCEEDED > %.1fs, within %.1fs slack]".format(tc.budget, tc.slack)
+                else -> ""
+            }
             logger.lifecycle(
                 "[test-budget]   %2d. %6.2fs [%s] %s — %s%s".format(
                     index + 1,
@@ -166,16 +190,24 @@ tasks.register("verifyPerTestBudget") {
             )
         }
 
+        val hardViolations = violations.filter { it.time > it.budget + it.slack }
+        val slackOnly = violations.filter { it.time <= it.budget + it.slack }
+
         if (violations.isNotEmpty()) {
             logger.lifecycle("[test-budget] %d test(s) exceeded per-test budget:".format(violations.size))
             violations.sortedByDescending { it.time }.take(10).forEach { tc ->
+                val band = if (tc.time > tc.budget + tc.slack) {
+                    "> %.1fs budget + %.1fs slack".format(tc.budget, tc.slack)
+                } else {
+                    "> %.1fs budget, within %.1fs slack".format(tc.budget, tc.slack)
+                }
                 logger.lifecycle(
-                    "[test-budget]   - [%s] %s.%s took %.2fs > %.1fs budget".format(
+                    "[test-budget]   - [%s] %s.%s took %.2fs %s".format(
                         tc.tier,
                         tc.className,
                         tc.name,
                         tc.time,
-                        tc.budget,
+                        band,
                     ),
                 )
             }
@@ -184,7 +216,15 @@ tasks.register("verifyPerTestBudget") {
             }
         }
 
-        if (failureCount == 0 && violations.isNotEmpty()) {
+        if (failureCount == 0 && slackOnly.isNotEmpty() && hardViolations.isEmpty() && !ciMode) {
+            logger.lifecycle(
+                "[test-budget] %d test(s) over budget but within machine-variance slack (issue #2) — build stays green. Optimize the test or move it to @Tag(\"integration\") if it stays this close.".format(
+                    slackOnly.size,
+                ),
+            )
+        }
+
+        if (failureCount == 0 && hardViolations.isNotEmpty()) {
             if (ciMode) {
                 logger.lifecycle(
                     "[test-budget] CI mode (-Pci): %d test(s) exceeded budget — report only, build stays green.".format(
@@ -192,15 +232,16 @@ tasks.register("verifyPerTestBudget") {
                     ),
                 )
             } else {
-                val unitViolation = violations.filter { it.tier == "unit" }.maxByOrNull { it.time }
-                val worst = unitViolation ?: violations.maxByOrNull { it.time } ?: violations.first()
+                val unitViolation = hardViolations.filter { it.tier == "unit" }.maxByOrNull { it.time }
+                val worst = unitViolation ?: hardViolations.maxByOrNull { it.time } ?: hardViolations.first()
+                val limit = worst.budget + worst.slack
                 val advice = if (worst.tier == "unit") {
                     "Optimize this test or categorize it as an integration test (@Tag(\"integration\"))."
                 } else {
                     "Optimize this test or increase budget via -Pintegration.test.budget=<seconds>."
                 }
                 throw GradleException(
-                    "Per-test budget exceeded: test '${worst.className}.${worst.name}' took ${"%.2f".format(worst.time)}s > budget ${"%.2f".format(worst.budget)}s. $advice",
+                    "Per-test budget exceeded: test '${worst.className}.${worst.name}' took ${"%.2f".format(worst.time)}s > budget ${"%.2f".format(worst.budget)}s + ${"%.2f".format(worst.slack)}s slack (${"%.2f".format(limit)}s). $advice",
                 )
             }
         }
@@ -745,6 +786,7 @@ data class ParsedTestCase(
     val name: String,
     val tier: String,
     val budget: Double,
+    val slack: Double = 0.0,
 ) : java.io.Serializable
 
 open class JdxTestProgressListener(

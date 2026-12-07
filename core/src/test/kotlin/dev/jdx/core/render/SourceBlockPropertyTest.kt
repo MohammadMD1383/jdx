@@ -67,9 +67,12 @@ class SourceBlockPropertyTest {
                 lineNumbers = numbers, maxLines = max,
             )
             val json = block.toJson(command = "source")
-            for (line in block.lines) json shouldContain line
-            json shouldContain block.canonicalRef
-            json shouldContain block.file
+            // Same membership check as BodyBlockPropertyTest: avoid kotest
+            // `shouldContain` in a loop (issue #2, per-test budget).
+            val missing = block.lines.filterNot { it in json }
+            missing shouldBe emptyList()
+            (block.canonicalRef in json) shouldBe true
+            (block.file in json) shouldBe true
         }
     }
 

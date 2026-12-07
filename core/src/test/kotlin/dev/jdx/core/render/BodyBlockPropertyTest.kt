@@ -67,9 +67,13 @@ class BodyBlockPropertyTest {
                 lineNumbers = numbers, maxLines = max,
             )
             val json = block.toJson(command = "body")
-            for (line in block.lines) json shouldContain line
-            json shouldContain block.canonicalRef
-            json shouldContain block.file
+            // Membership via `in`, not kotest `shouldContain` in a loop: the matcher
+            // overhead pushed this 1,000-case property over the 2.5 s unit budget on
+            // ordinary machines (2.55 s vs 2.50 s; issue #2). The invariant is the same.
+            val missing = block.lines.filterNot { it in json }
+            missing shouldBe emptyList()
+            (block.canonicalRef in json) shouldBe true
+            (block.file in json) shouldBe true
         }
     }
 
