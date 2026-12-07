@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- With `JDX_INDEX_CACHE=1`, class directories passed as roots (e.g.
+  `build/classes/java/main`) now get an edge and supertype cache file too
+  (issue #251, part of #5), instead of being rescanned on every `usages`,
+  `callers`, `calls`, `samples` and `hierarchy --down` query. The file is
+  keyed by the directory's real path plus the release and stamped by a hash
+  over every class file's relative path, size and mtime, so adding,
+  removing or changing a class is a miss. Output is byte-identical to the
+  live scan. `jdx cache gc` drops a class directory's file once the
+  directory is gone.
+
 - `jdx batch` answers `diff` and `mappings` lines even when the batch's
   roots fail to resolve (e.g. `-w nope`), the way MCP, HTTP and the daemon
   already did (issue #241). Before, they failed with exit 4 like every
