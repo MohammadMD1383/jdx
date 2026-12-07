@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.8.11 (2026-12-08)
+
 - With `JDX_INDEX_CACHE=1`, class directories passed as roots (e.g.
   `build/classes/java/main`) now get an edge and supertype cache file too
   (issue #251, part of #5), instead of being rescanned on every `usages`,
