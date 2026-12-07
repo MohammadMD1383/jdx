@@ -80,7 +80,9 @@ class ResourcesCommand(
             "classpath, mixin configs present in the jar, and declared dependencies present " +
             "in --jars or in nested jars already opened (META-INF/jars, " +
             "META-INF/jarjar, BOOT-INF/lib, WEB-INF/lib), with their version ranges checked " +
-            "against the versions the opened jars declare. Reports findings " +
+            "against the versions the opened jars declare, and opened mods that a mod breaks " +
+            "or is incompatible with (Fabric breaks/conflicts, Quilt breaks, NeoForge " +
+            "incompatible/discouraged) reported. Reports findings " +
             "and exits 0; exits 1 only when no metadata file " +
             "matched. --cat stays a raw print and cannot be combined. Nothing is downloaded. " +
             "The pattern is optional and narrows which files are checked.",
