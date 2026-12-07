@@ -74,6 +74,9 @@ get an explicit reversal, record it here and in the commit message)
 - **Exit codes are a public contract** — changing them breaks agents.
 - **Graph queries are live-roots-first:** `usages`/`hierarchy`/`callers`/`calls`/
   `samples` re-scan bytecode roots per query (no persistent-index acceleration yet).
+  Opt-in `JDX_INDEX_CACHE=1` (issue #225, slice 1 of #5) reads each jar's / the JDK's
+  extracted edges from `<cache-dir>/index/edges/` instead of re-parsing them
+  (`refs/EdgeCache`); results must stay byte-identical with it off.
 - **Network is opt-in per invocation** (`--fetch`); coordinates resolve from
   `~/.gradle/caches` + `~/.m2` first.
 - **Push rule:** no `git push` / `gh repo create` without explicit owner go-ahead in

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Opt-in edge cache for graph queries (issue #225, slice 1 of #5). With
+  `JDX_INDEX_CACHE=1`, `usages`, `callers`, `calls` and `samples` save each
+  jar's (and the JDK's) extracted reference edges to
+  `<cache-dir>/index/edges/` on the first query and read them back on later
+  ones, so unchanged jars are not inflated and parsed again. On a test
+  machine, `jdx usages 'java.lang.String#isBlank'` with the JDK went from
+  about 2.6 s to 0.95 s once the cache was warm (the first run was about
+  3.3 s). Output is byte-identical with the cache on or off.
+  A cache file is ignored and rewritten when the jar's size or mtime
+  changes, when `--release` or the JDK differs, or when a jdx build
+  extracts edges differently. A corrupt or truncated file is CRC-checked
+  and rescanned, and cache IO problems fall back to the live scan.
+  `jdx cache clear` removes the edge files. Off by default. Class
+  directories, nested jars and `hierarchy` are not cached yet.
+
 - `verifyPerTestBudget` no longer fails a green suite for a few tenths of a
   second of machine variance (issue #2). The published unit-test budget stays
   2.5 s and the integration budget stays 120 s; the gate still prints every

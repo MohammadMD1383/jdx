@@ -348,6 +348,24 @@ class CacheServiceTest {
         report.dbWasPresent shouldBe false
     }
 
+    @Test
+    fun `clear removes the opt-in edge cache files (issue 225)`() {
+        val harness = Harness()
+        val edges = Files.createDirectories(tempDir.resolve("index/edges"))
+        Files.write(edges.resolve("0123.edges"), ByteArray(10))
+        Files.write(edges.resolve("4567.edges"), ByteArray(6))
+        val service = CacheService(
+            cacheRoot = tempDir,
+            workspaceStore = harness.workspaces,
+            openStore = { harness.store },
+        )
+        service.edgesDir shouldBe edges
+        val report = (service.clear() as CacheResult.Ok).value
+        report.filesDeleted shouldBe 2
+        report.bytesFreed shouldBe 16
+        Files.exists(edges) shouldBe false
+    }
+
     // -- formatting ---------------------------------------------------------------
 
     @Test

@@ -208,7 +208,9 @@ The daemon, HTTP and MCP wire is read-only: `doctor` is refused (exit 6; run
 `jdx doctor`) and `ws` / `cache` are not on the wire
 ([issue #19](https://github.com/MohammadMD1383/jdx/issues/19)).
 Graph queries re-scan live bytecode roots per query (no persistent-index acceleration
-yet). `jdx bench` keeps the `usages` row omitted unless `--include-usages`: without an
+yet). The opt-in `JDX_INDEX_CACHE=1` edge cache stores each jar's extracted reference
+edges on disk, so later `usages` / `callers` / `calls` / `samples` runs skip re-parsing
+unchanged jars ([issue #225](https://github.com/MohammadMD1383/jdx/issues/225)). `jdx bench` keeps the `usages` row omitted unless `--include-usages`: without an
 indexed path that row would only time the live scan, so the opt-in row is labelled
 `no indexed path yet (live scan)` in text and JSON, still prints `ok`/`OVER`, and
 success still exits 0 (issue #11). Default output leaves the row out. The scale

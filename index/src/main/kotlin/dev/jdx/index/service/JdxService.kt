@@ -164,6 +164,7 @@ import dev.jdx.index.artifact.ReleaseUsageException
 import dev.jdx.index.artifact.ServiceEntries
 import dev.jdx.index.asm.AsmClassReader
 import dev.jdx.index.asm.ClassReadResult
+import dev.jdx.index.cache.CacheService
 import dev.jdx.index.diff.ApiSnapshotResult
 import dev.jdx.index.diff.ArtifactSnapshots
 import dev.jdx.index.diff.sortedDiffWarnings
@@ -172,6 +173,8 @@ import dev.jdx.index.maven.MavenResolveFn
 import dev.jdx.index.maven.MavenResolver
 import dev.jdx.index.metadata.MetadataChecker
 import dev.jdx.index.maven.productionMavenResolve
+import dev.jdx.index.refs.ClassEdges
+import dev.jdx.index.refs.EdgeCache
 import dev.jdx.index.refs.LambdaExtractor
 import dev.jdx.index.refs.LangJsonLiteralExtractor
 import dev.jdx.index.refs.LiteralExtractor
@@ -1169,7 +1172,86 @@ public object JdxService {
     private data class OpenRoot(
         val root: ArtifactRoot,
         val jrtModuleFor: ((String) -> String?)? = null,
+        /** The `--release` this root was opened with (`null` = running JDK); part of the edge-cache key. */
+        val release: Int? = null,
     )
+
+    /**
+     * Test seam for the opt-in edge cache (issue #5 / #225): when set, every graph
+     * scan reads through this cache regardless of `JDX_INDEX_CACHE`.
+     */
+    @Volatile
+    internal var edgeCacheOverride: EdgeCache? = null
+
+    /** The edge cache for this query, or `null` (the default: live scan only). */
+    private fun activeEdgeCache(): EdgeCache? {
+        edgeCacheOverride?.let { return it }
+        if (!EdgeCache.isEnabled(System.getenv(EdgeCache.ENV_INDEX_CACHE))) return null
+        return runCatching { EdgeCache(EdgeCache.dirUnder(CacheService.defaultCacheRoot())) }.getOrNull()
+    }
+
+    /**
+     * Visits every class of [open] that passes [include] (by binary name) with its
+     * reference edges — the one loop behind `usages`, `callers`/`calls` and `samples`.
+     * With [cache] set and the root cacheable, edges come from the on-disk edge cache
+     * (issue #5); otherwise each class is read and run through [ReferenceExtractor].
+     * [needBytes] also hands the class bytes to [visit] (read live even on a cache
+     * hit — the metadata views parse them). Unreadable classes go to [unreadable] with
+     * the live scan's detail text and are not visited.
+     */
+    private fun scanClassEdges(
+        open: OpenRoot,
+        cache: EdgeCache?,
+        needEdges: Boolean,
+        needBytes: Boolean,
+        include: (String) -> Boolean,
+        unreadable: (fromBinary: String, detail: String) -> Unit,
+        visit: (fromBinary: String, bytes: ByteArray?, edges: List<ReferenceEdge>) -> Unit,
+    ) {
+        val key = if (cache != null && needEdges) cache.keyFor(open.root, open.release) else null
+        if (cache != null && key != null) {
+            cache.scan(open.root, key) { entry, result ->
+                val fromBinary = entryToBinary(entry)
+                if (!include(fromBinary)) return@scan
+                when (result) {
+                    is ClassEdges.Unreadable -> unreadable(fromBinary, result.detail)
+                    is ClassEdges.Read -> {
+                        val bytes = if (needBytes) {
+                            try {
+                                open.root.openClass(entry).use { it.readBytes() }
+                            } catch (e: Exception) {
+                                unreadable(fromBinary, e.message ?: e.javaClass.simpleName)
+                                return@scan
+                            }
+                        } else {
+                            null
+                        }
+                        visit(fromBinary, bytes, result.edges)
+                    }
+                }
+            }
+            return
+        }
+        for (entry in open.root.classEntryPaths()) {
+            val fromBinary = entryToBinary(entry)
+            if (!include(fromBinary)) continue
+            val bytes = try {
+                open.root.openClass(entry).use { it.readBytes() }
+            } catch (e: Exception) {
+                unreadable(fromBinary, e.message ?: e.javaClass.simpleName)
+                continue
+            }
+            visit(fromBinary, if (needBytes) bytes else null, if (needEdges) ReferenceExtractor.extract(bytes) else emptyList())
+        }
+    }
+
+    /** The `CORRUPT_CLASS` warning every graph scan emits once per unreadable class. */
+    private fun corruptClassWarning(fromBinary: String, open: OpenRoot, detail: String): Warning =
+        Warning(
+            code = WarningCode.CORRUPT_CLASS,
+            message = "cannot read $fromBinary from ${open.root.displayName}: $detail",
+            subject = fromBinary,
+        )
 
     /** One [WarningCode.NESTED_JAR_SKIPPED] warning per nested jar that could not be opened (issue #188). */
     private fun skippedNestedWarnings(opened: List<OpenRoot>): List<Warning> =
@@ -1411,7 +1493,7 @@ public object JdxService {
                         .getOrElse { path.toAbsolutePath().normalize().toString() }
                     if (!seen.add(key)) continue
                     val root = ArtifactLoader.open(path, release = spec.release)
-                    opened.add(OpenRoot(root))
+                    opened.add(OpenRoot(root, release = spec.release))
                     // Jar-in-jar (issue #176): nested `META-INF/jars/NAME.jar` libraries
                     // read as their own roots right after the outer jar, labelled
                     // `outer.jar!META-INF/jars/lib.jar`. Never extracted to disk.
@@ -1420,7 +1502,7 @@ public object JdxService {
             }
             if (spec.includeJdk) {
                 val jrt = ArtifactLoader.openJdk()
-                opened.add(OpenRoot(jrt, jrtModuleFor = { entry -> jrt.moduleForClass(entry) }))
+                opened.add(OpenRoot(jrt, jrtModuleFor = { entry -> jrt.moduleForClass(entry) }, release = spec.release))
             }
             return opened
         } catch (e: Exception) {
@@ -3112,72 +3194,63 @@ public object JdxService {
             } else {
                 emptyMap()
             }
+            val edgeCache = activeEdgeCache()
             opened.forEachIndexed { rootIndex, open ->
-                for (entry in open.root.classEntryPaths()) {
-                    val fromBinary = entryToBinary(entry)
-                    // T-012 reports the JDK module as the artifact (e.g.
-                    // `java.base`) — per entry, since one `jrt:/` root spans
-                    // many modules.
+                scanClassEdges(
+                    open,
+                    edgeCache,
+                    needEdges = edgeKinds.isNotEmpty(),
+                    needBytes = wantThrows || wantAnnotations,
+                    include = { fromBinary ->
+                        // T-012 reports the JDK module as the artifact (e.g.
+                        // `java.base`) — per entry, since one `jrt:/` root spans
+                        // many modules.
+                        val label = rootLabel(open, fromBinary)
+                        matchesArtifactFilter(options.inArtifact, label) &&
+                            (options.exclude == null || !matchesArtifactFilter(options.exclude, label))
+                    },
+                    unreadable = { fromBinary, detail ->
+                        if (reported.add(fromBinary)) warnings.add(corruptClassWarning(fromBinary, open, detail))
+                    },
+                ) { fromBinary, bytes, edges ->
                     val label = rootLabel(open, fromBinary)
-                    if (!matchesArtifactFilter(options.inArtifact, label) ||
-                        (options.exclude != null && matchesArtifactFilter(options.exclude, label))
-                    ) {
-                        continue
-                    }
-                    val bytes = try {
-                        open.root.openClass(entry).use { it.readBytes() }
-                    } catch (e: Exception) {
-                        if (reported.add(fromBinary)) {
-                            warnings.add(
-                                Warning(
-                                    code = WarningCode.CORRUPT_CLASS,
-                                    message = "cannot read $fromBinary from ${open.root.displayName}: " +
-                                        "${e.message ?: e.javaClass.simpleName}",
-                                    subject = fromBinary,
-                                ),
-                            )
+                    for (edge in edges) {
+                        if (edge.toOwner != binary) {
+                            // Issue #212: `sub.inheritedMember()` compiles to an
+                            // edge naming the subtype — it still resolves to
+                            // this declaration when nothing in between
+                            // redeclares it.
+                            if (memberName == null || edge.toMember != memberName) continue
+                            if (!inheritedOwnerResolves(edge.toOwner, memberName, edge.toDescriptor)) continue
                         }
-                        continue
-                    }
-                    if (edgeKinds.isNotEmpty()) {
-                        for (edge in ReferenceExtractor.extract(bytes)) {
-                            if (edge.toOwner != binary) {
-                                // Issue #212: `sub.inheritedMember()` compiles to an
-                                // edge naming the subtype — it still resolves to
-                                // this declaration when nothing in between
-                                // redeclares it.
-                                if (memberName == null || edge.toMember != memberName) continue
-                                if (!inheritedOwnerResolves(edge.toOwner, memberName, edge.toDescriptor)) continue
+                        if (edge.kind !in edgeKinds) continue
+                        if (newOnly && edge.toMember != "<init>") continue
+                        if (memberName != null) {
+                            if (edge.toMember != memberName) continue
+                            val edgeDescriptor = edge.toDescriptor
+                            if (memberDescriptors != null) {
+                                if (edgeDescriptor == null || edgeDescriptor !in memberDescriptors) continue
+                            } else if (!wantFieldEdges && edgeDescriptor != null && !edgeDescriptor.startsWith("(")) {
+                                // A return-qualified ref names a method, never a field.
+                                continue
                             }
-                            if (edge.kind !in edgeKinds) continue
-                            if (newOnly && edge.toMember != "<init>") continue
-                            if (memberName != null) {
-                                if (edge.toMember != memberName) continue
-                                val edgeDescriptor = edge.toDescriptor
-                                if (memberDescriptors != null) {
-                                    if (edgeDescriptor == null || edgeDescriptor !in memberDescriptors) continue
-                                } else if (!wantFieldEdges && edgeDescriptor != null && !edgeDescriptor.startsWith("(")) {
-                                    // A return-qualified ref names a method, never a field.
-                                    continue
-                                }
-                            }
-                            pending.add(
-                                PendingUsage(
-                                    hit = UsageHit(
-                                        fromRef = canonicalFromRef(edge.fromClass, edge.fromMember, edge.fromDescriptor),
-                                        artifact = label,
-                                        kind = if (newOnly) "new" else usageKindWord(edge.kind),
-                                        targetRef = edgeTargetRef(edge),
-                                        file = edge.sourceFile,
-                                        line = edge.line,
-                                    ),
-                                    fromClass = edge.fromClass,
-                                    rootIndex = rootIndex,
-                                ),
-                            )
                         }
+                        pending.add(
+                            PendingUsage(
+                                hit = UsageHit(
+                                    fromRef = canonicalFromRef(edge.fromClass, edge.fromMember, edge.fromDescriptor),
+                                    artifact = label,
+                                    kind = if (newOnly) "new" else usageKindWord(edge.kind),
+                                    targetRef = edgeTargetRef(edge),
+                                    file = edge.sourceFile,
+                                    line = edge.line,
+                                ),
+                                fromClass = edge.fromClass,
+                                rootIndex = rootIndex,
+                            ),
+                        )
                     }
-                    if (wantThrows || wantAnnotations) {
+                    if (bytes != null) {
                         val metaHits = mutableListOf<UsageHit>()
                         collectMetadataUsages(
                             bytes, fromBinary, label, binary, wantThrows, wantAnnotations,
@@ -4320,26 +4393,20 @@ public object JdxService {
     private fun scanCallEdges(opened: List<OpenRoot>, warnings: MutableList<Warning>): List<ScannedCall> {
         val scanned = mutableListOf<ScannedCall>()
         val reported = mutableSetOf<String>()
+        val edgeCache = activeEdgeCache()
         for (open in opened) {
-            for (entry in open.root.classEntryPaths()) {
-                val fromBinary = entryToBinary(entry)
+            scanClassEdges(
+                open,
+                edgeCache,
+                needEdges = true,
+                needBytes = false,
+                include = { true },
+                unreadable = { fromBinary, detail ->
+                    if (reported.add(fromBinary)) warnings.add(corruptClassWarning(fromBinary, open, detail))
+                },
+            ) { fromBinary, _, edges ->
                 val label = rootLabel(open, fromBinary)
-                val bytes = try {
-                    open.root.openClass(entry).use { it.readBytes() }
-                } catch (e: Exception) {
-                    if (reported.add(fromBinary)) {
-                        warnings.add(
-                            Warning(
-                                code = WarningCode.CORRUPT_CLASS,
-                                message = "cannot read $fromBinary from ${open.root.displayName}: " +
-                                    "${e.message ?: e.javaClass.simpleName}",
-                                subject = fromBinary,
-                            ),
-                        )
-                    }
-                    continue
-                }
-                for (edge in ReferenceExtractor.extract(bytes)) {
+                for (edge in edges) {
                     if (edge.kind != ReferenceKind.METHOD_CALL) continue
                     scanned.add(ScannedCall(edge, label))
                 }
@@ -5059,31 +5126,24 @@ public object JdxService {
     ): List<ScannedSample> {
         val scanned = mutableListOf<ScannedSample>()
         val reported = mutableSetOf<String>()
+        val edgeCache = activeEdgeCache()
         for (open in opened) {
-            for (entry in open.root.classEntryPaths()) {
-                val fromBinary = entryToBinary(entry)
+            scanClassEdges(
+                open,
+                edgeCache,
+                needEdges = true,
+                needBytes = false,
+                include = { fromBinary ->
+                    val label = rootLabel(open, fromBinary)
+                    matchesArtifactFilter(options.inArtifact, label) &&
+                        (options.exclude == null || !matchesArtifactFilter(options.exclude, label))
+                },
+                unreadable = { fromBinary, detail ->
+                    if (reported.add(fromBinary)) warnings.add(corruptClassWarning(fromBinary, open, detail))
+                },
+            ) { fromBinary, _, edges ->
                 val label = rootLabel(open, fromBinary)
-                if (!matchesArtifactFilter(options.inArtifact, label) ||
-                    (options.exclude != null && matchesArtifactFilter(options.exclude, label))
-                ) {
-                    continue
-                }
-                val bytes = try {
-                    open.root.openClass(entry).use { it.readBytes() }
-                } catch (e: Exception) {
-                    if (reported.add(fromBinary)) {
-                        warnings.add(
-                            Warning(
-                                code = WarningCode.CORRUPT_CLASS,
-                                message = "cannot read $fromBinary from ${open.root.displayName}: " +
-                                    "${e.message ?: e.javaClass.simpleName}",
-                                subject = fromBinary,
-                            ),
-                        )
-                    }
-                    continue
-                }
-                for (edge in ReferenceExtractor.extract(bytes)) {
+                for (edge in edges) {
                     if (edge.kind != ReferenceKind.METHOD_CALL) continue
                     scanned.add(ScannedSample(edge, label))
                 }
