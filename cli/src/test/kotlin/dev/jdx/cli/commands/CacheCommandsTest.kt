@@ -181,6 +181,26 @@ class CacheCommandsTest {
     }
 
     @Test
+    fun `gc sweeps stale edge-cache files in text and json`() {
+        val harness = Harness(tempDir)
+        val edges = harness.cacheRoot.resolve("index/edges")
+        Files.createDirectories(edges)
+        Files.write(edges.resolve("deadbeef.edges"), ByteArray(40) { 7 })
+        val (dry, dryCode) = run(harness.group(), listOf("gc", "--dry-run"))
+        dryCode shouldBe null
+        dry shouldContain "edge cache: would delete 1 stale file(s)"
+        dry shouldContain "deadbeef.edges (corrupt)"
+        Files.exists(edges.resolve("deadbeef.edges")) shouldBe true
+        val (output, code) = run(harness.group(), listOf("gc", "--json"))
+        code shouldBe null
+        val result = Json.parseToJsonElement(output.trim()).jsonObject["result"]!!.jsonObject
+        result["edgeFilesDeleted"]!!.jsonArray.map { it.jsonObject["name"]!!.jsonPrimitive.content } shouldBe
+            listOf("deadbeef.edges")
+        result["edgeFileBytesFreed"]!!.jsonPrimitive.long shouldBe 40
+        Files.exists(edges.resolve("deadbeef.edges")) shouldBe false
+    }
+
+    @Test
     fun `gc json carries the daemon sweep`() {
         val harness = Harness(tempDir)
         val runtime = tempDir.resolve("run")

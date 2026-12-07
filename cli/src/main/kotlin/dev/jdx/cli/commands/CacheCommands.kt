@@ -95,6 +95,9 @@ private data class CacheInfoPayload(
 private data class GcDeletedPayload(val path: String, val hash: String, val classes: Int)
 
 @Serializable
+private data class GcEdgeFilePayload(val name: String, val reason: String)
+
+@Serializable
 private data class GcPayload(
     val deleted: List<GcDeletedPayload>,
     val deletedClasses: Int,
@@ -102,6 +105,8 @@ private data class GcPayload(
     val dryRun: Boolean,
     val daemonLogsDeleted: List<String>,
     val daemonLogBytesFreed: Long,
+    val edgeFilesDeleted: List<GcEdgeFilePayload>,
+    val edgeFileBytesFreed: Long,
     val message: String,
 )
 
@@ -221,7 +226,7 @@ class CacheGcCommand(
             val message = "usage error: ${failure.message}"
             finishCache(
                 message,
-                GcPayload(emptyList(), 0, 0, dryRun, emptyList(), 0, message).toJson(ok = false),
+                GcPayload(emptyList(), 0, 0, dryRun, emptyList(), 0, emptyList(), 0, message).toJson(ok = false),
                 json, 3, terminate,
             )
             return
@@ -238,7 +243,7 @@ class CacheGcCommand(
             is CacheResult.Failure -> {
                 finishCache(
                     result.message,
-                    GcPayload(emptyList(), 0, 0, dryRun, emptyList(), 0, result.message).toJson(ok = false),
+                    GcPayload(emptyList(), 0, 0, dryRun, emptyList(), 0, emptyList(), 0, result.message).toJson(ok = false),
                     json, result.exitCode, terminate,
                 )
             }
@@ -331,13 +336,23 @@ private fun GcReport.renderText(dryRun: Boolean): String = buildString {
             "  daemon logs: $verb ${daemonLogs.deleted.size} file(s), " +
                 "${formatCacheBytes(daemonLogs.bytesFreed)} freed (${daemonLogs.deleted.joinToString(", ")})",
         )
+        appendLine()
+    }
+    if (edgeFiles.deleted.isNotEmpty()) {
+        val verb = if (dryRun) "would delete" else "deleted"
+        appendLine(
+            "  edge cache: $verb ${edgeFiles.deleted.size} stale file(s), ${formatCacheBytes(edgeFiles.bytesFreed)} freed",
+        )
+        for (entry in edgeFiles.deleted) appendLine("    ${entry.name} (${entry.reason})")
     }
 }.trimEnd()
 
 private fun GcReport.toPayload(): GcPayload = GcPayload(
     deleted = deleted.map { GcDeletedPayload(it.path, it.hash, it.classes) },
     deletedClasses = deletedClasses, kept = kept, dryRun = dryRun,
-    daemonLogsDeleted = daemonLogs.deleted, daemonLogBytesFreed = daemonLogs.bytesFreed, message = "ok",
+    daemonLogsDeleted = daemonLogs.deleted, daemonLogBytesFreed = daemonLogs.bytesFreed,
+    edgeFilesDeleted = edgeFiles.deleted.map { GcEdgeFilePayload(it.name, it.reason) },
+    edgeFileBytesFreed = edgeFiles.bytesFreed, message = "ok",
 )
 
 private fun ClearReport.renderText(): String =

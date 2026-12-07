@@ -431,6 +431,73 @@ internal class EdgeCache(private val dir: Path) {
         fun isEnabled(value: String?): Boolean =
             value != null && value.trim().lowercase() in setOf("1", "true", "yes", "on")
 
+        /** A `*.tmp` older than this is a write that died mid-way (a live write is seconds old). */
+        const val ABANDONED_TMP_MILLIS: Long = 60 * 60 * 1000L
+
+        /**
+         * Why the file at [file] in the edges directory can never be hit again, or `null`
+         * when it might still be (issue #232, `jdx cache gc`). Stale means: a corrupt or
+         * truncated file, another format version or extractor stamp than this build's, a
+         * name that is not its identity's hash, a source jar (or the JDK's `lib/modules`)
+         * that is gone or whose size/mtime differ from the header, or a `*.tmp` left behind
+         * by a write that died ([ABANDONED_TMP_MILLIS] old). Other files are never touched.
+         * Never throws: anything unreadable about the *source* reads as "keep".
+         */
+        fun staleReason(file: Path, nowMillis: Long = System.currentTimeMillis()): String? {
+            val name = file.fileName.toString()
+            return try {
+                if (!Files.isRegularFile(file)) return null
+                when {
+                    name.endsWith(".tmp") -> {
+                        val age = nowMillis - Files.getLastModifiedTime(file).toMillis()
+                        if (age >= ABANDONED_TMP_MILLIS) "abandoned temp file" else null
+                    }
+                    name.endsWith(".edges") -> edgeFileStaleReason(file, name)
+                    else -> null
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        private fun edgeFileStaleReason(file: Path, name: String): String? {
+            val bytes = Files.readAllBytes(file)
+            val decoder = try {
+                if (bytes.size < MAGIC.size + TRAILER_BYTES) return "corrupt"
+                val crc = CRC32()
+                crc.update(bytes, 0, bytes.size - TRAILER_BYTES)
+                var stored = 0L
+                for (i in bytes.size - TRAILER_BYTES until bytes.size) stored = (stored shl 8) or (bytes[i].toLong() and 0xff)
+                if (crc.value != stored) return "corrupt"
+                Decoder(bytes, bytes.size - TRAILER_BYTES).also { d -> for (b in MAGIC) if (d.byte() != b) return "corrupt" }
+            } catch (_: Exception) {
+                return "corrupt"
+            }
+            val header = try {
+                val format = decoder.varint()
+                if (format != FORMAT_VERSION) return "format version $format"
+                val identity = decoder.rawString()
+                val stamp = decoder.rawString()
+                Triple(identity, stamp, decoder.varlong() to decoder.varlong())
+            } catch (_: Exception) {
+                return "corrupt"
+            }
+            val (identity, stamp, stat) = header
+            if (Key(identity, stat.first, stat.second).fileName != name) return "name does not match its identity"
+            if (stamp != extractorStamp) return "other jdx extractor"
+            val parts = identity.split('\n')
+            val source: Path = when (parts.firstOrNull()) {
+                "jar" -> Path.of(parts.getOrElse(1) { "" })
+                "jrt" -> Path.of(parts.getOrElse(1) { "" }).resolve("lib").resolve("modules")
+                else -> return "unknown identity"
+            }
+            if (!Files.isRegularFile(source)) return "source gone"
+            if (Files.size(source) != stat.first || Files.getLastModifiedTime(source).toMillis() != stat.second) {
+                return "source changed"
+            }
+            return null
+        }
+
         /** The edges directory under a cache root. */
         fun dirUnder(cacheRoot: Path): Path = cacheRoot.resolve("index").resolve("edges")
     }

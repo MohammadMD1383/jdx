@@ -2,6 +2,7 @@ package dev.jdx.index.cache
 
 import dev.jdx.core.paths.JdxOs
 import dev.jdx.core.paths.JdxPaths
+import dev.jdx.index.refs.EdgeCache
 import dev.jdx.index.service.JdxService
 import dev.jdx.index.store.IndexStore
 import dev.jdx.index.store.StoredArtifact
@@ -154,7 +155,10 @@ public class CacheService(
     public fun gc(dryRun: Boolean = false): CacheResult<GcReport> {
         if (!isDbPresent()) {
             return CacheResult.Ok(
-                GcReport(emptyList(), kept = 0, dryRun = dryRun, daemonLogs = sweepDaemonLogs(dryRun)),
+                GcReport(
+                    emptyList(), kept = 0, dryRun = dryRun,
+                    daemonLogs = sweepDaemonLogs(dryRun), edgeFiles = sweepEdgeFiles(dryRun),
+                ),
             )
         }
         // References resolve before the store opens: a corrupt workspace (exit 4)
@@ -181,8 +185,45 @@ public class CacheService(
                 kept = kept,
                 dryRun = dryRun,
                 daemonLogs = sweepDaemonLogs(dryRun),
+                edgeFiles = sweepEdgeFiles(dryRun),
             )
         }
+    }
+
+    /**
+     * Stale edge-cache files under [edgesDir] (issue #232, slice of #5): files
+     * [EdgeCache.staleReason] proves can never be hit again (source jar gone or
+     * changed, other format/extractor, corrupt, abandoned temp). Valid files are
+     * kept. Never throws: a missing or unreadable directory sweeps nothing, a
+     * file that will not delete is left out of the report. Sorted by name (D-007).
+     */
+    private fun sweepEdgeFiles(dryRun: Boolean): EdgeFileSweep {
+        val files: List<Path> = try {
+            if (!Files.isDirectory(edgesDir)) return EdgeFileSweep()
+            Files.list(edgesDir).use { stream ->
+                stream.sorted(Comparator.comparing { path: Path -> path.fileName.toString() }).toList()
+            }
+        } catch (e: Exception) {
+            return EdgeFileSweep()
+        }
+        val deleted = mutableListOf<EdgeFileDeleted>()
+        var bytes = 0L
+        for (file in files) {
+            val reason = EdgeCache.staleReason(file) ?: continue
+            val size = fileBytes(file)
+            if (!dryRun) {
+                val gone = try {
+                    Files.deleteIfExists(file)
+                    !Files.exists(file)
+                } catch (e: Exception) {
+                    false
+                }
+                if (!gone) continue
+            }
+            bytes += size
+            deleted.add(EdgeFileDeleted(file.fileName.toString(), reason))
+        }
+        return EdgeFileSweep(deleted, bytes)
     }
 
     /**
@@ -440,6 +481,8 @@ public data class GcReport(
     public val dryRun: Boolean,
     /** Orphan daemon `.log` sweep (T-085); empty when the seam is off or nothing was orphaned. */
     public val daemonLogs: DaemonLogSweep = DaemonLogSweep(),
+    /** Stale edge-cache files (issue #232); empty when there were none. */
+    public val edgeFiles: EdgeFileSweep = EdgeFileSweep(),
 ) {
     /** Classes freed (or that a real run would free). */
     public val deletedClasses: Int get() = deleted.sumOf { it.classes }
@@ -452,6 +495,15 @@ public data class GcReport(
  */
 public data class DaemonLogSweep(
     public val deleted: List<String> = emptyList(),
+    public val bytesFreed: Long = 0,
+)
+
+/** One edge-cache file `gc` deleted (or would delete): file name only, plus why it was stale. */
+public data class EdgeFileDeleted(public val name: String, public val reason: String)
+
+/** Stale edge-cache files `gc` deleted (or would delete under `--dry-run`), sorted by name. */
+public data class EdgeFileSweep(
+    public val deleted: List<EdgeFileDeleted> = emptyList(),
     public val bytesFreed: Long = 0,
 )
 

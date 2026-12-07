@@ -150,8 +150,11 @@ costs more than the scan does.
 - **Never fails a query.** If the cache directory is unwritable or the disk is full,
   the query runs the normal live scan.
 - **Not cached yet:** class directories, nested `META-INF/jars/` libraries, and
-  `hierarchy`. `jdx cache clear` deletes the edge files. `jdx cache gc` does not
-  clean them up yet.
+  `hierarchy`. `jdx cache clear` deletes the edge files. `jdx cache gc` deletes only
+  the stale ones: files whose jar (or JDK) is gone or changed, files from a jdx build
+  with another format or extractor, corrupt files and abandoned temp files
+  ([issue #232](https://github.com/MohammadMD1383/jdx/issues/232)). `--dry-run` lists
+  them without deleting.
 - With the daemon or `jdx mcp`, set the variable in the environment that starts the
   server.
 
