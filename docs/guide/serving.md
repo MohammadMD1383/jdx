@@ -109,11 +109,12 @@ Reference: [Many queries, one process (NDJSON in/out)](https://mohammadmd1383.gi
 
 `jdx bench` runs a fixed `load` / `show` / `members` / `search` / `hierarchy` workload
 against your classpath and prints each timing next to its target as `ok` or `OVER`.
-Those rows are advisory: a slow machine still exits 0. The `usages` row stays omitted
-unless you pass `--include-usages`. There is no indexed path yet, so that row only
-times the current live scan and is labelled `no indexed path yet (live scan)` in the
-text table and in JSON. It still prints `ok` or `OVER`, and the command still exits 0.
-Default output leaves the row out, so a bench without the flag is unchanged.
+Those rows are advisory: a slow machine still exits 0. `--include-usages` adds two
+usages rows: `usages-cold` times the live scan (target ≤ 3000 ms), and `usages` times
+the same query through a throwaway edge cache that is primed once first — the path
+`JDX_INDEX_CACHE=1` gives you (target ≤ 150 ms). Your own cache is never touched. Both
+rows carry a note in the text table and in JSON, still print `ok` or `OVER`, and the
+command still exits 0. Without the flag the output is unchanged.
 
 ```bash
 jdx bench --iterations 1

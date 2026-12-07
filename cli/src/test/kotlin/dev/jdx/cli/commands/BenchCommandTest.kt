@@ -150,7 +150,7 @@ class BenchCommandTest {
         )
 
         help shouldContain "--include-usages"
-        help shouldContain "no indexed path yet (live scan)"
+        help shouldContain "usages-cold"
     }
 
     @Test
@@ -171,7 +171,7 @@ class BenchCommandTest {
                             BenchRunner.USAGES_TARGET_MS,
                             400,
                             withinTarget = false,
-                            note = BenchRunner.USAGES_LIVE_SCAN_NOTE,
+                            note = BenchRunner.USAGES_WARM_NOTE,
                         ),
                     ),
                 )
@@ -181,7 +181,7 @@ class BenchCommandTest {
         run.exit shouldBe 0
         seen shouldBe listOf(true)
         run.lines.single() shouldContain "OVER"
-        run.lines.single() shouldContain "note: no indexed path yet (live scan)"
+        run.lines.single() shouldContain "note: ${BenchRunner.USAGES_WARM_NOTE}"
     }
 
     @Test
@@ -190,7 +190,7 @@ class BenchCommandTest {
 
         run.exit shouldBe 0
         run.lines.single() shouldNotContain "usages"
-        run.lines.single() shouldNotContain "no indexed path yet"
+        run.lines.single() shouldNotContain "note:"
     }
 
     @Test
@@ -209,7 +209,7 @@ class BenchCommandTest {
                             150,
                             400,
                             withinTarget = false,
-                            note = "no indexed path yet (live scan)",
+                            note = BenchRunner.USAGES_WARM_NOTE,
                         ),
                     ),
                 )
@@ -223,6 +223,6 @@ class BenchCommandTest {
             ?: error("bench json has no usages row")
         row["name"]?.jsonPrimitive?.content shouldBe "usages"
         row["withinTarget"]?.jsonPrimitive?.content shouldBe "false"
-        row["note"]?.jsonPrimitive?.content shouldBe "no indexed path yet (live scan)"
+        row["note"]?.jsonPrimitive?.content shouldBe BenchRunner.USAGES_WARM_NOTE
     }
 }

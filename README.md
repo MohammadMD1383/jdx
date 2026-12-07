@@ -210,10 +210,11 @@ The daemon, HTTP and MCP wire is read-only: `doctor` is refused (exit 6; run
 Graph queries re-scan live bytecode roots per query (no persistent-index acceleration
 yet). The opt-in `JDX_INDEX_CACHE=1` edge cache stores each jar's extracted reference
 edges on disk, so later `usages` / `callers` / `calls` / `samples` runs skip re-parsing
-unchanged jars ([issue #225](https://github.com/MohammadMD1383/jdx/issues/225)). `jdx bench` keeps the `usages` row omitted unless `--include-usages`: without an
-indexed path that row would only time the live scan, so the opt-in row is labelled
-`no indexed path yet (live scan)` in text and JSON, still prints `ok`/`OVER`, and
-success still exits 0 (issue #11). Default output leaves the row out. The scale
+unchanged jars ([issue #225](https://github.com/MohammadMD1383/jdx/issues/225)). `jdx bench --include-usages` adds two rows ([issue #234](https://github.com/MohammadMD1383/jdx/issues/234)):
+`usages-cold` times the live scan (target ≤ 3000 ms) and `usages` times the same query
+through a throwaway edge cache primed once (the `JDX_INDEX_CACHE` path, §15 target
+≤ 150 ms). Both are labelled in text and JSON, print `ok`/`OVER`, and success still
+exits 0. Default output leaves them out. The scale
 fixture is `minecraft-client.jar` under `~/.gradle/caches/fabric-loom/` (the jar
 `jdx bench` uses when no roots are given). Gson, from the local Gradle cache, is
 the everyday correctness fixture. `callers` is override-aware by default (`--exact` for invoke-owner matching);

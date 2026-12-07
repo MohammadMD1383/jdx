@@ -66,7 +66,7 @@ public val HELP_ROWS: List<HelpRow> = listOf(
     HelpRow("batch", "Many queries, one process (NDJSON in/out)", "jdx batch --json < queries.ndjson"),
     HelpRow(
         "bench [--iterations 3]",
-        "Benchmark the read path (timings + §15 targets; --include-usages times the live scan)",
+        "Benchmark the read path (timings + §15 targets; --include-usages times usages cold + warm edge cache)",
         "jdx bench --iterations 1",
     ),
     HelpRow("help [--agent]", "This cheat sheet", "jdx help --agent"),

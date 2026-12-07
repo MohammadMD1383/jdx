@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `jdx bench --include-usages` now times usages for real (issue #234, part of
+  #5). `usages-cold` runs the live scan against a 3000 ms budget, and `usages`
+  runs the same query through a throwaway edge cache primed once (the
+  `JDX_INDEX_CACHE=1` path) against the §15 150 ms budget. The old single row
+  labelled "no indexed path yet (live scan)" is gone. Your own cache is never
+  touched, and the default table is unchanged.
 - `jdx mappings` looks a name up in a mapping file (issue #230, part 1 of
   #227). Give it a Tiny v2, Tiny v1 or ProGuard file (Yarn `mappings.tiny`,
   Fabric intermediary, Mojang `client.txt`) and a class, `Class#member` or bare

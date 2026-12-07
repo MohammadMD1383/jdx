@@ -15,10 +15,11 @@ import java.nio.file.Path
  *
  * §15 targets are advisory: rows print `ok`/`OVER` but the report never
  * fails — machine variance gates nothing (the `verifyTier1Budget`
- * precedent). `usages` stays out of [CASES] (issue #11): the live scan has
- * no indexed path yet (D-043), so a `≤ 150 ms` row would only document the
- * known gap. [cases] appends it only when the caller passes
- * `--include-usages`, and that row carries [USAGES_LIVE_SCAN_NOTE].
+ * precedent). The usages rows stay out of [CASES] so the default table is
+ * byte-stable; `--include-usages` appends two (issue #234, slice of #5):
+ * `usages-cold` times the live scan against [USAGES_COLD_TARGET_MS], and
+ * `usages` times the same query through a fresh, once-primed edge cache
+ * (the `JDX_INDEX_CACHE` path) against the §15 [USAGES_TARGET_MS].
  *
  * Timings are inherently non-deterministic (the disciplined exception to
  * AGENTS.md, like `doctor` sizes); case order, labels and targets are
@@ -43,28 +44,38 @@ public object BenchRunner {
         Case("hierarchy", 250),
     )
 
-    /** §15 `usages` over 20k classes. Meaningful once an indexed path exists. */
+    /** §15 `usages` over 20k classes: the warm edge-cache row's budget. */
     public const val USAGES_TARGET_MS: Long = 150
 
     /**
-     * Label on the opt-in usages row. The live scan has no indexed path yet,
-     * so the row only documents that gap (issue #11).
+     * Budget for the cold live scan (every class read and run through the
+     * extractor). Sized for ~20k classes on a shared CI runner, not a laptop.
      */
-    public const val USAGES_LIVE_SCAN_NOTE: String = "no indexed path yet (live scan)"
+    public const val USAGES_COLD_TARGET_MS: Long = 3000
 
-    /** The usages row, appended by [cases] only when the caller opts in. */
+    /** Note on the `usages-cold` row. */
+    public const val USAGES_COLD_NOTE: String = "usages-cold: live scan, no edge cache"
+
+    /** Note on the warm `usages` row. */
+    public const val USAGES_WARM_NOTE: String = "usages: warm edge cache (JDX_INDEX_CACHE path, primed once)"
+
+    /** The cold live-scan row, appended by [cases] only when the caller opts in. */
+    public val USAGES_COLD_CASE: Case = Case("usages-cold", USAGES_COLD_TARGET_MS)
+
+    /** The warm edge-cache row, appended by [cases] only when the caller opts in. */
     public val USAGES_CASE: Case = Case("usages", USAGES_TARGET_MS)
 
     /**
-     * [CASES], plus [USAGES_CASE] when [includeUsages] is set. Default is
-     * the five-row workload, so a bench with the flag off cannot grow a row.
+     * [CASES], plus [USAGES_COLD_CASE] and [USAGES_CASE] when [includeUsages]
+     * is set. Default is the five-row workload, so a bench with the flag off
+     * cannot grow a row.
      */
     public fun cases(includeUsages: Boolean): List<Case> =
-        if (includeUsages) CASES + USAGES_CASE else CASES
+        if (includeUsages) CASES + USAGES_COLD_CASE + USAGES_CASE else CASES
 
     /**
      * One timed case: the median over the iterations and whether it met its
-     * target. [note] is set only on the opt-in usages row; null keeps the
+     * target. [note] is set only on the opt-in usages rows; null keeps the
      * default row byte-identical in text and JSON.
      */
     public data class Row(
@@ -167,9 +178,10 @@ public object BenchRunner {
     /**
      * Runs the full workload: `load` re-opens the [jarSpecs] artifacts and
      * ASM-reads every class (the "first index" proxy); the query cases run
-     * through [service] over [roots]. [includeUsages] appends a `usages` row
-     * that calls the current live scan ([JdxService.usages]) and labels it
-     * [USAGES_LIVE_SCAN_NOTE]. Returns the report; throws on unreadable
+     * through [service] over [roots]. [includeUsages] appends `usages-cold`
+     * (the live scan, [JdxService.usages]) and `usages` (the same query through
+     * a throwaway edge cache under a temp dir, primed by one untimed call, then
+     * deleted). Returns the report; throws on unreadable
      * artifacts. A slow row is `OVER`; this function does not fail the run.
      */
     public fun run(
@@ -212,15 +224,30 @@ public object BenchRunner {
                 "hierarchy" -> runCase(case.name, case.targetMs, iterations) {
                     service.hierarchy(showRef, roots)
                 }
-                "usages" -> runCase(case.name, case.targetMs, iterations, note = USAGES_LIVE_SCAN_NOTE) {
-                    // Live-roots scan (D-043). The result is discarded; the
-                    // row only times the scan and names the missing index.
-                    service.usages(showRef, roots)
+                "usages-cold" -> runCase(case.name, case.targetMs, iterations, note = USAGES_COLD_NOTE) {
+                    // Live-roots scan (D-043); with JDX_INDEX_CACHE unset nothing is cached.
+                    service.withoutEdgeCache { service.usages(showRef, roots) }
+                }
+                "usages" -> withTempEdgeCache(service) {
+                    service.usages(showRef, roots) // prime: writes the edge files, untimed
+                    runCase(case.name, case.targetMs, iterations, note = USAGES_WARM_NOTE) {
+                        service.usages(showRef, roots)
+                    }
                 }
                 else -> runCase(case.name, case.targetMs, iterations) { }
             }
             rows.add(row)
         }
         return Report(label, names.size, iterations, rows)
+    }
+
+    /** Runs [block] with [service] reading through a fresh temp edge cache, deleted afterwards. */
+    private fun <T> withTempEdgeCache(service: JdxService, block: () -> T): T {
+        val dir = java.nio.file.Files.createTempDirectory("jdx-bench-edges")
+        try {
+            return service.withEdgeCacheDir(dir, block)
+        } finally {
+            runCatching { dir.toFile().deleteRecursively() }
+        }
     }
 }
