@@ -60,6 +60,49 @@ class EdgeCacheServiceTest {
     }
 
     @Test
+    fun `hierarchy down answers identically with the supertype index`() {
+        val jar = buildHierarchyCaseJar(tempDir)
+        for (ref in listOf("h.Base", "h.Iface", "h.Middle", "h.Other", "h.Orphan")) {
+            assertSameWithCache("hier-$ref") { JdxService.hierarchy(ref, roots(jar)) }
+        }
+        assertSameWithCache("hier-direct") {
+            JdxService.hierarchy("h.Iface", roots(jar), JdxService.HierarchyOptions(directOnly = true))
+        }
+        assertSameWithCache("hier-in") {
+            JdxService.hierarchy("h.Base", roots(jar), JdxService.HierarchyOptions(inArtifact = "nothing*"))
+        }
+        val supers = Files.list(tempDir.resolve("edges-hier-h.Base")).use { s ->
+            s.filter { it.fileName.toString().endsWith(".supers") }.count()
+        }
+        supers shouldBe 1L
+    }
+
+    @Test
+    fun `hierarchy over the JDK answers identically with the supertype index`() {
+        val jdk = RootsSpec(jarSpecs = emptyList(), includeJdk = true)
+        assertSameWithCache("hier-jdk") {
+            JdxService.hierarchy("java.util.AbstractList", jdk, JdxService.HierarchyOptions(up = false, depth = 2))
+        }
+    }
+
+    @Test
+    fun `a corrupt supertype index falls back to the live walk`() {
+        val jar = buildHierarchyCaseJar(tempDir)
+        val dir = tempDir.resolve("edges-hier-corrupt")
+        JdxService.edgeCacheOverride = null
+        val off = JdxService.hierarchy("h.Iface", roots(jar))
+        try {
+            JdxService.edgeCacheOverride = EdgeCache(dir)
+            JdxService.hierarchy("h.Iface", roots(jar))
+            Files.list(dir).use { s -> s.filter { it.fileName.toString().endsWith(".supers") }.toList() }
+                .forEach { Files.write(it, Files.readAllBytes(it).also { b -> b[b.size / 2] = (b[b.size / 2] + 1).toByte() }) }
+            JdxService.hierarchy("h.Iface", roots(jar)) shouldBe off
+        } finally {
+            JdxService.edgeCacheOverride = null
+        }
+    }
+
+    @Test
     fun `usages keeps file and line from cached edges`() {
         val jar = buildLinedUsagesJar(tempDir)
         assertSameWithCache("lined") { JdxService.usages("lined.Lib#greet", roots(jar)) }

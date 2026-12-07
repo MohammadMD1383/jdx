@@ -210,7 +210,9 @@ The daemon, HTTP and MCP wire is read-only: `doctor` is refused (exit 6; run
 Graph queries re-scan live bytecode roots per query (no persistent-index acceleration
 yet). The opt-in `JDX_INDEX_CACHE=1` edge cache stores each jar's extracted reference
 edges on disk, so later `usages` / `callers` / `calls` / `samples` runs skip re-parsing
-unchanged jars ([issue #225](https://github.com/MohammadMD1383/jdx/issues/225)). `jdx bench --include-usages` adds two rows ([issue #234](https://github.com/MohammadMD1383/jdx/issues/234)):
+unchanged jars ([issue #225](https://github.com/MohammadMD1383/jdx/issues/225)), and
+keeps each jar's direct supertype edges so `hierarchy --down` only parses classes that
+can reach the target ([issue #242](https://github.com/MohammadMD1383/jdx/issues/242)). `jdx bench --include-usages` adds two rows ([issue #234](https://github.com/MohammadMD1383/jdx/issues/234)):
 `usages-cold` times the live scan (target ≤ 3000 ms) and `usages` times the same query
 through a throwaway edge cache primed once (the `JDX_INDEX_CACHE` path, §15 target
 ≤ 150 ms). Both are labelled in text and JSON, print `ok`/`OVER`, and success still

@@ -10,6 +10,17 @@
   `jars`/`coord`/`discover`. The path is read on the server's machine, so
   pass an absolute one. Nothing else remaps names yet (#24).
 
+- `jdx hierarchy --down` uses the opt-in index cache (`JDX_INDEX_CACHE=1`)
+  too (issue #242, part of #5). Each jar's and the JDK's direct supertype
+  edges are read from the class headers once and kept in
+  `<cache-dir>/index/edges/<id>.supers`, with the same key, size/mtime
+  invalidation and CRC check as the edge cache. Only classes that can reach
+  the target through those edges are fully parsed. Output is identical with
+  the cache on or off. `jdx hierarchy java.util.AbstractList --down` went
+  from about 3.4 s live to 1.1 s on the first cached run and 0.6 s warm.
+  Class directories, nested jars and classes with an unreadable header stay
+  on the live path. `jdx cache clear` removes the files.
+
 - `jdx daemon status` now reports a real `indexed artifacts` count instead
   of a fixed 0 (issue #236, part of #5): how many jars the opt-in edge cache
   (`JDX_INDEX_CACHE=1`) holds and their size, for example
