@@ -92,8 +92,10 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
 - `usages/SourceUsages` — textual whole-word mentions (`ref` kind, file:line).
 - `mappings/MappingService` — `jdx mappings` (issue #230): reads one mapping
   file (UTF-8, `Files.isRegularFile`), parses it with core `MappingReader`, runs
-  `MappingLookup`. Exit 3 usage / 5 unreadable or unrecognised. Not on the RPC
-  wire or MCP yet (#227); goldens in `src/test/resources/golden/mappings/` over
+  `MappingLookup`. Exit 3 usage / 5 unreadable or unrecognised. On the wire as
+  `mappings` (issue #227): `RpcDispatch` reads the `mappings`/`from`/`to`/`limit`
+  params into `ServiceOutcome.Mappings`, and `daemonRoots` short-circuits it like
+  `diff` (no workspace needed); goldens in `src/test/resources/golden/mappings/` over
   the small hand-written files in `src/test/resources/mappings/`.
 - `cache/CacheService` — `info`/`gc`/`clear`; JDK rows kept while any workspace
   includes the JDK; orphan daemon `.log`s swept when no daemon answers.

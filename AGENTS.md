@@ -95,7 +95,7 @@ get an explicit reversal, record it here and in the commit message)
 | Classpath input | explicit paths/globs/dirs + **named workspaces** + **project auto-discovery** (never run Gradle/Maven) + **Maven coords (auto-download opt-in)** + **JDK stdlib via jrt-fs** |
 | Interfaces | one-shot **CLI**, **MCP** stdio server, **daemon** (5-min idle auto-shutdown), **HTTP/JSON** — all thin adapters over one `JdxService`, no logic in adapters |
 | Testing | **TDD mandatory in `core`** + generative families; Pitest mutation gate ≥ 80 % on `core` |
-| Deferred | remap (`jdx mappings` name lookup over Tiny v1/v2 + ProGuard shipped, issue #230; MCP/wire on #227, query-time remap on #24), `--since`/API-level reporting (issue #25 resources + metadata slices shipped: services, modules, manifest, manifest `--entries`, resources listing, resources `--cat`) |
+| Deferred | remap (`jdx mappings` name lookup over Tiny v1/v2 + ProGuard shipped, issue #230; MCP `jdx_mappings` + wire/HTTP `mappings` shipped, issue #227; query-time remap on #24), `--since`/API-level reporting (issue #25 resources + metadata slices shipped: services, modules, manifest, manifest `--entries`, resources listing, resources `--cat`) |
 | Repo | local git; public GitHub repo ([github.com/MohammadMD1383/jdx](https://github.com/MohammadMD1383/jdx)), Apache-2.0 |
 
 ## 4. Repository layout

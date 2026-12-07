@@ -108,6 +108,20 @@ Matches are sorted (classes, then fields, then methods), capped at `--limit` (50
 | `3` | usage error: no such file, unknown `--from` / `--to` namespace, negative `--limit` |
 | `5` | the file is not UTF-8 text, or not a Tiny v1, Tiny v2 or ProGuard file |
 
+## From an agent or over HTTP
+
+The same lookup is the MCP tool `jdx_mappings` and the wire command `mappings` ([#227](https://github.com/MohammadMD1383/jdx/issues/227)). The file goes in the `mappings` parameter, and the answer is byte-identical to `jdx mappings --json`:
+
+```json
+{"name": "jdx_mappings", "arguments": {"query": "class_1297", "mappings": "/home/me/mappings.tiny", "to": "named"}}
+```
+
+```bash
+curl 'http://127.0.0.1:7070/v1/mappings?query=class_1297&mappings=/home/me/mappings.tiny'
+```
+
+`from`, `to` and `limit` work like the CLI flags. The path is read on the server's machine, and a relative path resolves against the server's working directory, so pass an absolute one. Like `jdx_diff`, it needs no workspace and takes no `jars`, `coord` or `discover`.
+
 ## What it does not do yet
 
-`jdx mappings` looks names up. It does not remap anything: `show`, `members`, `usages` and the other commands still answer in the names stored in the jar you pass, so pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). There is no MCP tool or HTTP endpoint for it yet. Those, a `--mappings` flag on the query commands, and SRG/TSRG are tracked in [#227](https://github.com/MohammadMD1383/jdx/issues/227) and [#24](https://github.com/MohammadMD1383/jdx/issues/24).
+`jdx mappings` looks names up. It does not remap anything: `show`, `members`, `usages` and the other commands still answer in the names stored in the jar you pass, so pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). A `--mappings` flag on the query commands and SRG/TSRG are tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).

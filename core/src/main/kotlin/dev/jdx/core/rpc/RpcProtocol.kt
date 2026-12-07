@@ -105,6 +105,12 @@ public enum class RpcCommand(public val wire: String, public val requiresQuery: 
      */
     RESOURCES("resources", false),
     DIFF("diff", true),
+    /**
+     * Name lookup in a Tiny v1 / Tiny v2 / ProGuard mapping file (issue #227):
+     * the `mappings` param names the file, the query is the name. Reads that
+     * file only, never a classpath.
+     */
+    MAPPINGS("mappings", true),
 
     /** Build identity — answered without touching an index. */
     VERSION("version", false),

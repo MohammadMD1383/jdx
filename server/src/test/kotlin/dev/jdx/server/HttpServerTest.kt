@@ -126,6 +126,29 @@ class HttpServerTest {
     }
 
     @Test
+    fun `mappings answers over GET without a stored workspace`() {
+        // Issue #227: the mapping file is the input; no workspace or classpath is read.
+        val file = kotlin.io.path.createTempFile("jdx-mappings", ".tiny")
+        try {
+            java.nio.file.Files.writeString(file, "tiny\t2\t0\tofficial\tnamed\nc\ta\tcom/x/Foo\n")
+            val server = httpServer(workspace = "no-such-workspace")
+            server.start()
+            try {
+                val response = get(server, "/mappings?query=Foo&mappings=${enc(file.toString())}")
+                response.statusCode() shouldBe 200
+                response.body() shouldContain "\"command\":\"mappings\""
+                response.body() shouldContain "\"ok\":true"
+                response.body() shouldContain "com.x.Foo"
+                get(server, "/mappings?query=Foo").body() shouldContain "--mappings is required for mappings"
+            } finally {
+                server.stop()
+            }
+        } finally {
+            java.nio.file.Files.deleteIfExists(file)
+        }
+    }
+
+    @Test
     fun `health answers the daemon-shaped envelope`() {
         val server = httpServer()
         server.start()

@@ -1,5 +1,6 @@
 package dev.jdx.mcp
 
+import dev.jdx.core.mappings.DEFAULT_MAPPINGS_LIMIT
 import dev.jdx.core.rpc.RpcCommand
 import dev.jdx.core.rpc.RpcRequest
 import io.modelcontextprotocol.kotlin.sdk.types.ToolAnnotations
@@ -220,6 +221,7 @@ private fun discoverParam(): McpParam = McpParam(
 /** Tools that read a classpath gain jars, coord, and discover after `workspace`. */
 private val NO_EXPLICIT_ROOTS: Set<RpcCommand> = setOf(
     RpcCommand.DIFF,
+    RpcCommand.MAPPINGS,
     RpcCommand.VERSION,
     RpcCommand.DOCTOR,
     RpcCommand.HEALTH,
@@ -1225,6 +1227,51 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
                 default = "none",
             ),
             limitParam(200),
+        ),
+    ),
+    McpToolDefinition(
+        command = RpcCommand.MAPPINGS,
+        title = "Look a name up in a mapping file",
+        description = paragraph(
+            """
+            Returns one name in every namespace of a Tiny v2, Tiny v1 or ProGuard mapping file (Yarn
+            mappings.tiny, Fabric intermediary, Mojang client.txt), for example official bsr,
+            intermediary net.minecraft.class_1297 and named net.minecraft.entity.Entity. query is a
+            class (dotted, slashed or Outer${'$'}Inner), Class#member for every overload, or a bare simple
+            class or member name, matched in any namespace unless from names one. Each match carries
+            its JVM descriptor per namespace. A name the file does not give is null, never a guess.
+            mappings is the file path on this server's machine; a relative path resolves against the
+            server's working directory, so prefer an absolute path. Nothing matched is code 1; a
+            missing file or unknown namespace is code 3; an unreadable or unrecognised file is code 5.
+            A line that cannot be read is a MAPPING_LINE_SKIPPED warning. Reads that one file only:
+            no classpath, no workspace, no network, and no other jdx_* tool remaps names.
+            """,
+        ),
+        params = listOf(
+            queryParam(
+                description = "The name to look up: a class (net.minecraft.class_1297, a/b/C), " +
+                    "'Class#member' (every overload), or a bare simple class or member name.",
+                examples = listOf("class_1297", "net.minecraft.entity.Entity#tick", "Entity"),
+            ),
+            stringParam(
+                name = "mappings",
+                description = "Path to the mapping file on the server's machine: Tiny v1, Tiny v2 or " +
+                    "ProGuard, detected from the first line. Prefer an absolute path.",
+                required = true,
+                examples = listOf("/home/me/.gradle/caches/fabric-loom/1.21.1/mappings.tiny", "client.txt"),
+            ),
+            workspaceParam(),
+            stringParam(
+                name = "from",
+                description = "Match the name only in this namespace (for example intermediary). " +
+                    "Default is every namespace. An unknown namespace is code 3.",
+            ),
+            stringParam(
+                name = "to",
+                description = "Print only this namespace. Default is every namespace. " +
+                    "An unknown namespace is code 3.",
+            ),
+            limitParam(DEFAULT_MAPPINGS_LIMIT),
         ),
     ),
     McpToolDefinition(

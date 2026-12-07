@@ -3,6 +3,7 @@ package dev.jdx.index.service
 import dev.jdx.core.diff.ApiSurface
 import dev.jdx.core.diff.FailOn
 import dev.jdx.core.diff.SeverityFilter
+import dev.jdx.core.mappings.DEFAULT_MAPPINGS_LIMIT
 import dev.jdx.core.model.AnnotationWhere
 import dev.jdx.core.model.Visibility
 import dev.jdx.core.model.parseAnnotationWhere
@@ -34,6 +35,7 @@ import dev.jdx.core.render.WarningLines
 import dev.jdx.core.rpc.RpcCommand
 import dev.jdx.core.rpc.RpcRequest
 import dev.jdx.decompile.DecompilerId
+import dev.jdx.index.mappings.MappingService
 import dev.jdx.sources.KotlinMode
 import dev.jdx.index.cache.CacheService
 import dev.jdx.index.maven.MavenCoords
@@ -378,6 +380,19 @@ public fun JdxService.dispatch(request: RpcRequest, roots: RootsSpec): ServiceOu
             // artifacts and reads nothing else, so a classpath (and the JDK in
             // it) could only add the same noise to both sides of the report.
         )
+        // Reads the named mapping file only; `roots` is not used (see daemonRoots).
+        RpcCommand.MAPPINGS -> when (
+            val outcome = MappingService.lookup(
+                query = scope.query,
+                mappingFile = scope.mappingFile() ?: return scope.failure(),
+                from = scope.params["from"]?.trim()?.ifEmpty { null },
+                to = scope.params["to"]?.trim()?.ifEmpty { null },
+                limit = scope.int("limit", DEFAULT_MAPPINGS_LIMIT) ?: return scope.failure(),
+            )
+        ) {
+            is MappingService.Outcome.Found -> ServiceOutcome.Mappings(outcome.listing)
+            is MappingService.Outcome.Failure -> ServiceOutcome.Failure(outcome.error)
+        }
         RpcCommand.VERSION, RpcCommand.DOCTOR, RpcCommand.HEALTH ->
             ServiceOutcome.Failure(
                 ErrorResult.generic(
@@ -521,7 +536,8 @@ public fun JdxService.daemonRoots(
     command: RpcCommand? = null,
     explicit: ExplicitRoots = ExplicitRoots(),
 ): DaemonRoots {
-    if (command == RpcCommand.DIFF) return DaemonRoots.Ready(RootsSpec())
+    // `diff` names its own artifacts and `mappings` reads one mapping file: neither needs a classpath.
+    if (command == RpcCommand.DIFF || command == RpcCommand.MAPPINGS) return DaemonRoots.Ready(RootsSpec())
     val explicitJars = explicit.jars.map { it.trim() }.filter { it.isNotEmpty() }
     val explicitCoords = explicit.coords.map { it.trim() }.filter { it.isNotEmpty() }
     for (text in explicitCoords) {
@@ -792,6 +808,17 @@ private class ParamScope(
      * CLI flag: a diff has two subjects and inventing a default for the missing
      * one would silently compare an artifact against nothing.
      */
+    /** The required `mappings` file param as a path; an unparseable path is a usage error. */
+    fun mappingFile(): Path? {
+        val raw = requiredParam("mappings") ?: return null
+        return try {
+            Path.of(raw)
+        } catch (e: java.nio.file.InvalidPathException) {
+            fail("usage error: --mappings is not a valid path: ${e.reason}")
+            null
+        }
+    }
+
     fun requiredParam(name: String): String? {
         val raw = params[name]?.trim()
         if (raw.isNullOrEmpty()) {

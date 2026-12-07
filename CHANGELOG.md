@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `jdx mappings` is now on the wire too (issue #227): the MCP tool
+  `jdx_mappings`, `GET /v1/mappings?query=…&mappings=FILE` on `jdx serve`,
+  the daemon socket and `jdx batch` take the mapping file in a `mappings`
+  param plus `from`, `to` and `limit`, and answer byte-identical to
+  `jdx mappings --json`. Like `jdx_diff` it needs no workspace and takes no
+  `jars`/`coord`/`discover`. The path is read on the server's machine, so
+  pass an absolute one. Nothing else remaps names yet (#24).
+
 - `jdx daemon status` now reports a real `indexed artifacts` count instead
   of a fixed 0 (issue #236, part of #5): how many jars the opt-in edge cache
   (`JDX_INDEX_CACHE=1`) holds and their size, for example

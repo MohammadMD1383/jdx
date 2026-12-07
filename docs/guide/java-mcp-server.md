@@ -121,7 +121,7 @@ $ jdx members com.google.gson.Gson --declared --kind method --grep toJson --coor
 
 ## Tool categories
 
-The server exposes 27 typed tools, one per query. Parameters, enums, and defaults are generated from `jdx mcp` on the [MCP tools](https://mohammadmd1383.github.io/jdx/docs/reference/mcp-tools/) page. Every tool is read-only. Bytecode is parsed with ASM, and inspected classes are never loaded.
+The server exposes 28 typed tools, one per query. Parameters, enums, and defaults are generated from `jdx mcp` on the [MCP tools](https://mohammadmd1383.github.io/jdx/docs/reference/mcp-tools/) page. Every tool is read-only. Bytecode is parsed with ASM, and inspected classes are never loaded.
 
 | Category | Tools | CLI |
 |---|---|---|
