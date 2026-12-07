@@ -209,4 +209,26 @@ class BatchCommandTest {
         // exitOf parses ok:true as 0; a failing machine reads its exit-6 envelope.
         run.exit shouldBe exitOf(run.lines.single())
     }
+
+    @Test
+    fun `diff and mappings lines skip failed batch roots and failures echo the line's query`() {
+        val seen = mutableListOf<Pair<String, JdxService.RootsSpec>>()
+        val stdinText = listOf(
+            """{"command":"diff","query":"","params":{"old":"/a.jar","new":"/b.jar"}}""",
+            """{"command":"mappings","query":"class_1297","params":{"mappings":"/tmp/m.tiny"}}""",
+            """{"command":"show","query":"com.example.Missing"}""",
+        ).joinToString("\n")
+        val result = run(stdinText, args = listOf("--no-jdk", "-w", "nope"), dispatch = { request, roots ->
+            seen += request.command.wire to roots
+            JdxService.ServiceOutcome.Failure(ErrorResult.notFound(request.query))
+        })
+        result.lines.size shouldBe 3
+        seen shouldBe listOf("diff" to JdxService.RootsSpec(), "mappings" to JdxService.RootsSpec())
+        exitOf(result.lines[0]) shouldBe 1
+        exitOf(result.lines[1]) shouldBe 1
+        envelope(result.lines[1])["query"]?.jsonPrimitive?.content shouldBe "class_1297"
+        exitOf(result.lines[2]) shouldBe 4
+        envelope(result.lines[2])["query"]?.jsonPrimitive?.content shouldBe "com.example.Missing"
+        result.exit shouldBe 4
+    }
 }

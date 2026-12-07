@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `jdx batch` answers `diff` and `mappings` lines even when the batch's
+  roots fail to resolve (e.g. `-w nope`), the way MCP, HTTP and the daemon
+  already did (issue #241). Before, they failed with exit 4 like every
+  other line. Lines that do need roots still get the resolution error, and
+  its envelope now echoes the line's own `query` instead of `""`.
+
 - `jdx cache gc` now also sweeps stale `.supers` supertype files (issue
   #246, part of #5), the `hierarchy --down` cache from #242 that lives next
   to the edge files under `<cache-dir>/index/edges/`. Same rules as the
