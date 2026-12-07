@@ -1183,8 +1183,45 @@ public object JdxService {
     @Volatile
     internal var edgeCacheOverride: EdgeCache? = null
 
+    /**
+     * Runs [block] with every graph scan reading through an edge cache rooted at [dir]
+     * (created when missing), regardless of `JDX_INDEX_CACHE`, then restores the previous
+     * setting. Used by `jdx bench --include-usages` to time the warm edge-cache path
+     * (issue #234) without touching the user's cache. Not for concurrent callers.
+     */
+    public fun <T> withEdgeCacheDir(dir: Path, block: () -> T): T {
+        java.nio.file.Files.createDirectories(dir)
+        val previous = edgeCacheOverride
+        edgeCacheOverride = EdgeCache(dir)
+        try {
+            return block()
+        } finally {
+            edgeCacheOverride = previous
+        }
+    }
+
+    /** Set by [withoutEdgeCache]: forces the live scan even with `JDX_INDEX_CACHE` on. */
+    @Volatile
+    private var edgeCacheDisabled: Boolean = false
+
+    /**
+     * Runs [block] with the edge cache off (live scan only), even when
+     * `JDX_INDEX_CACHE` is set — the cold `usages-cold` bench row (issue #234).
+     * Not for concurrent callers.
+     */
+    public fun <T> withoutEdgeCache(block: () -> T): T {
+        val previous = edgeCacheDisabled
+        edgeCacheDisabled = true
+        try {
+            return block()
+        } finally {
+            edgeCacheDisabled = previous
+        }
+    }
+
     /** The edge cache for this query, or `null` (the default: live scan only). */
     private fun activeEdgeCache(): EdgeCache? {
+        if (edgeCacheDisabled) return null
         edgeCacheOverride?.let { return it }
         if (!EdgeCache.isEnabled(System.getenv(EdgeCache.ENV_INDEX_CACHE))) return null
         return runCatching { EdgeCache(EdgeCache.dirUnder(CacheService.defaultCacheRoot())) }.getOrNull()

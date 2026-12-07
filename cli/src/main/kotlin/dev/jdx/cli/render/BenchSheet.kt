@@ -18,7 +18,7 @@ public data class BenchRowJson(
     val targetMs: Long,
     val medianMs: Long,
     val withinTarget: Boolean,
-    /** Set only on the opt-in usages row; omitted from JSON when null. */
+    /** Set only on the opt-in usages rows; omitted from JSON when null. */
     val note: String? = null,
 )
 

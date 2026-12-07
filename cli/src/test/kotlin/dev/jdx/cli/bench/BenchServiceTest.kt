@@ -14,7 +14,10 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.fail
+import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.Path
 
 /**
  * Tier 2: the real `jdx bench` workload over the fixture jar (T-050).
@@ -98,7 +101,7 @@ class BenchServiceTest {
     }
 
     @Test
-    fun `include-usages times the live scan and labels the missing index`() {
+    fun `include-usages times usages cold and through a warm edge cache`() {
         val jar = fixtureJar().absolutePath
         val roots = JdxService.RootsSpec(jarSpecs = listOf(jar), includeJdk = false)
 
@@ -111,12 +114,15 @@ class BenchServiceTest {
             includeUsages = true,
         )
 
-        report.rows.map { it.name } shouldBe BenchRunner.CASES.map { it.name } + "usages"
+        report.rows.map { it.name } shouldBe BenchRunner.CASES.map { it.name } + "usages-cold" + "usages"
+        val cold = report.rows[report.rows.size - 2]
+        cold.targetMs shouldBe BenchRunner.USAGES_COLD_TARGET_MS
+        cold.note shouldBe BenchRunner.USAGES_COLD_NOTE
         val usages = report.rows.last()
         usages.targetMs shouldBe BenchRunner.USAGES_TARGET_MS
-        usages.note shouldBe "no indexed path yet (live scan)"
+        usages.note shouldBe BenchRunner.USAGES_WARM_NOTE
         usages.withinTarget shouldBe (usages.medianMs <= usages.targetMs)
-        report.rows.dropLast(1).all { it.note == null } shouldBe true
+        report.rows.dropLast(2).all { it.note == null } shouldBe true
 
         val run = run(
             listOf("--jars", jar, "--no-jdk", "--iterations", "1", "--include-usages"),
@@ -125,7 +131,9 @@ class BenchServiceTest {
         run.exit shouldBe 0
         val text = run.lines.single()
         text shouldContain "usages"
-        text shouldContain "note: no indexed path yet (live scan)"
+        text shouldContain "usages-cold"
+        text shouldContain "note: ${BenchRunner.USAGES_COLD_NOTE}"
+        text shouldContain "note: ${BenchRunner.USAGES_WARM_NOTE}"
         text shouldContain "within target"
     }
 
@@ -150,9 +158,30 @@ class BenchServiceTest {
         rows.map { it.jsonObject["name"]?.jsonPrimitive?.content } shouldBe
             BenchRunner.cases(includeUsages = true).map { it.name }
         val usages = rows.last().jsonObject
-        usages["note"]?.jsonPrimitive?.content shouldBe "no indexed path yet (live scan)"
-        rows.dropLast(1).forEach { row ->
+        usages["note"]?.jsonPrimitive?.content shouldBe BenchRunner.USAGES_WARM_NOTE
+        rows[rows.size - 2].jsonObject["note"]?.jsonPrimitive?.content shouldBe BenchRunner.USAGES_COLD_NOTE
+        rows.dropLast(2).forEach { row ->
             row.jsonObject.containsKey("note") shouldBe false
         }
+    }
+
+    @Test
+    fun `the warm usages path writes edge files and the cold path writes none`(@TempDir tmp: Path) {
+        val jar = fixtureJar().absolutePath
+        val roots = JdxService.RootsSpec(jarSpecs = listOf(jar), includeJdk = false)
+        val ref = BenchRunner.sampleRefs(BenchRunner.listClassNames(listOf(jar))).first()
+        val coldDir = tmp.resolve("cold")
+        val warmDir = tmp.resolve("warm")
+
+        val cold = JdxService.withEdgeCacheDir(coldDir) {
+            JdxService.withoutEdgeCache { JdxService.usages(ref, roots) }
+        }
+        val first = JdxService.withEdgeCacheDir(warmDir) { JdxService.usages(ref, roots) }
+        val warm = JdxService.withEdgeCacheDir(warmDir) { JdxService.usages(ref, roots) }
+
+        Files.list(coldDir).use { it.count() } shouldBe 0L
+        Files.list(warmDir).use { files -> files.anyMatch { it.fileName.toString().endsWith(".edges") } } shouldBe true
+        warm shouldBe first
+        warm shouldBe cold
     }
 }

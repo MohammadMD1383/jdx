@@ -39,9 +39,9 @@ import kotlin.system.exitProcess
  *
  * §15 targets are advisory: rows print `ok`/`OVER` but success always exits
  * 0 — machine variance gates nothing (the `verifyTier1Budget` precedent).
- * The usages row stays omitted unless `--include-usages` (issue #11): there
- * is no indexed path yet, so that row times the live scan and is labelled
- * "no indexed path yet (live scan)". Always runs in-process (no daemon path
+ * The usages rows stay omitted unless `--include-usages` (issue #234):
+ * `usages-cold` times the live scan (≤3000 ms budget) and `usages` times the
+ * warm edge-cache path (§15 ≤150 ms). Always runs in-process (no daemon path
  * — the point is cold timing).
  *
  * Exits: 0 measured · 1 no classes to benchmark · 3 usage error (bad
@@ -73,8 +73,9 @@ class BenchCommand(
             "minecraft-client.jar under ~/.gradle/caches/fabric-loom/ is used when present " +
             "(the scale fixture; gson is the everyday fixture, pass it with --jars). " +
             "Targets are advisory: rows print ok or OVER and success always exits 0. " +
-            "The usages row is omitted unless --include-usages, which times the current " +
-            "live scan and labels it \"no indexed path yet (live scan)\". " +
+            "The usages rows are omitted unless --include-usages, which adds usages-cold " +
+            "(live scan, target ≤3000 ms) and usages (warm edge cache, the JDX_INDEX_CACHE " +
+            "path, target ≤150 ms). " +
             "Example: jdx bench --iterations 1."
 
     private val jars by option(
@@ -123,10 +124,10 @@ class BenchCommand(
 
     private val includeUsages by option(
         "--include-usages",
-        help = "Also time usages against the §15 ≤150 ms target. Off by default: there is " +
-            "no indexed path yet, so the row only documents that gap. It runs the current " +
-            "live scan and is labelled \"no indexed path yet (live scan)\" in text and JSON. " +
-            "The row still prints ok or OVER, and success still exits 0.",
+        help = "Also time usages: usages-cold runs the live scan (target ≤3000 ms) and " +
+            "usages runs through a throwaway edge cache primed once, the JDX_INDEX_CACHE " +
+            "path (§15 target ≤150 ms). Both rows carry a note in text and JSON, print ok " +
+            "or OVER, and success still exits 0.",
     ).flag()
 
     private val json by option(

@@ -1122,11 +1122,10 @@ Additional measures:
   `minecraft-client.jar` under `~/.gradle/caches/fabric-loom/` (the scale fixture;
   gson from the local Gradle cache is the everyday correctness fixture, passed with
   `--jars`) so regressions are caught. The default workload is `load` / `show` /
-  `members` / `search` / `hierarchy`. The `usages` row stays omitted unless
-  `--include-usages` (issue #11): without an indexed path the ≤150 ms target would
-  only document the known live-scan gap, so the opt-in row runs that live scan and
-  is labelled `no indexed path yet (live scan)` in text and JSON. Default output
-  leaves the row out. Rows print `ok`/`OVER`; success still exits 0.
+  `members` / `search` / `hierarchy`. The usages rows stay omitted unless
+  `--include-usages` (issue #234): `usages-cold` times the live scan (≤3000 ms) and
+  `usages` times the warm edge-cache path (a throwaway `JDX_INDEX_CACHE` cache primed
+  once, ≤150 ms). Both carry a note in text and JSON. Default output leaves them out. Rows print `ok`/`OVER`; success still exits 0.
 
 ---
 
@@ -1643,8 +1642,8 @@ mcp       [-w …] [--discover] (stdio; per-call workspace, jars, coord, discove
            no ws or cache tool. issue #19)
 batch     --json
 bench     [--jars …] [-w …] [--no-jdk] [--iterations N] [--include-usages] [--json]
-          (usages row omitted by default — no indexed path yet; --include-usages
-           times the live scan and labels it "no indexed path yet (live scan)".
+          (usages rows omitted by default; --include-usages adds usages-cold
+           (live scan, ≤3000 ms) and usages (warm edge cache, ≤150 ms).
            Scale fixture: minecraft-client.jar under ~/.gradle/caches/fabric-loom/;
            everyday fixture: gson. issue #11)
 upgrade   [--version <tag>] [--check] [--repo OWNER/NAME] [--json]

@@ -74,7 +74,7 @@ class BenchRunnerTest {
         BenchRunner.CASES.map { it.name } shouldBe listOf("load", "show", "members", "search", "hierarchy")
         BenchRunner.CASES.first { it.name == "load" }.targetMs shouldBe 8000
         BenchRunner.CASES.filter { it.name != "load" }.map { it.targetMs }.toSet() shouldBe setOf(250L)
-        BenchRunner.USAGES_LIVE_SCAN_NOTE shouldBe "no indexed path yet (live scan)"
+        BenchRunner.USAGES_COLD_CASE shouldBe BenchRunner.Case("usages-cold", 3000)
         BenchRunner.USAGES_CASE shouldBe BenchRunner.Case("usages", 150)
     }
 
@@ -84,7 +84,7 @@ class BenchRunnerTest {
             val cases = BenchRunner.cases(includeUsages)
             cases.take(BenchRunner.CASES.size) shouldBe BenchRunner.CASES
             if (includeUsages) {
-                cases shouldBe BenchRunner.CASES + BenchRunner.USAGES_CASE
+                cases shouldBe BenchRunner.CASES + BenchRunner.USAGES_COLD_CASE + BenchRunner.USAGES_CASE
             } else {
                 cases shouldBe BenchRunner.CASES
             }
@@ -121,7 +121,7 @@ class BenchRunnerTest {
             iterations = 1,
             rows = listOf(
                 BenchRunner.Row("load", 8000, 100, true),
-                BenchRunner.Row("usages", 150, 400, false, BenchRunner.USAGES_LIVE_SCAN_NOTE),
+                BenchRunner.Row("usages", 150, 400, false, BenchRunner.USAGES_WARM_NOTE),
             ),
         )
         val rendered = benchResult(report)
@@ -131,7 +131,7 @@ class BenchRunnerTest {
             jdx bench demo.jar (10 classes, 1 iterations)
               load       100 ms  (target ≤ 8000 ms)  ok
               usages     400 ms  (target ≤ 150 ms)  OVER
-            note: no indexed path yet (live scan)
+            note: usages: warm edge cache (JDX_INDEX_CACHE path, primed once)
             1/2 within target
         """.trimIndent()
 
@@ -139,7 +139,7 @@ class BenchRunnerTest {
         parsed["ok"]?.jsonPrimitive?.content shouldBe "true"
         val rows = parsed["result"]?.jsonObject?.get("rows")?.jsonArray ?: error("bench json has no result.rows")
         rows[0].jsonObject.keys shouldBe setOf("name", "targetMs", "medianMs", "withinTarget")
-        rows[1].jsonObject["note"]?.jsonPrimitive?.content shouldBe "no indexed path yet (live scan)"
+        rows[1].jsonObject["note"]?.jsonPrimitive?.content shouldBe BenchRunner.USAGES_WARM_NOTE
         rows[1].jsonObject["withinTarget"]?.jsonPrimitive?.content shouldBe "false"
     }
 
@@ -180,9 +180,9 @@ class BenchRunnerTest {
     }
 
     @Test
-    fun `the live-scan note appears exactly when the row carries it`(): Unit = runBlocking {
+    fun `the usages note appears exactly when the row carries it`(): Unit = runBlocking {
         checkAll(100, Arb.boolean()) { withNote ->
-            val note = if (withNote) BenchRunner.USAGES_LIVE_SCAN_NOTE else null
+            val note = if (withNote) BenchRunner.USAGES_COLD_NOTE else null
             val report = BenchRunner.Report(
                 label = "jar",
                 classCount = 1,
@@ -191,8 +191,8 @@ class BenchRunnerTest {
             )
             val text = benchResult(report).renderText()
             val json = benchResult(report).toJson()
-            text.contains("no indexed path yet (live scan)") shouldBe withNote
-            json.contains("no indexed path yet (live scan)") shouldBe withNote
+            text.contains(BenchRunner.USAGES_COLD_NOTE) shouldBe withNote
+            json.contains(BenchRunner.USAGES_COLD_NOTE) shouldBe withNote
             text shouldContain "ok"
         }
     }
