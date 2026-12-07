@@ -198,11 +198,15 @@ class KotlinMismatchServiceTest {
         val roots = staleKotlinPair(home, stale)
         val ref = "dev.jdx.fixtures.KotlinMembers#fetch"
         val options = BodyOptions(kotlinUserHome = kotlinHome, kotlinSidecarOs = ktOs, kotlinSidecarEnv = ktEnv)
-        textOf(JdxService.body(ref, roots, options)) shouldBe textOf(JdxService.body(ref, roots, options))
-        JdxService.body(ref, roots, options).toJson("body") shouldBe
-            JdxService.body(ref, roots, options).toJson("body")
-        val text = textOf(JdxService.body(ref, roots, options))
-        val json = JdxService.body(ref, roots, options).toJson("body")
+        // Two independent runs, each rendered both ways (#244): the Kotlin
+        // sidecar parse dominates, so six service calls bought no coverage
+        // over two and blew the integration budget under contention.
+        val first = JdxService.body(ref, roots, options)
+        val second = JdxService.body(ref, roots, options)
+        val text = textOf(first)
+        val json = first.toJson("body")
+        textOf(second) shouldBe text
+        second.toJson("body") shouldBe json
         text shouldContain "warning SOURCES_VERSION_MISMATCH"
         json shouldContain "\"code\":\"SOURCES_VERSION_MISMATCH\""
         json shouldContain "brandNew"
