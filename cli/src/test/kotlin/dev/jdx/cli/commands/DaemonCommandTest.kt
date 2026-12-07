@@ -45,11 +45,19 @@ class DaemonCommandTest {
 
     @Test
     fun `indexed artifacts zero is labeled live-roots-first`() {
-        // Issue #4: bare "0" read as a broken/empty daemon; label the by-design
-        // live-roots-first gap until #5 wires a real persistent-index count.
+        // Issue #4: bare "0" read as a broken/empty daemon; label it and point at the opt-in cache.
         formatIndexedArtifactsStatus(0) shouldBe
-            "indexed artifacts: 0 (live-roots-first — no persistent index; see #5)"
-        formatIndexedArtifactsStatus(12) shouldBe "indexed artifacts: 12"
+            "indexed artifacts: 0 (live-roots-first — edge cache empty or off; JDX_INDEX_CACHE=1, see #5)"
+        formatIndexedArtifactsStatus(0, 0) shouldBe formatIndexedArtifactsStatus(0)
+    }
+
+    @Test
+    fun `indexed artifacts reports the edge cache count and size`() {
+        // Issue #236: a real count from the opt-in edge cache, with its size.
+        formatIndexedArtifactsStatus(12, 28L * 1024 * 1024) shouldBe
+            "indexed artifacts: 12 (edge cache, 28 MB; queries still read live roots)"
+        formatIndexedArtifactsStatus(1, 512) shouldBe
+            "indexed artifacts: 1 (edge cache, 512 B; queries still read live roots)"
     }
 
     @Test

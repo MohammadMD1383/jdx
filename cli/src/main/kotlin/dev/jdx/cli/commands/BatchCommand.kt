@@ -15,6 +15,7 @@ import dev.jdx.core.render.JsonEscape
 import dev.jdx.core.rpc.RPC_VERSION
 import dev.jdx.core.rpc.RpcCommand
 import dev.jdx.core.rpc.RpcRequest
+import dev.jdx.index.cache.EdgeCacheStats
 import dev.jdx.index.service.JdxService
 import dev.jdx.index.service.dispatch
 import dev.jdx.index.workspace.FileWorkspaceStore
@@ -63,6 +64,8 @@ class BatchCommand(
         { request, roots -> JdxService.dispatch(request, roots) },
     private val doctorService: DoctorService = DoctorService(DoctorEnvironment.system()),
     private val appVersion: String = BuildInfo.version,
+    /** Edge-cache size for `health` (issue #236); tests inject a fixed value. */
+    private val indexStats: () -> EdgeCacheStats = EdgeCacheStats::system,
 ) : CoreCliktCommand(name = "batch") {
     override fun help(context: Context): String =
         "Answer many queries in one process: read NDJSON RpcRequest lines " +
@@ -214,11 +217,13 @@ class BatchCommand(
     /** The `health` result payload: the daemon's shape and key order, so clients read either alike. */
     private fun healthJson(workspaceName: String, startNanos: Long, queryCount: Long): String = buildString {
         val runtime = Runtime.getRuntime()
+        val stats = runCatching { indexStats() }.getOrDefault(EdgeCacheStats())
         append("{\"workspace\":").append(JsonEscape.quote(workspaceName))
         append(",\"uptimeSeconds\":").append(TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startNanos))
         append(",\"queryCount\":").append(queryCount)
-        append(",\"indexedArtifacts\":0")
-        // Same label as daemon/HTTP/MCP health (issue #4): bare 0 is by design.
+        append(",\"indexedArtifacts\":").append(stats.entries)
+        append(",\"indexedBytes\":").append(stats.bytes)
+        // Same label as daemon/HTTP/MCP health (issue #4): a bare 0 is not an empty server.
         append(",\"indexMode\":\"live-roots-first\"")
         append(",\"rpcVersion\":").append(RPC_VERSION)
         append(",\"appVersion\":").append(JsonEscape.quote(appVersion))

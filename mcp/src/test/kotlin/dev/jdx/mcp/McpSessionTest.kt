@@ -2,6 +2,7 @@ package dev.jdx.mcp
 
 import dev.jdx.core.rpc.RpcCommand
 import dev.jdx.core.rpc.RpcRequest
+import dev.jdx.index.cache.EdgeCacheStats
 import dev.jdx.index.service.JdxService
 import dev.jdx.index.service.dispatch
 import dev.jdx.index.workspace.InMemoryWorkspaceStore
@@ -55,6 +56,7 @@ class McpSessionTest {
         cache: Path? = null,
         gradle: Path? = null,
         m2: Path? = null,
+        stats: EdgeCacheStats = EdgeCacheStats(),
     ): McpSession = McpSession(
         workspace = workspace,
         appVersion = "test",
@@ -64,6 +66,7 @@ class McpSessionTest {
         discoveryCache = cache,
         gradleFilesRoot = gradle,
         m2Repo = m2,
+        indexStats = { stats },
     )
 
     private fun envelopeOf(text: String) = lenientJson.parseToJsonElement(text).jsonObject
@@ -296,6 +299,16 @@ class McpSessionTest {
     }
 
     @Test
+    fun `health reports the edge-cache stats`() {
+        // Issue #236: indexedArtifacts / indexedBytes are the opt-in edge cache's size.
+        val result = session(stats = EdgeCacheStats(entries = 5, bytes = 9000)).callTool("jdx_health", buildJsonObject {})
+        val health = envelopeOf(result.text)["result"]?.jsonObject
+        (health?.get("indexedArtifacts")?.jsonPrimitive?.content) shouldBe "5"
+        (health?.get("indexedBytes")?.jsonPrimitive?.content) shouldBe "9000"
+        (health?.get("indexMode")?.jsonPrimitive?.content) shouldBe "live-roots-first"
+    }
+
+    @Test
     fun `health reports workspace and query count`() {
         val session = session()
         session.callTool("jdx_version", buildJsonObject {})
@@ -307,6 +320,7 @@ class McpSessionTest {
         (health?.get("workspace")?.jsonPrimitive?.content) shouldBe "fx"
         (health?.get("appVersion")?.jsonPrimitive?.content) shouldBe "test"
         (health?.get("indexedArtifacts")?.jsonPrimitive?.content) shouldBe "0"
+        (health?.get("indexedBytes")?.jsonPrimitive?.content) shouldBe "0"
         // Issue #4: bare 0 is labeled so health is not mistaken for an empty daemon.
         (health?.get("indexMode")?.jsonPrimitive?.content) shouldBe "live-roots-first"
         // Two calls so far on this session: version + this health.

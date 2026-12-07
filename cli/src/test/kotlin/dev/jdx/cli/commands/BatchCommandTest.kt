@@ -3,6 +3,7 @@ package dev.jdx.cli.commands
 import com.github.ajalt.clikt.core.parse
 import dev.jdx.core.render.ErrorResult
 import dev.jdx.core.rpc.RpcRequest
+import dev.jdx.index.cache.EdgeCacheStats
 import dev.jdx.index.service.JdxService
 import dev.jdx.index.workspace.InMemoryWorkspaceStore
 import io.kotest.matchers.shouldBe
@@ -40,6 +41,7 @@ class BatchCommandTest {
         dispatch: (RpcRequest, JdxService.RootsSpec) -> JdxService.ServiceOutcome = { request, _ ->
             JdxService.ServiceOutcome.Failure(ErrorResult.notFound(request.query))
         },
+        stats: EdgeCacheStats = EdgeCacheStats(),
     ): Run {
         val printed = mutableListOf<String>()
         val exit = try {
@@ -51,6 +53,7 @@ class BatchCommandTest {
                 stdin = { BufferedReader(stdinText.reader()) },
                 printer = printed::add,
                 dispatch = dispatch,
+                indexStats = { stats },
             ).parse(args)
             0
         } catch (e: TestExit) {
@@ -101,6 +104,16 @@ class BatchCommandTest {
     }
 
     @Test
+    fun `health reports the edge-cache stats`() {
+        // Issue #236: a real edge-cache count, not a hard-coded 0.
+        val run = run("""{"command":"health","query":""}""", stats = EdgeCacheStats(entries = 4, bytes = 2048))
+        run.exit shouldBe 0
+        val result = envelope(run.lines[0])["result"]?.jsonObject ?: error("no result: ${run.lines[0]}")
+        result["indexedArtifacts"]?.jsonPrimitive?.intOrNull shouldBe 4
+        result["indexedBytes"]?.jsonPrimitive?.intOrNull shouldBe 2048
+    }
+
+    @Test
     fun `health carries the daemon shape and counts the stream`() {
         val stdinText = listOf(
             """{"command":"version","query":""}""",
@@ -112,6 +125,7 @@ class BatchCommandTest {
         val result = health["result"]?.jsonObject ?: error("health has no result: ${run.lines[1]}")
         result["rpcVersion"]?.jsonPrimitive?.intOrNull shouldBe 1
         result["indexedArtifacts"]?.jsonPrimitive?.intOrNull shouldBe 0
+        result["indexedBytes"]?.jsonPrimitive?.intOrNull shouldBe 0
         // Issue #4: bare 0 is labeled so health is not mistaken for an empty daemon.
         result["indexMode"]?.jsonPrimitive?.content shouldBe "live-roots-first"
         // version + health so far: the daemon counts every request before answering.

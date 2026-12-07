@@ -507,6 +507,51 @@ public data class EdgeFileSweep(
     public val bytesFreed: Long = 0,
 )
 
+/**
+ * What the opt-in edge cache (`JDX_INDEX_CACHE`, issue #225) holds on disk: one
+ * `*.edges` file per cached artifact root, and their total size (issue #236).
+ * `daemon status` and every `health` payload report [entries] as
+ * `indexedArtifacts` and [bytes] as `indexedBytes`. A cheap directory listing:
+ * files are not opened, so a stale file counts until `jdx cache gc` sweeps it,
+ * and `*.tmp` writes in progress never count.
+ */
+public data class EdgeCacheStats(
+    public val entries: Int = 0,
+    public val bytes: Long = 0,
+) {
+    public companion object {
+        /** Stats for the edges directory under [cacheRoot]. Never throws: unreadable reads as empty. */
+        public fun under(cacheRoot: Path): EdgeCacheStats {
+            val dir = EdgeCache.dirUnder(cacheRoot)
+            return try {
+                if (!Files.isDirectory(dir)) return EdgeCacheStats()
+                var entries = 0
+                var bytes = 0L
+                Files.list(dir).use { stream ->
+                    for (file in stream) {
+                        if (!file.fileName.toString().endsWith(".edges")) continue
+                        if (!Files.isRegularFile(file)) continue
+                        val size = try {
+                            Files.size(file)
+                        } catch (_: IOException) {
+                            continue
+                        }
+                        entries++
+                        bytes += size
+                    }
+                }
+                EdgeCacheStats(entries, bytes)
+            } catch (_: Exception) {
+                EdgeCacheStats()
+            }
+        }
+
+        /** Stats under this process's per-OS cache root, the one queries use. Never throws. */
+        public fun system(): EdgeCacheStats =
+            runCatching { under(CacheService.defaultCacheRoot()) }.getOrDefault(EdgeCacheStats())
+    }
+}
+
 /** `cache clear` data. */
 public data class ClearReport(
     public val filesDeleted: Int,

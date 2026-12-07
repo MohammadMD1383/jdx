@@ -158,7 +158,7 @@
     },
     {
       "name": "jdx_health",
-      "description": "Returns a liveness snapshot for this process: workspace, uptimeSeconds, queryCount, indexedArtifacts (always 0), indexMode \"live-roots-first\", rpcVersion, appVersion, pid and memoryUsedMb. queryCount counts tool calls this process has answered, including this one. Use it to check that the server is up. indexedArtifacts stays 0 because usages, hierarchy and call queries re-scan bytecode roots per call; there is no persistent index yet. Use jdx_version for the build string alone. query is an optional label echoed back. Does not scan jars."
+      "description": "Returns a liveness snapshot for this process: workspace, uptimeSeconds, queryCount, indexedArtifacts, indexedBytes, indexMode \"live-roots-first\", rpcVersion, appVersion, pid and memoryUsedMb. queryCount counts tool calls this process has answered, including this one. Use it to check that the server is up. indexedArtifacts and indexedBytes are the file count and size of the opt-in edge cache (JDX_INDEX_CACHE=1); both are 0 when it is off or empty. Queries still read live bytecode roots per call; the cache only skips re-extracting unchanged jars. Use jdx_version for the build string alone. query is an optional label echoed back. Does not scan jars."
     }
   ]
 }

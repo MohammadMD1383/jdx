@@ -38,11 +38,18 @@ jdx daemon status --workspace myapp  # uptime, memory, indexed artifacts, query 
 jdx daemon stop --workspace myapp
 ```
 
-`status` reports `indexed artifacts: 0` on purpose while graph queries are
-live-roots-first (no persistent index yet — [issue #5](https://github.com/MohammadMD1383/jdx/issues/5));
-the row and the health/`--json` `indexMode` field say `live-roots-first` so a
-healthy daemon is not mistaken for an empty one ([issue #4](https://github.com/MohammadMD1383/jdx/issues/4)).
-`GET /v1/health` and MCP `jdx_health` carry the same shape.
+`indexed artifacts` is the size of the opt-in edge cache (`JDX_INDEX_CACHE=1`):
+how many jars it holds and how many bytes, for example
+`indexed artifacts: 12 (edge cache, 28 MB; queries still read live roots)`
+([issue #236](https://github.com/MohammadMD1383/jdx/issues/236)). It counts the
+`*.edges` files under `<cache-dir>/index/edges/` without opening them, so a stale
+file counts until `jdx cache gc` removes it. With the cache off or empty the row
+reads `0`, and the row and the health/`--json` `indexMode` field say
+`live-roots-first` so a healthy daemon is not mistaken for an empty one
+([issue #4](https://github.com/MohammadMD1383/jdx/issues/4)). Queries still read
+live roots either way ([issue #5](https://github.com/MohammadMD1383/jdx/issues/5)).
+`--json` adds `indexedBytes`. `GET /v1/health`, MCP `jdx_health` and `jdx batch`
+health carry the same shape.
 
 It shuts itself down after 5 minutes without requests (`--idle 30m`, or `--idle 0` to
 disable). `--no-daemon` on any command forces in-process execution.

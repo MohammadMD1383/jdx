@@ -6,6 +6,7 @@ import dev.jdx.core.render.JsonEscape
 import dev.jdx.core.rpc.RPC_VERSION
 import dev.jdx.core.rpc.RpcCommand
 import dev.jdx.core.rpc.RpcRequest
+import dev.jdx.index.cache.EdgeCacheStats
 import dev.jdx.index.service.DaemonRoots
 import dev.jdx.index.service.JdxService
 import dev.jdx.index.service.daemonRoots
@@ -50,7 +51,8 @@ public const val DEFAULT_HTTP_PORT: Int = 7070
  *   T-040 framing, shared with `jdx batch` stdin), one envelope line per
  *   request out, never aborting the stream on a per-query failure.
  * - `GET /v1/health` — the daemon's health shape and key order, so clients
- *   read either server alike; `indexedArtifacts` stays 0 with
+ *   read either server alike; `indexedArtifacts` / `indexedBytes` report the
+ *   opt-in edge cache ([indexStats], issue #236) with
  *   `indexMode=live-roots-first` (D-043 / issues #4 and #5).
  *
  * Separate port/socket from the daemon (T-041): the two do not interfere.
@@ -64,6 +66,8 @@ public class JdxHttpServer(
     public val appVersion: String,
     private val store: WorkspaceStore = FileWorkspaceStore.system(),
     private val service: JdxService = JdxService,
+    /** Edge-cache size for `health` (issue #236); `jdx serve` wires `EdgeCacheStats::system`. */
+    private val indexStats: () -> EdgeCacheStats = { EdgeCacheStats() },
 ) : AutoCloseable {
     private val startNanos: Long = System.nanoTime()
     private val queryCount: AtomicLong = AtomicLong(0)
@@ -110,15 +114,17 @@ public class JdxHttpServer(
     /** Current numbers for `health`. Monotonic: uptime and query count never decrease. */
     public fun snapshot(workspaceName: String): DaemonStatusSnapshot {
         val runtime = Runtime.getRuntime()
+        val stats = runCatching { indexStats() }.getOrDefault(EdgeCacheStats())
         return DaemonStatusSnapshot(
             workspace = workspaceName,
             uptimeSeconds = java.util.concurrent.TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startNanos),
             queryCount = queryCount.get(),
-            indexedArtifacts = 0,
+            indexedArtifacts = stats.entries,
             rpcVersion = RPC_VERSION,
             appVersion = appVersion,
             pid = ProcessHandle.current().pid(),
             memoryUsedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024),
+            indexedBytes = stats.bytes,
         )
     }
 

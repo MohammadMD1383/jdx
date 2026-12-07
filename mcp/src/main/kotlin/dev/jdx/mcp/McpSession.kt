@@ -3,6 +3,7 @@ package dev.jdx.mcp
 import dev.jdx.core.render.JsonEscape
 import dev.jdx.core.rpc.RPC_VERSION
 import dev.jdx.core.rpc.RpcCommand
+import dev.jdx.index.cache.EdgeCacheStats
 import dev.jdx.index.service.DaemonRoots
 import dev.jdx.index.service.ExplicitRoots
 import dev.jdx.index.service.JdxService
@@ -12,8 +13,8 @@ import dev.jdx.index.workspace.FileWorkspaceStore
 import dev.jdx.index.workspace.WorkspaceStore
 import java.nio.file.Path
 import java.nio.file.Paths
-import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -40,9 +41,9 @@ import kotlinx.serialization.json.jsonPrimitive
  *
  * `version` and `health` are answered internally in the daemon's envelope
  * shapes (same key order, so clients read either server alike);
- * `indexedArtifacts` stays 0 by design with `indexMode=live-roots-first`
- * (issues #4 / #5) — live roots, no persistent index
- * (the D-043 precedent the daemon documents). `doctor` is refused honestly
+ * `indexedArtifacts` / `indexedBytes` report the opt-in edge cache
+ * ([indexStats], issue #236) with `indexMode=live-roots-first` (issues #4 / #5)
+ * — queries still read live roots (the D-043 precedent the daemon documents). `doctor` is refused honestly
  * (issue #19, exit 6): it reports the caller's machine environment and
  * `DoctorService` lives in `:cli`, which this module cannot depend on
  * (`:cli` depends on `:mcp`). The message says to run `jdx doctor` in a shell.
@@ -61,6 +62,8 @@ public class McpSession(
     private val discoveryCache: Path? = null,
     private val gradleFilesRoot: Path? = null,
     private val m2Repo: Path? = null,
+    /** Edge-cache size for `health` (issue #236); `jdx mcp` wires `EdgeCacheStats::system`. */
+    private val indexStats: () -> EdgeCacheStats = { EdgeCacheStats() },
 ) {
     private val startNanos: Long = System.nanoTime()
     private val queriesServed: AtomicLong = AtomicLong(0)
@@ -169,11 +172,13 @@ public class McpSession(
 
     /** The `health` result payload: the daemon's shape and key order, so clients read either alike. */
     private fun healthJson(workspaceName: String): String = buildString {
+        val stats = runCatching { indexStats() }.getOrDefault(EdgeCacheStats())
         append("{\"workspace\":").append(JsonEscape.quote(workspaceName))
         append(",\"uptimeSeconds\":").append(TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startNanos))
         append(",\"queryCount\":").append(queriesServed.get())
-        append(",\"indexedArtifacts\":0")
-        // Same label as daemon/HTTP health (issue #4): bare 0 is by design.
+        append(",\"indexedArtifacts\":").append(stats.entries)
+        append(",\"indexedBytes\":").append(stats.bytes)
+        // Same label as daemon/HTTP health (issue #4): a bare 0 is not an empty server.
         append(",\"indexMode\":\"live-roots-first\"")
         append(",\"rpcVersion\":").append(RPC_VERSION)
         append(",\"appVersion\":").append(JsonEscape.quote(appVersion))
