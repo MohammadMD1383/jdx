@@ -141,7 +141,8 @@ jdx cache clear    # wipe it; re-indexed on demand
 ```
 
 With `JDX_INDEX_CACHE=1`, the graph queries (`usages`, `callers`, `calls`, `samples`)
-also cache each jar's extracted reference edges under `index/edges/`. `jdx cache gc`
+also cache each jar's extracted reference edges under `index/edges/` (and `hierarchy --down`
+caches supertype edges there as `.supers` files). `jdx cache gc`
 removes the stale ones (jar gone or changed, other jdx build, corrupt), and `jdx cache clear`
 removes them all. See
 [Edge cache for graph queries](serving.md#edge-cache-for-graph-queries-opt-in).

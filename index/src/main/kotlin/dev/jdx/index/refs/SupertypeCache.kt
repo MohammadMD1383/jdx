@@ -21,8 +21,9 @@ import java.util.zip.CRC32
  * to the reference-edge files (`<cache-dir>/index/edges/<id>.supers`) and share
  * [EdgeCache.Key]'s identity and size/mtime invalidation, plus a format version and a
  * CRC32 trailer; any mismatch or IO error is a miss that rescans live. `jdx cache clear`
- * removes them with the edges directory; `cache gc` and the daemon's indexed count only
- * look at `*.edges` files.
+ * removes them with the edges directory and `cache gc` sweeps stale ones with the edge
+ * files' rules ([staleReason], issue #246); the daemon's indexed count only looks at
+ * `*.edges` files.
  */
 internal class SupertypeCache(private val dir: Path) {
 
@@ -124,5 +125,37 @@ internal class SupertypeCache(private val dir: Path) {
         const val FORMAT_VERSION: Int = 1
         private const val MAGIC: Int = 0x4A445853 // "JDXS"
         private const val TRAILER_BYTES = 8
+
+        /**
+         * Why the `.supers` file [file] (named [name]) can never be hit again, or `null` when
+         * it might be (issue #246, `jdx cache gc`): corrupt or truncated, another format
+         * version, a name that is not its identity's hash, or a source jar / JDK that is gone
+         * or whose size/mtime differ from the header. Anything unreadable about the *source*
+         * reads as "keep" (the caller catches).
+         */
+        fun staleReason(file: Path, name: String): String? {
+            val bytes = Files.readAllBytes(file)
+            val input = try {
+                if (bytes.size < 8 + TRAILER_BYTES) return "corrupt"
+                val crc = CRC32()
+                crc.update(bytes, 0, bytes.size - TRAILER_BYTES)
+                var stored = 0L
+                for (i in bytes.size - TRAILER_BYTES until bytes.size) stored = (stored shl 8) or (bytes[i].toLong() and 0xff)
+                if (crc.value != stored) return "corrupt"
+                DataInputStream(bytes.inputStream(0, bytes.size - TRAILER_BYTES)).also { if (it.readInt() != MAGIC) return "corrupt" }
+            } catch (_: Exception) {
+                return "corrupt"
+            }
+            val (identity, size, mtime) = try {
+                val format = input.readInt()
+                if (format != FORMAT_VERSION) return "format version $format"
+                Triple(input.readUTF(), input.readLong(), input.readLong())
+            } catch (_: Exception) {
+                return "corrupt"
+            }
+            val expected = EdgeCache.Key(identity, size, mtime).fileName.removeSuffix(".edges") + ".supers"
+            if (expected != name) return "name does not match its identity"
+            return EdgeCache.sourceStaleReason(identity, size, mtime)
+        }
     }
 }
