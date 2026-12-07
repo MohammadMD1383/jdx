@@ -60,7 +60,7 @@ internal sealed interface ClassEdges {
  * Results are identical with and without the cache (the stored list *is* the
  * extractor's output, in its order), which the differential tests pin.
  */
-internal class EdgeCache(private val dir: Path) {
+internal class EdgeCache(internal val dir: Path) {
 
     /** Identity (file name) plus validity stamp of one cacheable artifact. */
     internal data class Key(val identity: String, val size: Long, val mtime: Long) {

@@ -176,6 +176,7 @@ import dev.jdx.index.metadata.MetadataChecker
 import dev.jdx.index.maven.productionMavenResolve
 import dev.jdx.index.refs.ClassEdges
 import dev.jdx.index.refs.EdgeCache
+import dev.jdx.index.refs.SupertypeCache
 import dev.jdx.index.refs.LambdaExtractor
 import dev.jdx.index.refs.LangJsonLiteralExtractor
 import dev.jdx.index.refs.LiteralExtractor
@@ -3923,8 +3924,10 @@ public object JdxService {
         maxDepth: Int,
     ): List<SubtypeEntry> {
         val found = mutableListOf<SubtypeEntry>()
+        val possible = possibleSubtypes(binary, opened, providers)
         for (candidate in providers.keys) {
             if (candidate == binary) continue
+            if (possible != null && candidate !in possible) continue
             val info = workspace.load(candidate) ?: continue
             val match = findSubtypePath(candidate, info, binary, workspace, maxDepth)
             if (match is SubtypeMatch.Absent) continue
@@ -3937,6 +3940,63 @@ public object JdxService {
             found.add(SubtypeEntry(binary = candidate, artifact = label, via = (match as SubtypeMatch.Present).via))
         }
         return found
+    }
+
+    /**
+     * With the opt-in index cache on (issue #242, slice of #5): the candidates that can
+     * possibly be subtypes of [binary], from each root's cached direct supertype edges —
+     * every class that reaches [binary] through them, plus every class whose edges are
+     * unknown (uncacheable root, unreadable header), which keeps its live load and warnings.
+     * `null` = no pre-filter (cache off): every candidate is loaded, as before.
+     */
+    private fun possibleSubtypes(
+        binary: String,
+        opened: List<OpenRoot>,
+        providers: Map<String, List<Int>>,
+    ): Set<String>? {
+        val edgeCache = activeEdgeCache() ?: return null
+        val supersCache = SupertypeCache(edgeCache.dir)
+        val perRoot = opened.map { open ->
+            val key = edgeCache.keyFor(open.root, open.release) ?: return@map null
+            runCatching { supersCache.supertypes(open.root, key) }.getOrNull()
+        }
+        // Direct supertypes of each candidate as its winning root declares them; null = unknown.
+        fun supersOf(candidate: String): List<String>? {
+            val winner = providers[candidate]?.firstOrNull() ?: return emptyList()
+            val table = perRoot[winner] ?: return null
+            return if (table.containsKey(candidate)) table[candidate] else null
+        }
+        val memo = HashMap<String, Boolean>()
+        fun reaches(start: String): Boolean {
+            memo[start]?.let { return it }
+            val visited = HashSet<String>()
+            val stack = ArrayDeque(listOf(start))
+            var result = false
+            while (stack.isNotEmpty() && !result) {
+                val current = stack.removeLast()
+                if (!visited.add(current)) continue
+                if (memo[current] == true) {
+                    result = true
+                    break
+                }
+                val supers = supersOf(current)
+                if (supers == null) {
+                    result = true // unknown edges: keep the live check
+                    break
+                }
+                for (parent in supers) {
+                    if (parent == binary) {
+                        result = true
+                        break
+                    }
+                    if (memo[parent] != false) stack.add(parent)
+                }
+            }
+            memo[start] = result
+            if (!result) visited.forEach { memo[it] = false }
+            return result
+        }
+        return providers.keys.filterTo(HashSet()) { it != binary && reaches(it) }
     }
 
     /**
