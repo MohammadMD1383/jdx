@@ -136,13 +136,14 @@ Everything in it can be regenerated:
 
 ```bash
 jdx cache info     # location, size, artifact and class counts
-jdx cache gc       # evict artifacts no workspace references
+jdx cache gc       # evict artifacts no workspace references, plus stale edge files
 jdx cache clear    # wipe it; re-indexed on demand
 ```
 
 With `JDX_INDEX_CACHE=1`, the graph queries (`usages`, `callers`, `calls`, `samples`)
-also cache each jar's extracted reference edges under `index/edges/`. `jdx cache clear`
-removes them too. See
+also cache each jar's extracted reference edges under `index/edges/`. `jdx cache gc`
+removes the stale ones (jar gone or changed, other jdx build, corrupt), and `jdx cache clear`
+removes them all. See
 [Edge cache for graph queries](serving.md#edge-cache-for-graph-queries-opt-in).
 
 Cache, config and runtime directories follow each OS's conventions (`~/.cache/jdx` and
