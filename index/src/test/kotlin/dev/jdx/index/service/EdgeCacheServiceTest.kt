@@ -59,6 +59,29 @@ class EdgeCacheServiceTest {
         }
     }
 
+    /** Unpacks [jar]'s entries into a fresh class directory (issue #251). */
+    private fun unpack(jar: Path, name: String): Path {
+        val dir = tempDir.resolve(name)
+        java.util.zip.ZipFile(jar.toFile()).use { zip ->
+            for (entry in zip.entries()) {
+                if (entry.isDirectory) continue
+                val out = dir.resolve(entry.name)
+                Files.createDirectories(out.parent)
+                zip.getInputStream(entry).use { Files.copy(it, out) }
+            }
+        }
+        return dir
+    }
+
+    @Test
+    fun `class directories answer identically with the cache`() {
+        val dir = unpack(buildUsagesCaseJar(tempDir), "usages-classes")
+        assertSameWithCache("dir-usages-type") { JdxService.usages("u.Lib", roots(dir)) }
+        assertSameWithCache("dir-usages-member") { JdxService.usages("u.Lib#greet", roots(dir)) }
+        val hdir = unpack(buildHierarchyCaseJar(tempDir), "hier-classes")
+        assertSameWithCache("dir-hier") { JdxService.hierarchy("h.Base", roots(hdir)) }
+    }
+
     @Test
     fun `hierarchy down answers identically with the supertype index`() {
         val jar = buildHierarchyCaseJar(tempDir)

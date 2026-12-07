@@ -162,8 +162,7 @@ costs more than the scan does.
   the class headers only, with the same key, invalidation and CRC check
   ([issue #242](https://github.com/MohammadMD1383/jdx/issues/242)). Only classes that
   can reach the target through those edges are fully parsed. Classes whose header
-  cannot be read and class directories keep the live path, so the answer
-  and its warnings do not change. On the test machine,
+  cannot be read keep the live path, so the answer and its warnings do not change. On the test machine,
   `jdx hierarchy java.util.AbstractList --down` (JDK only, 45 subtypes) took about
   3.4 s live, 1.1 s on the first cached run and 0.6 s after that. The JDK's `.supers`
   file is about 2.5 MB.
@@ -174,10 +173,16 @@ costs more than the scan does.
   nested twice) and the release. Validity comes from the nested jar's own bytes (length
   plus a SHA-256 content stamp), so editing one library inside a mod is a miss for that
   library only. `cache gc` deletes them once the outer jar is gone.
-- **Not cached yet:** class directories.
-  `jdx cache clear` deletes the edge and supertype files. `jdx cache gc` deletes only
-  the stale ones, both `.edges` and `.supers`: files whose jar (or JDK) is gone or
-  changed, files from a jdx build with another format or extractor, corrupt files and
+- **Class directories.** A class directory passed as a root (`build/classes/java/main`,
+  …) is cached too ([issue #251](https://github.com/MohammadMD1383/jdx/issues/251)). Its
+  file is keyed by the directory's real path plus the release, and stamped by a hash over
+  the sorted relative path, size and mtime of every `.class` file in it. Adding,
+  removing or rewriting any class is a miss and rescans the directory live; other files
+  (resources) do not invalidate it. jdx only reads the directory, never writes to it.
+- **Cleanup.** `jdx cache clear` deletes the edge and supertype files. `jdx cache gc`
+  deletes only the stale ones, both `.edges` and `.supers`: files whose jar (or JDK) is
+  gone or changed, whose outer jar or class directory is gone, files from a jdx build
+  with another format or extractor, corrupt files and
   abandoned temp files ([issue #232](https://github.com/MohammadMD1383/jdx/issues/232),
   [#246](https://github.com/MohammadMD1383/jdx/issues/246)). `--dry-run` lists
   them without deleting.

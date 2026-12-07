@@ -167,13 +167,13 @@ class EdgeCacheTest {
     }
 
     @Test
-    fun `class directories and rootless artifacts are not cacheable`() {
+    fun `class directories are cacheable and rootless artifacts are not`() {
         val dir = Files.createDirectories(tempDir.resolve("classes/app"))
         Files.write(dir.resolve("A.class"), callerClass("app/A"))
         val cache = EdgeCache(tempDir.resolve("edges-g"))
         ArtifactLoader.open(tempDir.resolve("classes")).use { root ->
             root.kind shouldBe ArtifactKind.CLASS_DIR
-            cache.keyFor(root, null) shouldBe null
+            cache.keyFor(root, null) shouldNotBe null // issue #251
         }
         cache.keyFor(FakeRoot(emptyMap()), null) shouldBe null
     }

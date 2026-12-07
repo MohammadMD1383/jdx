@@ -15,6 +15,8 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.BasicFileAttributes
+import java.security.MessageDigest
 import java.util.zip.CRC32
 
 /**
@@ -57,8 +59,12 @@ internal sealed interface ClassEdges {
  *   `BOOT-INF/lib/`, `WEB-INF/lib/`) is keyed by its outer jar's real path, its nested
  *   path chain and the feature; its header's size/mtime slots hold the nested bytes'
  *   length and a 64-bit SHA-256 content stamp, so any change to the library is a miss.
- * - **Not cached.** Class directories (mtime is not a content signal) and anything
- *   without a regular file behind it — those keep the live scan.
+ * - **Class directories** (issue #251) are keyed by the directory's real path plus the
+ *   release and stamped by a listing hash over every class file's relative path, size and
+ *   mtime (a directory's own mtime is not a content signal), so any added, removed or
+ *   changed class is a miss.
+ * - **Not cached.** Anything without a regular file or directory behind it — that keeps
+ *   the live scan.
  *
  * Results are identical with and without the cache (the stored list *is* the
  * extractor's output, in its order), which the differential tests pin.
@@ -108,6 +114,7 @@ internal class EdgeCache(internal val dir: Path) {
                     )
                 }
             }
+            root.kind == ArtifactKind.CLASS_DIR -> classDirKey(root, release)
             root.kind == ArtifactKind.JRT -> {
                 val home = Path.of(System.getProperty("java.home", "")).toRealPath()
                 val modules = home.resolve("lib").resolve("modules")
@@ -125,6 +132,38 @@ internal class EdgeCache(internal val dir: Path) {
         }
     } catch (_: Exception) {
         null
+    }
+
+    /**
+     * Key for a class-directory root (issue #251): identity is the directory's real path
+     * plus the release; the stamp is the class count ([Key.size]) and a deterministic
+     * listing hash ([Key.mtime]) over the sorted `(relative path, size, mtime)` of every
+     * class entry the root lists, so an added, removed or rewritten class is a miss.
+     * Stats are taken before any class is read, so a class changed mid-scan only ever
+     * makes the stored stamp older than the directory — a miss next time, never a wrong hit.
+     */
+    private fun classDirKey(root: ArtifactRoot, release: Int?): Key? {
+        val dirPath = root.libraryPath ?: return null
+        if (!Files.isDirectory(dirPath)) return null
+        val real = dirPath.toRealPath()
+        val entries = root.classEntryPaths().sorted()
+        val digest = MessageDigest.getInstance("SHA-256")
+        for (entry in entries) {
+            val file = real.resolve(entry)
+            val attrs = Files.readAttributes(file, BasicFileAttributes::class.java)
+            if (!attrs.isRegularFile) return null
+            digest.update(entry.toByteArray(Charsets.UTF_8))
+            digest.update(0)
+            digest.update(attrs.size().toString().toByteArray(Charsets.US_ASCII))
+            digest.update(0)
+            digest.update(attrs.lastModifiedTime().toMillis().toString().toByteArray(Charsets.US_ASCII))
+            digest.update('\n'.code.toByte())
+        }
+        val hash = digest.digest()
+        var listing = 0L
+        for (i in 0 until 8) listing = (listing shl 8) or (hash[i].toLong() and 0xff)
+        val feature = release ?: Runtime.version().feature()
+        return Key(identity = "dir\n$real\n$feature", size = entries.size.toLong(), mtime = listing)
     }
 
     /**
@@ -521,6 +560,10 @@ internal class EdgeCache(internal val dir: Path) {
                 // keep (a changed nested library overwrites its file on the next query).
                 "nested" -> return if (Files.isRegularFile(Path.of(parts.getOrElse(1) { "" }))) null else "source gone"
                 "jrt" -> Path.of(parts.getOrElse(1) { "" }).resolve("lib").resolve("modules")
+                // Class directories (issue #251): a changed listing is simply overwritten on
+                // the next scan (one file per directory), so gc drops the file only once the
+                // directory itself is gone — no full re-walk per cache file.
+                "dir" -> return if (Files.isDirectory(Path.of(parts.getOrElse(1) { "" }))) null else "source gone"
                 else -> return "unknown identity"
             }
             if (!Files.isRegularFile(source)) return "source gone"
