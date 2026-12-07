@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.8.9 (2026-12-07)
+
 - Opt-in edge cache for graph queries (issue #225, slice 1 of #5). With
   `JDX_INDEX_CACHE=1`, `usages`, `callers`, `calls` and `samples` save each
   jar's (and the JDK's) extracted reference edges to
