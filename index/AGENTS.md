@@ -56,6 +56,14 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
   `StringConcatFactory.makeConcatWithConstants` recipes (issue #217; `\u0001`
   kept, plain `\u0002` constants inlined); never throws; empty values
   skipped; first-wins dedup per `(member, kind, value)`.
+  `refs/EdgeCache` (issue #225, slice 1 of #5) — opt-in (`JDX_INDEX_CACHE=1`)
+  per-artifact file of `ReferenceExtractor` output under `<cache-dir>/index/edges/`;
+  keyed by jar real path + MR feature (or `java.home` + runtime version for `jrt:/`),
+  invalidated by size/mtime + format + a hash of the extractor's class bytes, CRC
+  checked before use; any cache failure falls back to the live scan.
+  `JdxService.scanClassEdges` is the one loop `usages`/`callers`/`calls`/`samples`
+  read through (`edgeCacheOverride` is the test seam). Class dirs and nested jars
+  are never cached.
   `refs/PropertiesLiteralExtractor` — `.properties` key/value pairs for the
   same command (UTF-8 then ISO-8859-1; binary skipped; `prop path#key` hits).
 - `store/` — `IndexStore` interface + `sqlite/SqliteIndexStore` (WAL, single global

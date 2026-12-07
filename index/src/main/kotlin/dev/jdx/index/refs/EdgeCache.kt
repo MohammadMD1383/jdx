@@ -1,0 +1,437 @@
+package dev.jdx.index.refs
+
+import dev.jdx.core.model.ReferenceEdge
+import dev.jdx.core.model.ReferenceKind
+import dev.jdx.index.artifact.ArtifactHash
+import dev.jdx.index.artifact.ArtifactKind
+import dev.jdx.index.artifact.ArtifactRoot
+import dev.jdx.index.artifact.NestedJarArtifact
+import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.io.IOException
+import java.io.OutputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.util.zip.CRC32
+
+/**
+ * What one class entry contributed to a reference scan: its extracted edges, or the
+ * reason its bytes could not be read (the caller turns that into a `CORRUPT_CLASS`
+ * warning, exactly as the live scan does).
+ */
+internal sealed interface ClassEdges {
+    /** The entry's bytes were read; [edges] is exactly [ReferenceExtractor.extract]'s output. */
+    data class Read(val edges: List<ReferenceEdge>) : ClassEdges
+
+    /** Reading the entry failed; [detail] is `e.message ?: e.javaClass.simpleName`. */
+    data class Unreadable(val detail: String) : ClassEdges
+}
+
+/**
+ * Opt-in on-disk cache of extracted reference edges, one file per artifact (issue #5,
+ * first slice — see issue #225).
+ *
+ * The graph queries (`usages`, `callers`/`calls`, `samples`) re-run
+ * [ReferenceExtractor] over every class of every root on every query. With
+ * `JDX_INDEX_CACHE=1` the first scan of a jar (or of the running JDK's `jrt:/`)
+ * also writes its edges to `<cache-dir>/index/edges/<id>.edges`; later scans of the
+ * unchanged artifact read that file instead of inflating and parsing every class.
+ *
+ * - **Key.** A file's name is a hash of the artifact's identity: the real path of a
+ *   top-level jar plus the multi-release feature it was read for (`--release`, else the
+ *   running JDK), or `java.home` plus the full runtime version for `jrt:/`. One file per
+ *   identity, overwritten when it goes stale — no unbounded growth per jar edit.
+ * - **Invalidation.** The header records the jar's (or `lib/modules`') size and mtime,
+ *   the file format, and [extractorStamp] (a hash of the extractor's own class bytes, so a
+ *   jdx build whose extraction changed never reads an older build's edges). Any mismatch
+ *   is a miss: the artifact is rescanned live and the file rewritten.
+ * - **Integrity.** A CRC32 trailer covers the whole file and is checked before a single
+ *   edge is handed to the caller; a truncated or corrupt file is a miss, never an error.
+ * - **Never fails a query.** Cache IO errors (unwritable dir, full disk) drop to the
+ *   live scan; writes go to a unique temp file moved into place atomically, so
+ *   concurrent daemon queries never observe half a file.
+ * - **Not cached.** Class directories (mtime is not a content signal), nested
+ *   `META-INF/jars/` libraries, and anything without a regular file behind it — those
+ *   keep the live scan.
+ *
+ * Results are identical with and without the cache (the stored list *is* the
+ * extractor's output, in its order), which the differential tests pin.
+ */
+internal class EdgeCache(private val dir: Path) {
+
+    /** Identity (file name) plus validity stamp of one cacheable artifact. */
+    internal data class Key(val identity: String, val size: Long, val mtime: Long) {
+        val fileName: String get() = ArtifactHash.shortHashHex(identity.toByteArray(Charsets.UTF_8)) + ".edges"
+    }
+
+    /** The cache file for [key] (exposed for tests and `cache` tooling). */
+    fun fileFor(key: Key): Path = dir.resolve(key.fileName)
+
+    /**
+     * The cache key for [root], or `null` when this root is not cacheable. [release] is
+     * the `--release` the root was opened with (`null` = running JDK).
+     */
+    fun keyFor(root: ArtifactRoot, release: Int?): Key? = try {
+        when {
+            root is NestedJarArtifact -> null
+            root.kind == ArtifactKind.BINARY_JAR -> {
+                val jar = root.libraryPath
+                if (jar == null || !Files.isRegularFile(jar)) {
+                    null
+                } else {
+                    val real = jar.toRealPath()
+                    val feature = release ?: Runtime.version().feature()
+                    Key(
+                        identity = "jar\n$real\n$feature",
+                        size = Files.size(real),
+                        mtime = Files.getLastModifiedTime(real).toMillis(),
+                    )
+                }
+            }
+            root.kind == ArtifactKind.JRT -> {
+                val home = Path.of(System.getProperty("java.home", "")).toRealPath()
+                val modules = home.resolve("lib").resolve("modules")
+                if (!Files.isRegularFile(modules)) {
+                    null
+                } else {
+                    Key(
+                        identity = "jrt\n$home\n${Runtime.version()}",
+                        size = Files.size(modules),
+                        mtime = Files.getLastModifiedTime(modules).toMillis(),
+                    )
+                }
+            }
+            else -> null
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * Visits every class entry of [root] with its edges, in [ArtifactRoot.classEntryPaths]
+     * order. Serves from the cache file when it is valid for [key]; otherwise scans live
+     * (reading each entry through [ArtifactRoot.openClass] and [ReferenceExtractor]) and
+     * writes the file for next time. Exceptions thrown by [visit] propagate unchanged
+     * (a half-written file is discarded).
+     */
+    fun scan(root: ArtifactRoot, key: Key, visit: (entry: String, edges: ClassEdges) -> Unit) {
+        val cached = readValid(key)
+        if (cached != null) {
+            decode(cached, visit)
+            return
+        }
+        scanLiveAndWrite(root, key, visit)
+    }
+
+    // -- read ---------------------------------------------------------------------
+
+    /** The whole file when its header matches [key] and its CRC holds, else `null`. */
+    internal fun readValid(key: Key): Decoder? {
+        val file = fileFor(key)
+        val bytes = try {
+            if (!Files.isRegularFile(file)) return null
+            Files.readAllBytes(file)
+        } catch (_: Exception) {
+            return null
+        }
+        return try {
+            if (bytes.size < MAGIC.size + TRAILER_BYTES) return null
+            val crc = CRC32()
+            crc.update(bytes, 0, bytes.size - TRAILER_BYTES)
+            var stored = 0L
+            for (i in bytes.size - TRAILER_BYTES until bytes.size) stored = (stored shl 8) or (bytes[i].toLong() and 0xff)
+            if (crc.value != stored) return null
+            val decoder = Decoder(bytes, bytes.size - TRAILER_BYTES)
+            for (b in MAGIC) if (decoder.byte() != b) return null
+            if (decoder.varint() != FORMAT_VERSION) return null
+            if (decoder.rawString() != key.identity) return null
+            if (decoder.rawString() != extractorStamp) return null
+            if (decoder.varlong() != key.size) return null
+            if (decoder.varlong() != key.mtime) return null
+            decoder
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun decode(decoder: Decoder, visit: (String, ClassEdges) -> Unit) {
+        val kinds = ReferenceKind.entries
+        val count = decoder.varint()
+        repeat(count) {
+            val entry = decoder.string()!!
+            when (decoder.byte().toInt()) {
+                STATUS_UNREADABLE -> visit(entry, ClassEdges.Unreadable(decoder.string()!!))
+                else -> {
+                    val n = decoder.varint()
+                    val edges = ArrayList<ReferenceEdge>(n)
+                    repeat(n) {
+                        val fromClass = decoder.string()!!
+                        val fromMember = decoder.string()!!
+                        val fromDescriptor = decoder.string()!!
+                        val toOwner = decoder.string()!!
+                        val toMember = decoder.string()
+                        val toDescriptor = decoder.string()
+                        val kind = kinds[decoder.varint()]
+                        val lineCode = decoder.varint()
+                        val sourceFile = decoder.string()
+                        edges.add(
+                            ReferenceEdge(
+                                fromClass = fromClass,
+                                fromMember = fromMember,
+                                fromDescriptor = fromDescriptor,
+                                toOwner = toOwner,
+                                toMember = toMember,
+                                toDescriptor = toDescriptor,
+                                kind = kind,
+                                line = if (lineCode == 0) null else lineCode - 1,
+                                sourceFile = sourceFile,
+                            ),
+                        )
+                    }
+                    visit(entry, ClassEdges.Read(edges))
+                }
+            }
+        }
+    }
+
+    // -- write --------------------------------------------------------------------
+
+    private fun scanLiveAndWrite(root: ArtifactRoot, key: Key, visit: (String, ClassEdges) -> Unit) {
+        val entries = root.classEntryPaths()
+        val writer = Writer.open(dir, key)
+        var completed = false
+        try {
+            writer?.header(key, entries.size)
+            for (entry in entries) {
+                val result: ClassEdges = try {
+                    val bytes = root.openClass(entry).use { it.readBytes() }
+                    ClassEdges.Read(ReferenceExtractor.extract(bytes))
+                } catch (e: Exception) {
+                    ClassEdges.Unreadable(e.message ?: e.javaClass.simpleName)
+                }
+                writer?.entry(entry, result)
+                visit(entry, result)
+            }
+            completed = true
+        } finally {
+            writer?.finish(fileFor(key), completed)
+        }
+    }
+
+    /** Streams one cache file to a temp path; any IO failure silently disables it. */
+    private class Writer private constructor(private val tmp: Path, raw: OutputStream) {
+        private val crc = CRC32()
+        private val out = DataOutputStream(
+            BufferedOutputStream(
+                object : java.io.FilterOutputStream(raw) {
+                    override fun write(b: Int) {
+                        crc.update(b)
+                        out.write(b)
+                    }
+
+                    override fun write(b: ByteArray, off: Int, len: Int) {
+                        crc.update(b, off, len)
+                        out.write(b, off, len)
+                    }
+                },
+                1 shl 16,
+            ),
+        )
+        private val strings = HashMap<String, Int>()
+        private val scratch = ByteArrayOutputStream()
+        private var broken = false
+
+        companion object {
+            fun open(dir: Path, key: Key): Writer? = try {
+                Files.createDirectories(dir)
+                val tmp = Files.createTempFile(dir, key.fileName, ".tmp")
+                Writer(tmp, Files.newOutputStream(tmp))
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        private inline fun guarded(block: () -> Unit) {
+            if (broken) return
+            try {
+                block()
+            } catch (_: IOException) {
+                broken = true
+            }
+        }
+
+        fun header(key: Key, count: Int) = guarded {
+            out.write(MAGIC)
+            varint(FORMAT_VERSION)
+            rawString(key.identity)
+            rawString(extractorStamp)
+            varlong(key.size)
+            varlong(key.mtime)
+            varint(count)
+        }
+
+        fun entry(entry: String, result: ClassEdges) = guarded {
+            string(entry)
+            when (result) {
+                is ClassEdges.Unreadable -> {
+                    out.writeByte(STATUS_UNREADABLE)
+                    string(result.detail)
+                }
+                is ClassEdges.Read -> {
+                    out.writeByte(STATUS_READ)
+                    varint(result.edges.size)
+                    for (edge in result.edges) {
+                        string(edge.fromClass)
+                        string(edge.fromMember)
+                        string(edge.fromDescriptor)
+                        string(edge.toOwner)
+                        string(edge.toMember)
+                        string(edge.toDescriptor)
+                        varint(edge.kind.ordinal)
+                        varint(edge.line?.let { it + 1 } ?: 0)
+                        string(edge.sourceFile)
+                    }
+                }
+            }
+        }
+
+        fun finish(target: Path, completed: Boolean) {
+            var ok = completed && !broken
+            try {
+                if (ok) {
+                    out.flush()
+                    val value = crc.value
+                    // The trailer is outside the CRC: write straight to the file stream.
+                    val trailer = ByteArray(TRAILER_BYTES) { i -> (value ushr (8 * (TRAILER_BYTES - 1 - i))).toByte() }
+                    out.write(trailer)
+                }
+                out.close()
+            } catch (_: Exception) {
+                ok = false
+                runCatching { out.close() }
+            }
+            try {
+                if (ok) {
+                    try {
+                        Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                    } catch (_: AtomicMoveNotSupportedException) {
+                        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING)
+                    }
+                }
+            } catch (_: Exception) {
+                // Best effort: a cache we cannot publish is simply not there next time.
+            } finally {
+                runCatching { Files.deleteIfExists(tmp) }
+            }
+        }
+
+        private fun varint(value: Int) = varlong(value.toLong())
+
+        private fun varlong(value: Long) {
+            var v = value
+            while (v and 0x7fL.inv() != 0L) {
+                out.writeByte(((v and 0x7f) or 0x80).toInt())
+                v = v ushr 7
+            }
+            out.writeByte(v.toInt())
+        }
+
+        private fun rawString(value: String) {
+            val bytes = value.toByteArray(Charsets.UTF_8)
+            varint(bytes.size)
+            out.write(bytes)
+        }
+
+        /** 0 = null, 1 = new string inline (gets the next id), k >= 2 = id k - 2. */
+        private fun string(value: String?) {
+            if (value == null) {
+                varint(0)
+                return
+            }
+            val id = strings[value]
+            if (id != null) {
+                varint(id + 2)
+                return
+            }
+            strings[value] = strings.size
+            varint(1)
+            rawString(value)
+        }
+    }
+
+    /** Sequential reader over a verified file; mirrors [Writer]'s encodings. */
+    internal class Decoder(private val bytes: ByteArray, private val end: Int) {
+        private var pos = 0
+        private val strings = ArrayList<String>()
+
+        fun byte(): Byte {
+            if (pos >= end) throw IOException("edge cache truncated")
+            return bytes[pos++]
+        }
+
+        fun varint(): Int = varlong().toInt()
+
+        fun varlong(): Long {
+            var result = 0L
+            var shift = 0
+            while (true) {
+                val b = byte().toLong() and 0xff
+                result = result or ((b and 0x7f) shl shift)
+                if (b and 0x80 == 0L) return result
+                shift += 7
+                if (shift > 63) throw IOException("edge cache varint overflow")
+            }
+        }
+
+        fun rawString(): String {
+            val length = varint()
+            if (length < 0 || pos + length > end) throw IOException("edge cache truncated")
+            val value = String(bytes, pos, length, Charsets.UTF_8)
+            pos += length
+            return value
+        }
+
+        fun string(): String? = when (val code = varint()) {
+            0 -> null
+            1 -> rawString().also { strings.add(it) }
+            else -> strings[code - 2]
+        }
+    }
+
+    internal companion object {
+        /** The opt-in switch: `1`/`true`/`yes`/`on` enable the cache. */
+        const val ENV_INDEX_CACHE: String = "JDX_INDEX_CACHE"
+
+        const val FORMAT_VERSION: Int = 1
+        private val MAGIC = byteArrayOf('J'.code.toByte(), 'D'.code.toByte(), 'X'.code.toByte(), 'E'.code.toByte())
+        private const val TRAILER_BYTES = 8
+        private const val STATUS_READ = 0
+        private const val STATUS_UNREADABLE = 1
+
+        /**
+         * Hash of the class files that decide what an edge is ([ReferenceExtractor] and
+         * [ReferenceEdge]): a jdx build whose extraction differs never reads an older
+         * build's cache, without anyone remembering to bump [FORMAT_VERSION].
+         */
+        val extractorStamp: String by lazy {
+            val parts = listOf(ReferenceExtractor::class.java, ReferenceEdge::class.java, ReferenceKind::class.java)
+            val combined = ByteArrayOutputStream()
+            for (type in parts) {
+                val resource = type.name.substringAfterLast('.') + ".class"
+                val bytes = runCatching { type.getResourceAsStream(resource)?.use { it.readBytes() } }.getOrNull()
+                combined.write((bytes?.let { ArtifactHash.sha256Hex(it) } ?: "unknown:${type.name}").toByteArray())
+            }
+            ArtifactHash.shortHashHex(combined.toByteArray())
+        }
+
+        /** Whether [value] (an env value) switches the cache on. */
+        fun isEnabled(value: String?): Boolean =
+            value != null && value.trim().lowercase() in setOf("1", "true", "yes", "on")
+
+        /** The edges directory under a cache root. */
+        fun dirUnder(cacheRoot: Path): Path = cacheRoot.resolve("index").resolve("edges")
+    }
+}

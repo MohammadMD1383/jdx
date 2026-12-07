@@ -140,6 +140,11 @@ jdx cache gc       # evict artifacts no workspace references
 jdx cache clear    # wipe it; re-indexed on demand
 ```
 
+With `JDX_INDEX_CACHE=1`, the graph queries (`usages`, `callers`, `calls`, `samples`)
+also cache each jar's extracted reference edges under `index/edges/`. `jdx cache clear`
+removes them too. See
+[Edge cache for graph queries](serving.md#edge-cache-for-graph-queries-opt-in).
+
 Cache, config and runtime directories follow each OS's conventions (`~/.cache/jdx` and
 `$XDG_*` on Linux, `~/Library/Caches` on macOS, `%LOCALAPPDATA%` on Windows) and can be
 overridden with `JDX_*` variables — the full table is in the

@@ -120,6 +120,46 @@ jdx bench --iterations 1
 jdx bench --include-usages --iterations 1
 ```
 
+### Edge cache for graph queries (opt-in)
+
+`usages`, `callers`, `calls` and `samples` normally extract reference edges from every
+class on every query. Set `JDX_INDEX_CACHE=1` to keep those edges on disk instead. The
+first query against a jar (or the JDK) scans it as usual and also writes
+`<cache-dir>/index/edges/<id>.edges`. Later queries against the unchanged artifact read
+that file rather than inflating and parsing each class:
+
+```bash
+export JDX_INDEX_CACHE=1
+jdx usages 'java.lang.String#isBlank'   # first run: scans the JDK and writes the cache
+jdx usages 'java.lang.String#isBlank'   # later runs: read the cached edges
+```
+
+On a test machine (JDK 21, CLI, JDK on the classpath), that `usages` query took
+about 2.6 s live, 3.3 s on the first cached run, and 0.95 s after that. The JDK's
+edge file is about 30 MB. `callers` gains less, because building the call tree
+costs more than the scan does.
+
+- **Same answers.** Output with the cache is byte-identical to output without it.
+  Differential tests compare cache-off, cold and warm runs.
+- **Invalidation.** A cache file is keyed by the jar's real path plus the
+  multi-release feature it was read for (`--release`, else the running JDK). For the
+  JDK it is keyed by `java.home` plus the runtime version. A file is ignored and
+  rewritten when the jar's (or `lib/modules`') size or mtime changes, or when a jdx
+  build extracts edges differently. A CRC check turns a corrupt or truncated file into
+  a rescan, never an error.
+- **Never fails a query.** If the cache directory is unwritable or the disk is full,
+  the query runs the normal live scan.
+- **Not cached yet:** class directories, nested `META-INF/jars/` libraries, and
+  `hierarchy`. `jdx cache clear` deletes the edge files. `jdx cache gc` does not
+  clean them up yet.
+- With the daemon or `jdx mcp`, set the variable in the environment that starts the
+  server.
+
+This is the first slice of
+[persistent index acceleration](https://github.com/MohammadMD1383/jdx/issues/5)
+([issue #225](https://github.com/MohammadMD1383/jdx/issues/225)). Indexed lookups that
+skip decoding every edge are the next step.
+
 The scale fixture is `minecraft-client.jar` under `~/.gradle/caches/fabric-loom/`
 (used when you pass no roots). Gson, from the local Gradle cache, is the everyday
 correctness fixture — point `--jars` at it when you want a small jar instead of the

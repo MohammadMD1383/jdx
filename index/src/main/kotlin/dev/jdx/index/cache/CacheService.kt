@@ -84,6 +84,9 @@ public class CacheService(
     /** Derived project workspaces (T-016); wiped by `clear`, re-derived on demand. */
     public val autoDir: Path = cacheRoot.resolve("auto")
 
+    /** Opt-in reference-edge cache files (`JDX_INDEX_CACHE`, issue #225); wiped by `clear`. */
+    public val edgesDir: Path = cacheRoot.resolve("index").resolve("edges")
+
     public companion object {
         /**
          * The production service: [cacheRoot] defaults to the per-OS cache root
@@ -183,8 +186,9 @@ public class CacheService(
     }
 
     /**
-     * `cache clear`: deletes the index database files (`v1.db*`) and the
-     * derived `auto/` cache. An absent cache is success with nothing deleted.
+     * `cache clear`: deletes the index database files (`v1.db*`), the
+     * derived `auto/` cache and the opt-in edge cache (`index/edges/`, issue
+     * #225). An absent cache is success with nothing deleted.
      */
     public fun clear(): CacheResult<ClearReport> {
         return try {
@@ -204,14 +208,14 @@ public class CacheService(
             bytes += fileBytes(target)
             if (deleteQuietly(target)) files++ else failures.add(target.toString())
         }
-        if (autoDir.isDirectory()) {
-            val autoFiles = listFilesRecursively(autoDir)
-            for (file in autoFiles) {
+        for (dir in listOf(autoDir, edgesDir)) {
+            if (!dir.isDirectory()) continue
+            for (file in listFilesRecursively(dir)) {
                 bytes += fileBytes(file)
                 if (deleteQuietly(file)) files++ else failures.add(file.toString())
             }
             // Remove now-empty directories bottom-up; a leftover empty dir is harmless.
-            listDirsBottomUp(autoDir).forEach { deleteQuietly(it) }
+            listDirsBottomUp(dir).forEach { deleteQuietly(it) }
         }
         if (failures.isNotEmpty()) {
             return CacheResult.Failure(
