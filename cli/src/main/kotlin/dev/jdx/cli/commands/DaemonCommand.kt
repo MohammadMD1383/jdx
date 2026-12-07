@@ -11,6 +11,8 @@ import dev.jdx.cli.effectiveJson
 import dev.jdx.cli.render.JdxJson
 import dev.jdx.cli.render.envelopeJson
 import dev.jdx.core.paths.JdxPaths
+import dev.jdx.index.cache.EdgeCacheStats
+import dev.jdx.index.cache.formatCacheBytes
 import dev.jdx.server.DEFAULT_IDLE_TEXT
 import dev.jdx.server.DaemonPaths
 import dev.jdx.server.DaemonProbe
@@ -20,13 +22,13 @@ import dev.jdx.server.INDEX_MODE_LIVE_ROOTS_FIRST
 import dev.jdx.server.SocketPathTooLongException
 import dev.jdx.server.jdxServiceHandler
 import dev.jdx.server.parseIdleDuration
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.encodeToJsonElement
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 import kotlin.system.exitProcess
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.encodeToJsonElement
 
 /**
  * `jdx daemon start|stop|status|restart|run` (T-041; PROPOSAL.md §14.3).
@@ -160,8 +162,11 @@ private data class DaemonPayload(
     val running: Boolean = false,
     val uptimeSeconds: Long? = null,
     val memoryUsedMb: Long? = null,
+    /** Edge-cache files on disk (issue #236). */
     val indexedArtifacts: Int? = null,
-    /** Present when running: explains a by-design `indexedArtifacts: 0` (issue #4). */
+    /** Edge-cache bytes on disk (issue #236). */
+    val indexedBytes: Long? = null,
+    /** Present when running: says queries still read live roots (issue #4). */
     val indexMode: String? = null,
     val queryCount: Long? = null,
     val pid: Long? = null,
@@ -178,6 +183,7 @@ private fun snapshotPayload(snapshot: DaemonStatusSnapshot, message: String): Da
         uptimeSeconds = snapshot.uptimeSeconds,
         memoryUsedMb = snapshot.memoryUsedMb,
         indexedArtifacts = snapshot.indexedArtifacts,
+        indexedBytes = snapshot.indexedBytes,
         indexMode = INDEX_MODE_LIVE_ROOTS_FIRST,
         queryCount = snapshot.queryCount,
         pid = snapshot.pid,
@@ -398,19 +404,20 @@ private fun statusText(snapshot: DaemonStatusSnapshot): String = buildString {
     appendLine("  workspace: ${snapshot.workspace}")
     appendLine("  uptime: ${formatUptime(snapshot.uptimeSeconds)}")
     appendLine("  memory: ${snapshot.memoryUsedMb} MB used")
-    appendLine("  ${formatIndexedArtifactsStatus(snapshot.indexedArtifacts)}")
+    appendLine("  ${formatIndexedArtifactsStatus(snapshot.indexedArtifacts, snapshot.indexedBytes)}")
     append("  queries served: ${snapshot.queryCount}")
 }.trimEnd()
 
 /**
- * Labels a by-design zero so operators do not read "empty daemon" (issue #4).
- * Non-zero counts print bare once a persistent index (#5) wires a real number.
+ * The edge-cache row (issue #236): how many artifact roots the opt-in
+ * `JDX_INDEX_CACHE` edge cache holds and their size. A zero is labeled so
+ * operators do not read "empty daemon" (issue #4).
  */
-internal fun formatIndexedArtifactsStatus(indexedArtifacts: Int): String =
+internal fun formatIndexedArtifactsStatus(indexedArtifacts: Int, indexedBytes: Long = 0): String =
     if (indexedArtifacts == 0) {
-        "indexed artifacts: 0 (live-roots-first — no persistent index; see #5)"
+        "indexed artifacts: 0 (live-roots-first — edge cache empty or off; JDX_INDEX_CACHE=1, see #5)"
     } else {
-        "indexed artifacts: $indexedArtifacts"
+        "indexed artifacts: $indexedArtifacts (edge cache, ${formatCacheBytes(indexedBytes)}; queries still read live roots)"
     }
 
 class DaemonStartCommand(
@@ -636,6 +643,7 @@ class DaemonRunCommand(
             pidPath = DaemonPaths.pidPath(socket),
             idleTimeout = idleTimeout.takeUnless { it.isZero },
             appVersion = BuildInfo.version,
+            indexStats = EdgeCacheStats::system,
             handler = handler,
         )
         Runtime.getRuntime().addShutdownHook(Thread({ server.stop() }, "jdx-daemon-shutdown"))

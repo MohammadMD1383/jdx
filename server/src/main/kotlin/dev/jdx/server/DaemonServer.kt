@@ -5,6 +5,7 @@ import dev.jdx.core.render.JsonEscape
 import dev.jdx.core.rpc.RPC_VERSION
 import dev.jdx.core.rpc.RpcCommand
 import dev.jdx.core.rpc.RpcRequest
+import dev.jdx.index.cache.EdgeCacheStats
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -37,10 +38,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Graph queries are live-roots-first (AGENTS.md; issue #5): status reports
- * [indexedArtifacts] `0` until a persistent index wires a real count. Every
- * health JSON carries [INDEX_MODE_LIVE_ROOTS_FIRST] so a bare `0` is never
- * mistaken for an empty/broken daemon (issue #4).
+ * Graph queries are live-roots-first (AGENTS.md; issue #5): every query re-reads
+ * its roots, and the opt-in edge cache (`JDX_INDEX_CACHE`, issue #225) only
+ * skips re-extracting unchanged jars. Status reports that cache's size as
+ * `indexedArtifacts` / `indexedBytes` (issue #236; `0` when it is off or empty).
+ * Every health JSON carries [INDEX_MODE_LIVE_ROOTS_FIRST] so a bare `0` is
+ * never mistaken for an empty/broken daemon (issue #4).
  */
 public const val INDEX_MODE_LIVE_ROOTS_FIRST: String = "live-roots-first"
 
@@ -53,11 +56,14 @@ public data class DaemonStatusSnapshot(
     public val workspace: String,
     public val uptimeSeconds: Long,
     public val queryCount: Long,
+    /** Edge-cache files on disk (`EdgeCacheStats.entries`, issue #236). */
     public val indexedArtifacts: Int,
     public val rpcVersion: Int,
     public val appVersion: String,
     public val pid: Long,
     public val memoryUsedMb: Long,
+    /** Edge-cache bytes on disk (`EdgeCacheStats.bytes`, issue #236). */
+    public val indexedBytes: Long = 0,
 )
 
 /**
@@ -125,6 +131,7 @@ internal fun healthResultJson(snapshot: DaemonStatusSnapshot): String = buildStr
     append(",\"uptimeSeconds\":").append(snapshot.uptimeSeconds)
     append(",\"queryCount\":").append(snapshot.queryCount)
     append(",\"indexedArtifacts\":").append(snapshot.indexedArtifacts)
+    append(",\"indexedBytes\":").append(snapshot.indexedBytes)
     // Self-explanatory while the count stays 0 by design (issue #4 / #5).
     append(",\"indexMode\":").append(JsonEscape.quote(INDEX_MODE_LIVE_ROOTS_FIRST))
     append(",\"rpcVersion\":").append(snapshot.rpcVersion)
@@ -165,10 +172,10 @@ internal fun checkSocketPathLength(
  *
  * Idle shutdown is a single-shot [ScheduledExecutorService] task, reset on
  * every request; a `null` or zero [idleTimeout] disables it. Live-index
- * acceleration is deliberately out (D-043 / issue #5): [indexedArtifacts]
- * reports the supplier's count (`0` until a persistent index wires a real
- * count); health JSON always carries [INDEX_MODE_LIVE_ROOTS_FIRST] so the
- * bare `0` is labeled (issue #4).
+ * acceleration is deliberately out (D-043 / issue #5): [indexStats]
+ * supplies the opt-in edge cache's size (issue #236; production wires
+ * `EdgeCacheStats::system`, tests default to empty); health JSON always
+ * carries [INDEX_MODE_LIVE_ROOTS_FIRST] so a bare `0` is labeled (issue #4).
  *
  * Threading: one accept thread, one virtual thread per connection, one
  * scheduler thread. [stop] is idempotent and safe to call from any thread,
@@ -180,7 +187,7 @@ public class DaemonServer(
     public val pidPath: Path,
     public val idleTimeout: Duration?,
     public val appVersion: String,
-    public val indexedArtifacts: () -> Int = { 0 },
+    public val indexStats: () -> EdgeCacheStats = { EdgeCacheStats() },
     handler: DaemonHandler? = null,
 ) : AutoCloseable {
     private val startNanos: Long = System.nanoTime()
@@ -254,15 +261,17 @@ public class DaemonServer(
     /** Current numbers for `status`/`health`. Monotonic: uptime and query count never decrease. */
     public fun snapshot(): DaemonStatusSnapshot {
         val runtime = Runtime.getRuntime()
+        val stats = runCatching { indexStats() }.getOrDefault(EdgeCacheStats())
         return DaemonStatusSnapshot(
             workspace = workspace,
             uptimeSeconds = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startNanos),
             queryCount = queryCount.get(),
-            indexedArtifacts = runCatching { indexedArtifacts() }.getOrDefault(0),
+            indexedArtifacts = stats.entries,
             rpcVersion = RPC_VERSION,
             appVersion = appVersion,
             pid = ProcessHandle.current().pid(),
             memoryUsedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024),
+            indexedBytes = stats.bytes,
         )
     }
 
@@ -434,6 +443,8 @@ public object DaemonProbe {
                 appVersion = result["appVersion"]?.jsonPrimitive?.content ?: return null,
                 pid = result["pid"]?.jsonPrimitive?.longOrNull ?: return null,
                 memoryUsedMb = result["memoryUsedMb"]?.jsonPrimitive?.longOrNull ?: return null,
+                // Absent from pre-#236 daemons: read as 0, never reject the handshake.
+                indexedBytes = result["indexedBytes"]?.jsonPrimitive?.longOrNull ?: 0,
             )
         } catch (_: Exception) {
             null

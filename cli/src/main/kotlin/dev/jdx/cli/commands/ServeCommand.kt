@@ -3,9 +3,10 @@ package dev.jdx.cli.commands
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.CoreCliktCommand
 import com.github.ajalt.clikt.parameters.options.default
-import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.options.option
+import com.github.ajalt.clikt.parameters.types.int
 import dev.jdx.cli.BuildInfo
+import dev.jdx.index.cache.EdgeCacheStats
 import dev.jdx.server.DEFAULT_HTTP_BIND
 import dev.jdx.server.DEFAULT_HTTP_PORT
 import dev.jdx.server.JdxHttpServer
@@ -73,7 +74,13 @@ class ServeCommand(
 
 /** Binds the production server and blocks until interrupted (the injectable [ServeCommand.serve]). */
 private fun serveBlocking(bind: String, port: Int, workspace: String) {
-    val server = JdxHttpServer(workspace = workspace, bind = bind, port = port, appVersion = BuildInfo.version)
+    val server = JdxHttpServer(
+        workspace = workspace,
+        bind = bind,
+        port = port,
+        appVersion = BuildInfo.version,
+        indexStats = EdgeCacheStats::system,
+    )
     Runtime.getRuntime().addShutdownHook(Thread({ server.stop() }, "jdx-serve-shutdown"))
     server.start()
     val address = server.localAddress()

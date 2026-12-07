@@ -3,6 +3,7 @@ package dev.jdx.server
 import dev.jdx.core.rpc.RPC_VERSION
 import dev.jdx.core.rpc.RpcCommand
 import dev.jdx.core.rpc.RpcRequest
+import dev.jdx.index.cache.EdgeCacheStats
 import dev.jdx.index.service.JdxService
 import dev.jdx.index.service.dispatch
 import dev.jdx.index.workspace.InMemoryWorkspaceStore
@@ -106,6 +107,25 @@ class HttpServerTest {
     }
 
     @Test
+    fun `health reports the injected edge-cache stats`() {
+        // Issue #236: a real edge-cache count instead of a hard-coded 0.
+        val server = JdxHttpServer(
+            workspace = "fx",
+            bind = "127.0.0.1",
+            port = 0,
+            appVersion = "test-0.0.0",
+            store = fixtureStore(),
+            indexStats = { EdgeCacheStats(entries = 2, bytes = 77) },
+        )
+        server.start()
+        try {
+            get(server, "/health").body() shouldContain "\"indexedArtifacts\":2,\"indexedBytes\":77,\"indexMode\":"
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
     fun `health answers the daemon-shaped envelope`() {
         val server = httpServer()
         server.start()
@@ -117,7 +137,7 @@ class HttpServerTest {
             response.body() shouldContain "\"rpcVersion\":$RPC_VERSION"
             response.body() shouldContain "\"workspace\":\"fx\""
             // Issue #4: bare indexedArtifacts:0 is labeled live-roots-first.
-            response.body() shouldContain "\"indexedArtifacts\":0"
+            response.body() shouldContain "\"indexedArtifacts\":0,\"indexedBytes\":0"
             response.body() shouldContain "\"indexMode\":\"live-roots-first\""
             response.body() shouldNotContain "\n"
         } finally {

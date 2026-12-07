@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `jdx daemon status` now reports a real `indexed artifacts` count instead
+  of a fixed 0 (issue #236, part of #5): how many jars the opt-in edge cache
+  (`JDX_INDEX_CACHE=1`) holds and their size, for example
+  `indexed artifacts: 12 (edge cache, 28 MB; queries still read live roots)`.
+  The health payload of the daemon, `jdx serve` (`GET /v1/health`), MCP
+  `jdx_health` and `jdx batch` carries the count as `indexedArtifacts` plus a
+  new `indexedBytes` field. The count is a directory listing, so a stale
+  file counts until `jdx cache gc` sweeps it. With the cache off or empty it
+  is still `0` with the `live-roots-first` label.
+
 ## v1.8.10 (2026-12-07)
 
 - `jdx bench --include-usages` now times usages for real (issue #234, part of

@@ -6,6 +6,7 @@ import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.option
 import dev.jdx.cli.BuildInfo
+import dev.jdx.index.cache.EdgeCacheStats
 import dev.jdx.mcp.McpSession
 import dev.jdx.mcp.serveMcpStdioBlocking
 
@@ -48,6 +49,7 @@ class McpCommand : CoreCliktCommand(name = "mcp") {
                 workspace = workspace,
                 appVersion = BuildInfo.version,
                 discoverByDefault = discover,
+                indexStats = EdgeCacheStats::system,
             ),
             BuildInfo.version,
         )

@@ -3,6 +3,7 @@ package dev.jdx.server
 import dev.jdx.core.rpc.RPC_VERSION
 import dev.jdx.core.rpc.RpcCommand
 import dev.jdx.core.rpc.RpcRequest
+import dev.jdx.index.cache.EdgeCacheStats
 import dev.jdx.testsupport.paths.shortSocketDir
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -94,12 +95,53 @@ class DaemonServerTest {
             DaemonStatusSnapshot("ws", 1, 2, 0, RPC_VERSION, "x", 1, 1),
         )
         json shouldContain "\"indexedArtifacts\":0"
+        json shouldContain "\"indexedBytes\":0"
         json shouldContain "\"indexMode\":\"${INDEX_MODE_LIVE_ROOTS_FIRST}\""
         // Key order: indexMode sits between indexedArtifacts and rpcVersion.
         val artifactsAt = json.indexOf("\"indexedArtifacts\":")
         val modeAt = json.indexOf("\"indexMode\":")
         val rpcAt = json.indexOf("\"rpcVersion\":")
         (artifactsAt in 0 until modeAt && modeAt < rpcAt) shouldBe true
+    }
+
+    @Test
+    fun `health reports the edge-cache stats supplier and status reads them back`() {
+        // Issue #236: indexedArtifacts / indexedBytes come from the injected supplier.
+        val paths = control()
+        val server = DaemonServer(
+            workspace = "test-ws",
+            socketPath = paths.socket,
+            pidPath = paths.pid,
+            idleTimeout = null,
+            appVersion = "test-0.0.0",
+            indexStats = { EdgeCacheStats(entries = 3, bytes = 4096) },
+        )
+        server.start()
+        try {
+            val raw = DaemonProbe.roundTrip(paths.socket, RpcRequest(RpcCommand.HEALTH))!!
+            raw shouldContain "\"indexedArtifacts\":3,\"indexedBytes\":4096,\"indexMode\":"
+            val snapshot = DaemonProbe.health(paths.socket)!!
+            snapshot.indexedArtifacts shouldBe 3
+            snapshot.indexedBytes shouldBe 4096
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `a throwing stats supplier reads as an empty cache`() {
+        val paths = control()
+        val server = DaemonServer(
+            workspace = "test-ws",
+            socketPath = paths.socket,
+            pidPath = paths.pid,
+            idleTimeout = null,
+            appVersion = "test-0.0.0",
+            indexStats = { error("disk gone") },
+        )
+        val snapshot = server.snapshot()
+        snapshot.indexedArtifacts shouldBe 0
+        snapshot.indexedBytes shouldBe 0
     }
 
     @Test
