@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- `resources --check` reports mods that break each other (issue #222). A
+  mod can declare that it cannot run next to another mod, and the loader
+  refuses to start when both are installed, but `--check` used to report
+  the folder clean. Now, when an opened jar (or nested jar) declares the
+  named mod in a version the range accepts, `--check` says so:
+  `error: breaks 'sodium' "<0.5.0" but the opened jars provide version 0.4.10`.
+  Fabric `breaks` is an error and `conflicts` a warning; Quilt
+  `quilt_loader.breaks` is an error; NeoForge `type = "incompatible"` is an
+  error and `type = "discouraged"` a warning, with `versionRange` (default:
+  every version) and `reason` read. A mod that is not opened is never
+  flagged. A Quilt `unless` entry is not checked, and an unreadable range or
+  an opened mod with no version is a warning, never a guess. The exit code
+  is unchanged, and `--json` carries the new findings in the existing
+  `findings` rows. MCP `jdx_resources` too.
+
 ## v1.8.8 (2026-12-06)
 
 - `resources --check` checks version ranges (issue #199). A mod could name

@@ -17,6 +17,11 @@ package dev.jdx.index.metadata
  * with a version ([Context.modVersions]), the declared range is checked
  * against it. A version no opened jar satisfies is an error; a range or
  * version that [VersionRanges] cannot read is a warning that says so.
+ *
+ * Incompatibilities (issue #222): Fabric `breaks` (error) and `conflicts`
+ * (warning), Quilt `breaks` (error) and NeoForge `type = "incompatible"`
+ * (error) / `"discouraged"` (warning) are reported when an opened jar declares
+ * the named mod in a version the range accepts.
  */
 internal object MetadataChecker {
 
@@ -327,6 +332,22 @@ internal object MetadataChecker {
                 }
             }
         }
+
+        // Issue #222: `breaks` stops the loader, `conflicts` only warns.
+        for ((field, severity, verb) in listOf(
+            Triple("breaks", "error", "breaks"),
+            Triple("conflicts", "warning", "conflicts with"),
+        )) {
+            val entries = root[field] ?: continue
+            if (entries !is Map<*, *>) {
+                out.add(Finding.error("'$field' must be an object"))
+                continue
+            }
+            for ((dep, range) in entries) {
+                if (dep !is String) continue
+                checkIncompatible(dep, range, VersionRanges::fabricAny, ctx, out, severity, verb, reason = null)
+            }
+        }
         return out
     }
 
@@ -450,6 +471,40 @@ internal object MetadataChecker {
                 }
             }
         }
+
+        // Issue #222: a `breaks` entry whose mod is opened in a matching version stops the loader.
+        (loader["breaks"])?.let { breaks ->
+            if (breaks !is List<*>) {
+                out.add(Finding.error("'quilt_loader.breaks' must be an array"))
+                return@let
+            }
+            for (entry in breaks) {
+                when (entry) {
+                    is String -> checkIncompatible(entry.substringAfter(':'), "*", VersionRanges::quilt, ctx, out, "error", "breaks", null)
+                    is Map<*, *> -> {
+                        val depId = entry["id"] as? String
+                        if (depId == null) {
+                            out.add(Finding.error("a 'quilt_loader.breaks' entry has no 'id'"))
+                        } else if (!entry.containsKey("unless")) {
+                            // `unless` lifts the break when another mod is present; not guessed.
+                            checkIncompatible(
+                                depId.substringAfter(':'),
+                                entry["versions"] ?: "*",
+                                VersionRanges::quilt,
+                                ctx,
+                                out,
+                                "error",
+                                "breaks",
+                                entry["reason"] as? String,
+                            )
+                        }
+                    }
+                    // An array of entries is not checked (its combined meaning is not guessed).
+                    is List<*> -> Unit
+                    else -> out.add(Finding.error("'quilt_loader.breaks' has an entry that is neither a string, an object nor an array"))
+                }
+            }
+        }
         return out
     }
 
@@ -510,6 +565,26 @@ internal object MetadataChecker {
                         table["type"]?.let { it == "required" } ?: (table["mandatory"] == true)
                     } else {
                         table["mandatory"] == true
+                    }
+                    // Issue #222: NeoForge `type = "incompatible"` stops the loader, `"discouraged"` warns.
+                    val negative = if (kind == Kind.NEOFORGE) table["type"] else null
+                    if (negative == "incompatible" || negative == "discouraged") {
+                        val range = table["versionRange"] ?: ""
+                        if (range !is String) {
+                            out.add(Finding.error("'versionRange' of dependency '$depId' must be a string"))
+                        } else {
+                            checkIncompatible(
+                                depId,
+                                range,
+                                { VersionRanges.maven(it as String) },
+                                ctx,
+                                out,
+                                if (negative == "incompatible") "error" else "warning",
+                                if (negative == "incompatible") "is incompatible with" else "discourages",
+                                table["reason"] as? String,
+                            )
+                        }
+                        continue
                     }
                     if (required && depId !in FORGE_BUILTIN && depId !in ctx.modIds) out.add(missingDependency(depId))
                     if (required && table.containsKey("versionRange")) {
@@ -633,6 +708,61 @@ internal object MetadataChecker {
                 "dependency '$depId' needs version \"$shown\" but the opened jars provide $noun ${provided.joinToString(", ")}",
             ),
         )
+    }
+
+    /**
+     * Issue #222: the negative side of [checkVersion]. When an opened jar
+     * declares [depId] in a version [spec] accepts, the mod [verb] it: a
+     * finding of [severity] that names the range, the opened versions and the
+     * mod's [reason]. A mod that is not opened is never flagged; an opened mod
+     * without a declared version, an unreadable range or an unreadable version
+     * is a warning, never a guess.
+     */
+    private fun checkIncompatible(
+        depId: String,
+        spec: Any?,
+        parse: (Any?) -> VersionRanges.Parsed,
+        ctx: Context,
+        out: MutableList<Finding>,
+        severity: String,
+        verb: String,
+        reason: String?,
+    ) {
+        val provided = ctx.modVersions[depId].orEmpty().sorted()
+        if (provided.isEmpty() && depId !in ctx.modIds) return
+        val shown = showRange(spec).ifEmpty { "*" }
+        val because = reason?.takeIf { it.isNotBlank() }?.let { " (reason: ${it.trim()})" }.orEmpty()
+        if (provided.isEmpty()) {
+            out.add(
+                Finding.warning(
+                    "$verb '$depId' \"$shown\"$because and an opened jar provides '$depId', but declares no version to check",
+                ),
+            )
+            return
+        }
+        val range = when (val parsed = parse(spec)) {
+            is VersionRanges.Parsed.Bad -> {
+                out.add(Finding.warning("version range \"$shown\" of '$depId' in '$verb' could not be checked: ${parsed.reason}"))
+                return
+            }
+            is VersionRanges.Parsed.Ok -> parsed.range
+        }
+        val versions = provided.map { it to VersionRanges.version(it) }
+        val hits = versions.filter { (_, v) -> v != null && range.matches(v) }.map { it.first }
+        if (hits.isNotEmpty()) {
+            val noun = if (hits.size == 1) "version" else "versions"
+            out.add(Finding(severity, "$verb '$depId' \"$shown\"$because but the opened jars provide $noun ${hits.joinToString(", ")}"))
+            return
+        }
+        val unreadable = versions.filter { it.second == null }.map { it.first }
+        if (unreadable.isNotEmpty()) {
+            out.add(
+                Finding.warning(
+                    "version range \"$shown\" of '$depId' in '$verb' could not be checked: " +
+                        "opened version ${unreadable.joinToString(", ")} is not a version number",
+                ),
+            )
+        }
     }
 
     /** A range as written: alternatives joined by `||`, a Quilt `all` by spaces (both terms must hold). */

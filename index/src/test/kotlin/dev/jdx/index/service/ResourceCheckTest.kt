@@ -539,4 +539,128 @@ class ResourceCheckTest {
         report(JdxService.resources(null, roots(app, lib), check)).renderText() shouldContain
             "dependency 'qlib' needs version \"1.x || 2.x\" but the opened jars provide version 3.0.0"
     }
+
+    @Test
+    fun `fabric breaks an opened mod in range is an error, conflicts is a warning`() {
+        val app = jar(
+            "skyhud.jar",
+            mapOf(
+                "fabric.mod.json" to """{"schemaVersion":1,"id":"skyhud","version":"3.1.0",
+                    "breaks":{"optifabric":"*","sodium":"<0.5.0"},"conflicts":{"oldhud":"*"}}""",
+            ),
+        )
+        val sodium = jar("sodium.jar", mapOf("fabric.mod.json" to fabricMod("sodium", "0.4.10")))
+        val oldhud = jar("oldhud.jar", mapOf("fabric.mod.json" to fabricMod("oldhud", "1.0.0")))
+        val r = report(JdxService.resources(null, roots(app, sodium, oldhud), check))
+        val text = r.renderText()
+        text shouldContain "error: breaks 'sodium' \"<0.5.0\" but the opened jars provide version 0.4.10"
+        text shouldContain "warning: conflicts with 'oldhud' \"*\" but the opened jars provide version 1.0.0"
+        // optifabric is not opened: nothing to report.
+        text shouldNotContain "optifabric"
+        r.totalErrors shouldBe 1
+        r.totalWarnings shouldBe 1
+        r.toJson("resources") shouldContain "breaks 'sodium'"
+
+        // A sodium outside the range, and no oldhud: clean.
+        val newer = jar("sodium-new.jar", mapOf("fabric.mod.json" to fabricMod("sodium", "0.5.3")))
+        val clean = report(JdxService.resources(null, roots(app, newer), check))
+        clean.totalErrors shouldBe 0
+        clean.totalWarnings shouldBe 0
+    }
+
+    @Test
+    fun `fabric breaks takes an array of predicates, and a provided id counts`() {
+        val app = jar(
+            "app.jar",
+            mapOf("fabric.mod.json" to """{"schemaVersion":1,"id":"app","version":"1","breaks":{"alias":["<1.0", ">=2.0"]}}"""),
+        )
+        val lib = jar(
+            "lib.jar",
+            mapOf("fabric.mod.json" to """{"schemaVersion":1,"id":"libmod","version":"2.1.0","provides":["alias"]}"""),
+        )
+        report(JdxService.resources(null, roots(app, lib), check)).renderText() shouldContain
+            "error: breaks 'alias' \"<1.0 || >=2.0\" but the opened jars provide version 2.1.0"
+        val mid = jar("mid.jar", mapOf("fabric.mod.json" to fabricMod("alias", "1.5")))
+        report(JdxService.resources(null, roots(app, mid), check)).totalErrors shouldBe 0
+    }
+
+    @Test
+    fun `an unreadable breaks range or a malformed breaks field is reported, never guessed`() {
+        val app = jar(
+            "app.jar",
+            mapOf("fabric.mod.json" to """{"schemaVersion":1,"id":"app","version":"1","breaks":{"libmod":">=banana"}}"""),
+        )
+        val lib = jar("lib.jar", mapOf("fabric.mod.json" to fabricMod("libmod", "1.0")))
+        val r = report(JdxService.resources(null, roots(app, lib), check))
+        r.renderText() shouldContain "warning: version range \">=banana\" of 'libmod' in 'breaks' could not be checked"
+        r.totalErrors shouldBe 0
+
+        val bad = jar("bad.jar", mapOf("fabric.mod.json" to """{"schemaVersion":1,"id":"bad","version":"1","breaks":["x"]}"""))
+        report(JdxService.resources(null, roots(bad), check)).renderText() shouldContain "error: 'breaks' must be an object"
+    }
+
+    @Test
+    fun `quilt breaks is an error with its reason, and unless is not guessed`() {
+        val quilt = """
+            {"schema_version":1,"quilt_loader":{"group":"com.example","id":"qapp","version":"1",
+             "breaks":["com.example:gone",
+                       {"id":"com.example:qlib","versions":"<2.0","reason":"qlib 1.x crashes on load"},
+                       {"id":"other","unless":"bridge"}]}}
+        """.trimIndent()
+        val app = jar("qapp.jar", mapOf("quilt.mod.json" to quilt))
+        val lib = jar("qlib.jar", mapOf("fabric.mod.json" to fabricMod("qlib", "1.4.0")))
+        val gone = jar("gone.jar", mapOf("fabric.mod.json" to fabricMod("gone", "0.1")))
+        val other = jar("other.jar", mapOf("fabric.mod.json" to fabricMod("other", "1.0")))
+        val r = report(JdxService.resources(null, roots(app, lib, gone, other), check))
+        val text = r.renderText()
+        text shouldContain
+            "error: breaks 'qlib' \"<2.0\" (reason: qlib 1.x crashes on load) but the opened jars provide version 1.4.0"
+        text shouldContain "error: breaks 'gone' \"*\" but the opened jars provide version 0.1"
+        text shouldNotContain "'other'"
+        r.totalErrors shouldBe 2
+    }
+
+    @Test
+    fun `neoforge incompatible is an error and discouraged a warning, forge type is ignored`() {
+        val deps = """
+            modLoader = "javafml"
+            loaderVersion = "[2,)"
+            license = "MIT"
+            [[mods]]
+            modId = "examplemod"
+            [[dependencies.examplemod]]
+            modId = "badlib"
+            type = "incompatible"
+            versionRange = "[1.0,2.0)"
+            reason = "badlib 1.x corrupts chunks"
+            [[dependencies.examplemod]]
+            modId = "meh"
+            type = "discouraged"
+            [[dependencies.examplemod]]
+            modId = "absent"
+            type = "incompatible"
+        """.trimIndent()
+        val libToml = { id: String, version: String ->
+            "modLoader = \"javafml\"\nloaderVersion = \"[2,)\"\nlicense = \"MIT\"\n[[mods]]\nmodId = \"$id\"\nversion = \"$version\"\n"
+        }
+        val mod = jar("mod.jar", mapOf("META-INF/neoforge.mods.toml" to deps))
+        val bad = jar("badlib.jar", mapOf("META-INF/neoforge.mods.toml" to libToml("badlib", "1.2.0")))
+        val meh = jar("meh.jar", mapOf("META-INF/neoforge.mods.toml" to libToml("meh", "3.0")))
+        val r = report(JdxService.resources(null, roots(mod, bad, meh), check))
+        val text = r.renderText()
+        text shouldContain
+            "error: is incompatible with 'badlib' \"[1.0,2.0)\" (reason: badlib 1.x corrupts chunks) but the opened jars provide version 1.2.0"
+        text shouldContain "warning: discourages 'meh' \"*\" but the opened jars provide version 3.0"
+        text shouldNotContain "'absent'"
+        r.totalErrors shouldBe 1
+        r.totalWarnings shouldBe 1
+
+        val fixed = jar("badlib2.jar", mapOf("META-INF/neoforge.mods.toml" to libToml("badlib", "2.0.1")))
+        report(JdxService.resources(null, roots(mod, fixed), check)).totalErrors shouldBe 0
+
+        // Old Forge mods.toml has no incompatibility type: not read as one.
+        val forge = jar("forge.jar", mapOf("META-INF/mods.toml" to deps))
+        val forgeBad = jar("forgebad.jar", mapOf("META-INF/mods.toml" to libToml("badlib", "1.2.0")))
+        report(JdxService.resources(null, roots(forge, forgeBad), check)).renderText() shouldNotContain "incompatible with"
+    }
 }
