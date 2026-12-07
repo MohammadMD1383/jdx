@@ -1,0 +1,7 @@
+v1	official	intermediary	named
+# INTERMEDIARY-COUNTER class 2
+CLASS	a	net/minecraft/class_1297	net/minecraft/entity/Entity
+FIELD	a	I	b	field_6012	age
+METHOD	a	()V	a	method_5773	tick
+METHOD	b	(La;)V	a	method_7	link
+CLASS	b	net/minecraft/class_1313	net/minecraft/entity/MovementType

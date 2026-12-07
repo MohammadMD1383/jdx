@@ -488,6 +488,7 @@ class ReferencePages(
             listOf("setup", "help").forEach { put(it, "Use with AI agents" to "docs/ai-agents/") }
             listOf("version", "upgrade", "doctor").forEach { put(it, "Installation" to "docs/installation/") }
             put("diff", "API diff for upgrades" to "docs/api-diff/")
+            put("mappings", "Mapping files" to "docs/mappings/")
         }
 
         private val MIXIN_GUIDE = "Find a Mixin target in Minecraft" to "docs/minecraft-mixin-targets/"
@@ -534,6 +535,7 @@ class ReferencePages(
                 "samples", "literals", "services", "modules", "manifest", "resources",
             ),
             "API diff" to listOf("diff"),
+            "Mappings" to listOf("mappings"),
             "Environment" to listOf("version", "upgrade", "doctor", "setup", "ws", "cache", "kotlin", "help", "bench"),
             "Serving" to listOf("daemon", "mcp", "serve", "batch"),
         )

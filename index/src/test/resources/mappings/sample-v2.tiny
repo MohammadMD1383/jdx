@@ -1,0 +1,14 @@
+tiny	2	0	official	intermediary	named
+	sorted
+c	a	net/minecraft/class_1297	net/minecraft/entity/Entity
+	c	An entity in the world.
+	f	I	b	field_6012	age
+	m	()V	a	method_5773	tick
+	m	(La;)Z	a	method_5698	isPartOf
+		p	1			other
+	m	(Lb;D)V	c	method_5784	move
+c	b	net/minecraft/class_1313	net/minecraft/entity/MovementType
+c	a$a	net/minecraft/class_1297$class_5529	net/minecraft/entity/Entity$RemovalReason
+	f	La$a;	a	field_26998	KILLED
+c	c	net/minecraft/class_9999	
+	m	([La;)I	a	method_1	

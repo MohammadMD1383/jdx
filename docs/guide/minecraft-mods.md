@@ -14,7 +14,7 @@ jdx body '<canonical ref from signature>' --jars "$MAPPED_JAR" --no-jdk
 
 Inspect a Minecraft mod jar from the terminal with jdx: members, method bodies, mixin-target callers, and API diffs, without remapping or a full decompile.
 
-jdx answers in the names stored in the file you pass. v1 does not read mapping files and does not rename classes; Yarn, Mojmap, and obfuscated names come back exactly as they appear. Reading Tiny, SRG, or ProGuard mappings is phase-2 backlog. Point `--jars` at the jar Fabric Loom or NeoForge ModDevGradle already wrote, and use the same commands as the [quickstart](quickstart.md).
+jdx answers in the names stored in the file you pass. jdx does not rename classes; Yarn, Mojmap, and obfuscated names come back exactly as they appear. To translate one name between namespaces, `jdx mappings` looks it up in a Tiny or ProGuard mapping file ([Mapping files](mappings.md)); remapping query output is backlog. Point `--jars` at the jar Fabric Loom or NeoForge ModDevGradle already wrote, and use the same commands as the [quickstart](quickstart.md).
 
 ## Why
 
@@ -209,7 +209,7 @@ Pass the Loom-mapped jar: `jdx members net.minecraft.world.item.ItemStack --decl
 
 ### Does jdx remap Minecraft names?
 
-No. jdx reads the names stored in the file and does not rename classes. Yarn, Mojmap, and obfuscated names come back as they appear. Reading Tiny, SRG, or ProGuard mappings is phase-2 backlog. Pass the jar Fabric Loom or NeoForge ModDevGradle already wrote with `--jars`. A diff is only meaningful within one mapping namespace: compare two Yarn jars, or two Mojmap jars, not a Yarn jar against a Mojmap jar.
+No. jdx reads the names stored in the file and does not rename classes. Yarn, Mojmap, and obfuscated names come back as they appear. `jdx mappings class_1297 --mappings mappings.tiny` looks one name up in a Tiny or ProGuard mapping file ([Mapping files](mappings.md)), but no other command remaps. Pass the jar Fabric Loom or NeoForge ModDevGradle already wrote with `--jars`. A diff is only meaningful within one mapping namespace: compare two Yarn jars, or two Mojmap jars, not a Yarn jar against a Mojmap jar.
 
 ### Can I do this without an IDE?
 

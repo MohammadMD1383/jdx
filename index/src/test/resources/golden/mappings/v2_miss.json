@@ -1,0 +1,1 @@
+{"jdx":1,"ok":true,"command":"mappings","query":"doesNotExist","result":{"file":"sample-v2.tiny","format":"tiny v2","namespaces":["official","intermediary","named"],"matches":[]},"warnings":[],"provenance":[]}

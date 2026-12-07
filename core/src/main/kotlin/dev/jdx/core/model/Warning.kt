@@ -46,6 +46,14 @@ public enum class WarningCode {
      * subject names the nested jar as `outer.jar!path/in/jar.jar`.
      */
     NESTED_JAR_SKIPPED,
+
+    /**
+     * A line of a mapping file (`jdx mappings`, issue #230) could not be read —
+     * wrong column count, a member before any class, an empty first-namespace
+     * name. The line is skipped and the rest of the file is still read; the
+     * message names the line number.
+     */
+    MAPPING_LINE_SKIPPED,
 }
 
 /**

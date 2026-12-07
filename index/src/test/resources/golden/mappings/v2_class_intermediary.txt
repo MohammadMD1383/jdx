@@ -1,0 +1,7 @@
+mappings matching 'class_1297'
+class net.minecraft.entity.Entity
+  official      a
+  intermediary  net.minecraft.class_1297
+  named         net.minecraft.entity.Entity
+source: sample-v2.tiny (tiny v2: official, intermediary, named)
+exit 0

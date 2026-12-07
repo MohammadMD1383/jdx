@@ -18,6 +18,7 @@ import dev.jdx.cli.commands.SamplesCommand
 import dev.jdx.cli.commands.AnnotatedCommand
 import dev.jdx.cli.commands.LiteralsCommand
 import dev.jdx.cli.commands.ManifestCommand
+import dev.jdx.cli.commands.MappingsCommand
 import dev.jdx.cli.commands.ModulesCommand
 import dev.jdx.cli.commands.ResourcesCommand
 import dev.jdx.cli.commands.ServicesCommand
@@ -178,6 +179,7 @@ internal fun buildRoot(terminate: (Int) -> Unit = { kotlin.system.exitProcess(it
         ModulesCommand(),
         ManifestCommand(),
         ResourcesCommand(),
+        MappingsCommand(),
         DiffCommand(),
         BatchCommand(),
         BenchCommand(),

@@ -1,0 +1,12 @@
+mappings matching 'a'
+class net.minecraft.entity.Entity
+  official      a
+  intermediary  net.minecraft.class_1297
+  named         net.minecraft.entity.Entity
+field net.minecraft.entity.Entity$RemovalReason#KILLED
+  official      a$a#a
+  intermediary  net.minecraft.class_1297$class_5529#field_26998
+  named         net.minecraft.entity.Entity$RemovalReason#KILLED
+2 of 5 matches shown (--limit 5 to see more)
+source: sample-v2.tiny (tiny v2: official, intermediary, named)
+exit 0

@@ -1,0 +1,21 @@
+mappings matching 'a'
+class com.example.mod.Engine
+  original    com.example.mod.Engine
+  obfuscated  a
+field com.example.mod.Engine#speed
+  original    com.example.mod.Engine#speed
+  obfuscated  a#a
+field com.example.mod.Engine$Part#owner
+  original    com.example.mod.Engine$Part#owner
+  obfuscated  a$a#a
+method com.example.mod.Engine#accepts(com.example.mod.Engine, int[])
+  original    com.example.mod.Engine#accepts(com.example.mod.Engine, int[])
+  obfuscated  a#a(a, int[])
+method com.example.mod.Engine#start()
+  original    com.example.mod.Engine#start()
+  obfuscated  a#a()
+method com.example.mod.Util#log(java.lang.String)
+  original    com.example.mod.Util#log(java.lang.String)
+  obfuscated  b#a(java.lang.String)
+source: sample.proguard (proguard: original, obfuscated)
+exit 0

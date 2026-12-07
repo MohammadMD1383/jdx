@@ -1,0 +1,6 @@
+mappings matching 'com.example.mod.Engine#accepts'
+method com.example.mod.Engine#accepts(com.example.mod.Engine, int[])
+  original    com.example.mod.Engine#accepts(com.example.mod.Engine, int[])
+  obfuscated  a#a(a, int[])
+source: sample.proguard (proguard: original, obfuscated)
+exit 0

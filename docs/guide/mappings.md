@@ -1,0 +1,113 @@
+# Look up names in Tiny and ProGuard mapping files
+
+Turn an obfuscated or intermediary Minecraft name (`class_1297`, `method_5773`, `bsr`) into its Yarn or Mojang name, or the other way round, with `jdx mappings` and the mapping file you already have.
+
+## Quick answer
+
+```bash
+jdx mappings class_1297 --mappings mappings.tiny
+jdx mappings 'net.minecraft.entity.Entity#tick' --mappings mappings.tiny
+jdx mappings method_5773 --mappings mappings.tiny --to named
+jdx mappings bsr --mappings client.txt --from obfuscated
+```
+
+`jdx mappings` reads one mapping file and prints the name in every namespace the file declares. It needs no classpath and no jar, and it never uses the network. It needs JDK 21 or later; install it with the [one-line installer](installation.md).
+
+The docs build has no mapping file, so the examples on this page are bash blocks and are not executed. The output below was produced with Yarn 1.21.1+build.3 (`mappings/mappings.tiny` inside the `-mergedv2` jar) and the Mojang 1.21.1 client mappings.
+
+## Which formats
+
+| Format | First line | Namespaces |
+|---|---|---|
+| Tiny v2 (Yarn, Fabric intermediary) | `tiny 2 0 official intermediary named` (tab-separated) | as declared in the header |
+| Tiny v1 (older Yarn and intermediary files) | `v1 official intermediary named` (tab-separated) | as declared in the header |
+| ProGuard (Mojang `client.txt` / `server.txt`, R8, ProGuard) | `a.b.C -> x:` | `original`, `obfuscated` |
+
+The format is detected from the first line. Pass the `.tiny` file itself: unzip `mappings/mappings.tiny` from a Yarn jar first. Classes, fields and methods are read. Tiny parameter, local-variable and comment rows are not, and neither are ProGuard inline frames (a method row qualified with another class). SRG and TSRG are not read yet.
+
+## Intermediary to named
+
+```bash
+jdx mappings class_1297 --mappings mappings.tiny
+```
+
+```text
+mappings matching 'class_1297'
+class net.minecraft.entity.Entity
+  official      bsr
+  intermediary  net.minecraft.class_1297
+  named         net.minecraft.entity.Entity
+source: mappings.tiny (tiny v2: official, intermediary, named)
+```
+
+Each match is headed by its name in the last namespace (usually `named`); ProGuard matches are headed by `original`. When the file gives no name in that namespace, the nearest earlier namespace that has one is used. A namespace with no name prints `-` (and `null` in `--json`). jdx does not fill one in.
+
+## Members
+
+`Class#member` lists every overload with that name, in every namespace. Parameter types are rewritten into each namespace too:
+
+```bash
+jdx mappings 'net.minecraft.entity.Entity#tick' --mappings mappings.tiny
+```
+
+```text
+mappings matching 'net.minecraft.entity.Entity#tick'
+method net.minecraft.entity.Entity#tick()
+  official      bsr#l()
+  intermediary  net.minecraft.class_1297#method_5773()
+  named         net.minecraft.entity.Entity#tick()
+source: mappings.tiny (tiny v2: official, intermediary, named)
+```
+
+Each line is a canonical jdx ref, so the named one can go straight to `jdx body` or `jdx callers` against a Loom-mapped jar. A parameter list in the query (`#tick(...)`) is ignored: every overload with that name is listed. `--json` adds each namespace's JVM descriptor.
+
+## What to type
+
+| Query | Matches |
+|---|---|
+| `net.minecraft.class_1297`, `net/minecraft/class_1297` | a class by full name, in any namespace |
+| `a.b.Outer$Inner` | a nested class (`$` separates nesting) |
+| `a.b.C#name`, `a.b.C::name` | fields and methods named `name` in that class |
+| `class_1297`, `method_5773`, `tick` | classes whose simple name matches, plus fields and methods with that name |
+
+`--from NS` matches only in that namespace, which is useful for short obfuscated names such as `a` that occur everywhere. `--to NS` prints only that namespace:
+
+```bash
+jdx mappings method_5773 --mappings mappings.tiny --to named
+```
+
+```text
+mappings matching 'method_5773'
+method net.minecraft.entity.Entity#tick()
+  named  net.minecraft.entity.Entity#tick()
+source: mappings.tiny (tiny v2: official, intermediary, named)
+```
+
+## Mojang (ProGuard) mappings
+
+```bash
+jdx mappings bsr --mappings client.txt --from obfuscated
+```
+
+```text
+mappings matching 'bsr'
+class net.minecraft.world.entity.Entity
+  original    net.minecraft.world.entity.Entity
+  obfuscated  bsr
+source: client.txt (proguard: original, obfuscated)
+```
+
+## Output, limits and exit codes
+
+Matches are sorted (classes, then fields, then methods), capped at `--limit` (50), and the footer says how to see the rest. `--json` returns the standard envelope with `result.file`, `result.format`, `result.namespaces` and `result.matches[]` (`kind`, `ref`, and per namespace `name` and `descriptor`). A line that cannot be read is skipped with a `MAPPING_LINE_SKIPPED` warning naming the line number, and the rest of the file is still read.
+
+| Exit | When |
+|---|---|
+| `0` | at least one match |
+| `1` | nothing matched |
+| `3` | usage error: no such file, unknown `--from` / `--to` namespace, negative `--limit` |
+| `5` | the file is not UTF-8 text, or not a Tiny v1, Tiny v2 or ProGuard file |
+
+## What it does not do yet
+
+`jdx mappings` looks names up. It does not remap anything: `show`, `members`, `usages` and the other commands still answer in the names stored in the jar you pass, so pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). There is no MCP tool or HTTP endpoint for it yet. Those, a `--mappings` flag on the query commands, and SRG/TSRG are tracked in [#227](https://github.com/MohammadMD1383/jdx/issues/227) and [#24](https://github.com/MohammadMD1383/jdx/issues/24).

@@ -1,0 +1,7 @@
+mappings matching 'net.minecraft.entity.Entity#move'
+method net.minecraft.entity.Entity#move(net.minecraft.entity.MovementType, double)
+  official      a#c(b, double)
+  intermediary  net.minecraft.class_1297#method_5784(net.minecraft.class_1313, double)
+  named         net.minecraft.entity.Entity#move(net.minecraft.entity.MovementType, double)
+source: sample-v2.tiny (tiny v2: official, intermediary, named)
+exit 0

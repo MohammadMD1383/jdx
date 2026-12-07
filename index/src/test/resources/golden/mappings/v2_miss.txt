@@ -1,0 +1,3 @@
+no mappings matching 'doesNotExist'
+source: sample-v2.tiny (tiny v2: official, intermediary, named)
+exit 1
