@@ -274,7 +274,7 @@ class RpcProtocolTest {
             "search", "resolve", "ls", "tree", "usages", "annotated", "hierarchy", "implementors",
             "callers", "calls", "samples", "literals", "services", "modules", "manifest",
             "resources",
-            "diff", "version", "doctor", "health",
+            "diff", "mappings", "version", "doctor", "health",
         )
         RpcCommand.entries.map { it.wire }.toSet().size shouldBe RpcCommand.entries.size
         RpcCommand.entries.all { it.wire == it.wire.lowercase() } shouldBe true

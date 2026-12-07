@@ -426,6 +426,7 @@ private fun warningCodesOf(outcome: ServiceOutcome): List<WarningCode> = when (o
     is ServiceOutcome.ResourceCat -> outcome.content.warnings.map { it.code }
     is ServiceOutcome.ResourceCheck -> outcome.report.warnings.map { it.code }
     is ServiceOutcome.Diff -> outcome.report.warnings.map { it.code }
+    is ServiceOutcome.Mappings -> outcome.listing.warnings.map { it.code }
     is ServiceOutcome.Failure -> emptyList()
 }
 
@@ -610,6 +611,10 @@ private fun entitiesOf(outcome: ServiceOutcome): List<String> = when (outcome) {
         }
         for (warning in outcome.report.warnings) add(warning.code.name)
         for (provenance in outcome.report.provenance) add(provenance.artifact)
+    }
+    // The soak corpus never asks `mappings` (it reads a mapping file, not jars).
+    is ServiceOutcome.Mappings -> buildList {
+        for (warning in outcome.listing.warnings) add(warning.code.name)
     }
     is ServiceOutcome.Failure -> outcome.error.candidates
 }

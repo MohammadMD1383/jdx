@@ -19,8 +19,8 @@ import kotlin.system.exitProcess
  * `jdx mappings <name> --mappings FILE` (issue #230, part 1 of #227). A thin
  * adapter (D-004): [MappingService] reads the Tiny v1 / Tiny v2 / ProGuard
  * file and looks the name up; this class parses flags, prints, and exits.
- * Local only: no classpath, no daemon, no network. The MCP tool and the
- * wire command are tracked on #227.
+ * In-process only: no classpath, no daemon, no network. The same lookup is the
+ * `mappings` wire command and the `jdx_mappings` MCP tool (issue #227).
  */
 class MappingsCommand(
     private val terminate: (Int) -> Nothing = ::exitProcess,

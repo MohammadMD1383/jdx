@@ -111,8 +111,9 @@ is the CLI surface, pinned by help/parity goldens.)
   Copilot tests pin `$COPILOT_HOME` via the `copilotHome` ctor arg).
 - `parity/AdapterParityTest` — the §9 contract: CLI `--json` == MCP == HTTP bytes
   over all 24 read commands + failure branches + a hostile-property case.
-- `commands/MappingsCommand` (`jdx mappings`, issue #230) is local only, like
-  `cache`/`ws`: no roots, no daemon forwarding, no MCP tool yet (#227). It
+- `commands/MappingsCommand` (`jdx mappings`, issue #230) runs in-process: no
+  roots and no daemon forwarding (the file is read where the CLI runs). The same
+  lookup is on the wire and MCP as `mappings` / `jdx_mappings` (#227). It
   prints `MappingService` outcomes and peels warnings to stderr.
 - `commands/DiffCommand` is the one query with no `RootsSpec`, no `--jars`/`-w`/`--no-jdk`
   and **no `--no-daemon`**: a diff names its own two artifacts, and a warm daemon holds

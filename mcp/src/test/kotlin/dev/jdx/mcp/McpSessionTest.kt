@@ -309,6 +309,33 @@ class McpSessionTest {
     }
 
     @Test
+    fun `mappings answers from the named file without a workspace`(@TempDir temp: Path) {
+        // Issue #227: like jdx_diff, jdx_mappings reads its own input, so a missing
+        // workspace is not error code 4.
+        val file = temp.resolve("mappings.tiny")
+        Files.writeString(file, "tiny\t2\t0\tofficial\tnamed\nc\ta\tcom/x/Foo\n")
+        val result = session(workspace = "no-such-workspace").callTool(
+            "jdx_mappings",
+            buildJsonObject {
+                put("query", "Foo")
+                put("mappings", file.toString())
+            },
+        )
+        result.isError shouldBe false
+        result.text shouldBe JdxService.dispatch(
+            RpcRequest(RpcCommand.MAPPINGS, "Foo", mapOf("mappings" to file.toString())),
+            JdxService.RootsSpec(),
+        ).toJson("mappings")
+        result.text shouldContain "\"command\":\"mappings\""
+        val missing = session(workspace = "no-such-workspace").callTool(
+            "jdx_mappings",
+            buildJsonObject { put("query", "Foo") },
+        )
+        missing.isError shouldBe true
+        missing.text shouldContain "\"code\":3"
+    }
+
+    @Test
     fun `health reports workspace and query count`() {
         val session = session()
         session.callTool("jdx_version", buildJsonObject {})

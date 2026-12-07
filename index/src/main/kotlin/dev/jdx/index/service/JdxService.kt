@@ -4,6 +4,7 @@ import dev.jdx.core.diff.ApiDiffer
 import dev.jdx.core.diff.ApiSurface
 import dev.jdx.core.diff.FailOn
 import dev.jdx.core.diff.SeverityFilter
+import dev.jdx.core.mappings.MappingListing
 import dev.jdx.core.model.AccessFlag
 import dev.jdx.core.paths.JdxOs
 import dev.jdx.core.model.AnnotationInfo
@@ -476,6 +477,13 @@ public object JdxService {
         }
 
         /** A machine-legible failure — exit 1..6, never a guess, never a trace. */
+        /** A mapping-file name lookup (`mappings`, issue #227) — exit 0, or 1 when nothing matched. */
+        public data class Mappings(public val listing: MappingListing) : ServiceOutcome {
+            override val exitCode: Int = listing.exitCode
+            override fun renderText(color: Boolean): String = listing.renderText()
+            override fun toJson(command: String): String = listing.toJson(command)
+        }
+
         public data class Failure(public val error: ErrorResult) : ServiceOutcome {
             override val exitCode: Int = error.exitCode
             override fun renderText(color: Boolean): String = error.renderText()
