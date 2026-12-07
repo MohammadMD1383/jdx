@@ -440,7 +440,9 @@ internal class EdgeCache(internal val dir: Path) {
          * truncated file, another format version or extractor stamp than this build's, a
          * name that is not its identity's hash, a source jar (or the JDK's `lib/modules`)
          * that is gone or whose size/mtime differ from the header, or a `*.tmp` left behind
-         * by a write that died ([ABANDONED_TMP_MILLIS] old). Other files are never touched.
+         * by a write that died ([ABANDONED_TMP_MILLIS] old). The `*.supers` supertype files
+         * next to them (issue #246) follow the same rules via [SupertypeCache.staleReason].
+         * Other files are never touched.
          * Never throws: anything unreadable about the *source* reads as "keep".
          */
         fun staleReason(file: Path, nowMillis: Long = System.currentTimeMillis()): String? {
@@ -453,6 +455,7 @@ internal class EdgeCache(internal val dir: Path) {
                         if (age >= ABANDONED_TMP_MILLIS) "abandoned temp file" else null
                     }
                     name.endsWith(".edges") -> edgeFileStaleReason(file, name)
+                    name.endsWith(".supers") -> SupertypeCache.staleReason(file, name)
                     else -> null
                 }
             } catch (_: Exception) {
@@ -485,6 +488,15 @@ internal class EdgeCache(internal val dir: Path) {
             val (identity, stamp, stat) = header
             if (Key(identity, stat.first, stat.second).fileName != name) return "name does not match its identity"
             if (stamp != extractorStamp) return "other jdx extractor"
+            return sourceStaleReason(identity, stat.first, stat.second)
+        }
+
+        /**
+         * Why the artifact behind [identity] no longer matches the [size]/[mtime] a cache
+         * file was written for (`"source gone"`, `"source changed"`, `"unknown identity"`),
+         * or `null` when it still does. Shared by the `.edges` and `.supers` gc rules.
+         */
+        internal fun sourceStaleReason(identity: String, size: Long, mtime: Long): String? {
             val parts = identity.split('\n')
             val source: Path = when (parts.firstOrNull()) {
                 "jar" -> Path.of(parts.getOrElse(1) { "" })
@@ -492,7 +504,7 @@ internal class EdgeCache(internal val dir: Path) {
                 else -> return "unknown identity"
             }
             if (!Files.isRegularFile(source)) return "source gone"
-            if (Files.size(source) != stat.first || Files.getLastModifiedTime(source).toMillis() != stat.second) {
+            if (Files.size(source) != size || Files.getLastModifiedTime(source).toMillis() != mtime) {
                 return "source changed"
             }
             return null

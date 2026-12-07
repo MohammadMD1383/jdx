@@ -169,9 +169,10 @@ costs more than the scan does.
   file is about 2.5 MB.
 - **Not cached yet:** class directories and nested `META-INF/jars/` libraries.
   `jdx cache clear` deletes the edge and supertype files. `jdx cache gc` deletes only
-  the stale ones: files whose jar (or JDK) is gone or changed, files from a jdx build
-  with another format or extractor, corrupt files and abandoned temp files
-  ([issue #232](https://github.com/MohammadMD1383/jdx/issues/232)). `--dry-run` lists
+  the stale ones, both `.edges` and `.supers`: files whose jar (or JDK) is gone or
+  changed, files from a jdx build with another format or extractor, corrupt files and
+  abandoned temp files ([issue #232](https://github.com/MohammadMD1383/jdx/issues/232),
+  [#246](https://github.com/MohammadMD1383/jdx/issues/246)). `--dry-run` lists
   them without deleting.
 - With the daemon or `jdx mcp`, set the variable in the environment that starts the
   server.

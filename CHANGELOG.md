@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `jdx cache gc` now also sweeps stale `.supers` supertype files (issue
+  #246, part of #5), the `hierarchy --down` cache from #242 that lives next
+  to the edge files under `<cache-dir>/index/edges/`. Same rules as the
+  `.edges` files: jar or JDK gone or changed, another format version, a
+  name that does not match the file's identity, corrupt, or an abandoned
+  temp file. They show up in the same `edgeFilesDeleted` list, and
+  `--dry-run` lists them without deleting. `jdx cache clear` already
+  removed them.
+
 - `jdx mappings` is now on the wire too (issue #227): the MCP tool
   `jdx_mappings`, `GET /v1/mappings?query=…&mappings=FILE` on `jdx serve`,
   the daemon socket and `jdx batch` take the mapping file in a `mappings`
