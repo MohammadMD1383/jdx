@@ -1,0 +1,13 @@
+# compiler: R8
+# {"id":"com.android.tools.r8.mapping","version":"2.0"}
+com.example.mod.Engine -> a:
+    int speed -> a
+    java.lang.String[] names -> b
+    1:4:void start():10:13 -> a
+    5:5:void start():14:14 -> a
+    6:9:boolean accepts(com.example.mod.Engine,int[]) -> a
+    10:10:void com.example.mod.Util.log(java.lang.String):5:5 -> b
+com.example.mod.Engine$Part -> a$a:
+    com.example.mod.Engine owner -> a
+com.example.mod.Util -> b:
+    void log(java.lang.String) -> a

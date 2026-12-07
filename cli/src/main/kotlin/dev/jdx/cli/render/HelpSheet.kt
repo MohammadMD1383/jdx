@@ -47,6 +47,11 @@ public val HELP_ROWS: List<HelpRow> = listOf(
     HelpRow("modules [pattern]", "JPMS module-info (requires/exports/opens/…)", "jdx modules java.sql"),
     HelpRow("manifest [pattern]", "META-INF/MANIFEST.MF attributes (--entries for JarEntry)", "jdx manifest Multi-Release"),
     HelpRow("resources [pattern]", "non-class resource paths (--cat text, --check mod metadata)", "jdx resources META-INF"),
+    HelpRow(
+        "mappings <name> --mappings FILE",
+        "Name in every namespace of a Tiny v1/v2 or ProGuard mapping file",
+        "jdx mappings class_1297 --mappings mappings.tiny",
+    ),
     HelpRow("diff <old> <new>", "Public-API diff + binary-compat warnings (upgrades)", "jdx diff gson-2.11.0.jar gson-2.14.0.jar --fail-on breaking"),
     HelpRow("version", "Print the jdx version", "jdx version"),
     HelpRow("upgrade [--check]", "Self-update from GitHub Releases", "jdx upgrade --check"),

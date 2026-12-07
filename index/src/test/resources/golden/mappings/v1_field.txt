@@ -1,0 +1,7 @@
+mappings matching 'field_6012'
+field net.minecraft.entity.Entity#age
+  official      a#b
+  intermediary  net.minecraft.class_1297#field_6012
+  named         net.minecraft.entity.Entity#age
+source: sample-v1.tiny (tiny v1: official, intermediary, named)
+exit 0

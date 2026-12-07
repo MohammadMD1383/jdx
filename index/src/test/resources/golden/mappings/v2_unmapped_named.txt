@@ -1,0 +1,7 @@
+mappings matching 'net.minecraft.class_9999#method_1'
+method net.minecraft.class_9999#method_1(net.minecraft.class_1297[])
+  official      c#a(a[])
+  intermediary  net.minecraft.class_9999#method_1(net.minecraft.class_1297[])
+  named         -
+source: sample-v2.tiny (tiny v2: official, intermediary, named)
+exit 0

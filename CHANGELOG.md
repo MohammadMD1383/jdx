@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- `jdx mappings` looks a name up in a mapping file (issue #230, part 1 of
+  #227). Give it a Tiny v2, Tiny v1 or ProGuard file (Yarn `mappings.tiny`,
+  Fabric intermediary, Mojang `client.txt`) and a class, `Class#member` or bare
+  name in any namespace, and it prints the name in every namespace, with
+  parameter types rewritten per namespace:
+  `jdx mappings class_1297 --mappings mappings.tiny` shows `bsr`,
+  `net.minecraft.class_1297` and `net.minecraft.entity.Entity`.
+  `--from` matches in one namespace, `--to` prints one, `--json` adds JVM
+  descriptors. A name the file does not give prints `-` / `null`, never a
+  guess. A line that cannot be read is a `MAPPING_LINE_SKIPPED` warning with
+  its line number. It reads the file only: no classpath, no network, and no
+  other command remaps yet. Tiny parameter/local rows, ProGuard inline frames
+  and SRG/TSRG are not read. The MCP tool and HTTP endpoint are tracked on #227.
+
 ## v1.8.9 (2026-12-07)
 
 - Opt-in edge cache for graph queries (issue #225, slice 1 of #5). With

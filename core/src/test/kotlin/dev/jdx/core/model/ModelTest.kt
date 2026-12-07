@@ -22,6 +22,7 @@ class ModelTest {
             "UNNAMEABLE_CLASS",
             "PROJECT_DISCOVERY_FALLBACK",
             "NESTED_JAR_SKIPPED",
+            "MAPPING_LINE_SKIPPED",
         )
     }
 

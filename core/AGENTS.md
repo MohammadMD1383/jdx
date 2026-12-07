@@ -43,6 +43,12 @@ via `JsonEscape` — reuse it, never a second escaper). `explicitApi()` is on.
   `matchesWhere(…, defaults)` merges annotation-element defaults for omitted
   bytecode values; `ClassInfo.annotationElementDefaults()` reads them;
   `renderUse` never invents defaults into the printed use.
+- `mappings/` — mapping files (issue #230, part 1 of #227): `MappingReader`
+  (Tiny v2 / Tiny v1 / ProGuard text → `MappingTable`; bad lines are
+  `MAPPING_LINE_SKIPPED` warnings, never a throw; empty names stay `null`),
+  `TinyV2Writer` (`parse(write(t)) == t` pinned by a property test),
+  `MappingLookup` + `MappingListing` (the `jdx mappings` query and its text/JSON).
+  Internal names (`a/b/C$D`) inside, canonical dotted refs on output.
 - `rpc/RpcProtocol` — v1 wire: NDJSON requests, deterministic key order, responses
   **are** the `--json` envelope (no second shape). `decode` never throws.
   Read-only (issue #19): `ws`/`cache` are not commands; `doctor` is named and

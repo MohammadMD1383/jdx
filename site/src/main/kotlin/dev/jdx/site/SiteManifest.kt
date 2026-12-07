@@ -105,6 +105,12 @@ object SiteManifest {
             DocSource("docs/guide/navigating-code.md", "docs/navigating-code/", navTitle = "Usages, hierarchy & calls"),
             DocSource("docs/guide/api-diff.md", "docs/api-diff/", navTitle = "API diff for upgrades"),
             DocSource(
+                "docs/guide/mappings.md",
+                "docs/mappings/",
+                navTitle = "Mapping files",
+                headTitle = "Look up names in Tiny and ProGuard mapping files · jdx",
+            ),
+            DocSource(
                 "docs/guide/minecraft-mods.md",
                 "docs/minecraft-mods/",
                 navTitle = "Minecraft mods",

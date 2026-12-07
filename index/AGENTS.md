@@ -90,6 +90,11 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
   boxed nullable primitives), `KotlinSidecarFetch` (7-artifact table, SHA-1,
   skip-present/resume).
 - `usages/SourceUsages` — textual whole-word mentions (`ref` kind, file:line).
+- `mappings/MappingService` — `jdx mappings` (issue #230): reads one mapping
+  file (UTF-8, `Files.isRegularFile`), parses it with core `MappingReader`, runs
+  `MappingLookup`. Exit 3 usage / 5 unreadable or unrecognised. Not on the RPC
+  wire or MCP yet (#227); goldens in `src/test/resources/golden/mappings/` over
+  the small hand-written files in `src/test/resources/mappings/`.
 - `cache/CacheService` — `info`/`gc`/`clear`; JDK rows kept while any workspace
   includes the JDK; orphan daemon `.log`s swept when no daemon answers.
   `cache/PlatformMigration` — one-shot legacy dot-dir → per-OS move (never merge).
