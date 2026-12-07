@@ -11,6 +11,7 @@ import dev.jdx.cli.render.toJson
 import dev.jdx.cli.service.DoctorEnvironment
 import dev.jdx.cli.service.DoctorService
 import dev.jdx.cli.service.exitCodeFor
+import dev.jdx.core.render.ErrorResult
 import dev.jdx.core.render.JsonEscape
 import dev.jdx.core.rpc.RPC_VERSION
 import dev.jdx.core.rpc.RpcCommand
@@ -191,13 +192,22 @@ class BatchCommand(
                         val report = doctorService.probe()
                         report.toJson() to exitCodeFor(report)
                     }
+                    // `diff` and `mappings` read only their own inputs (issue #241): like
+                    // `JdxService.daemonRoots` on MCP/HTTP/daemon, they get empty roots even
+                    // when the batch's roots did not resolve.
+                    RpcCommand.DIFF, RpcCommand.MAPPINGS -> {
+                        val outcome = dispatch(request, JdxService.RootsSpec())
+                        outcome.toJson(request.command.wire) to outcome.exitCode
+                    }
                     else -> when (roots) {
                         is BatchRoots.Ready -> {
                             val outcome = dispatch(request, roots.roots)
                             outcome.toJson(request.command.wire) to outcome.exitCode
                         }
-                        is BatchRoots.Failed ->
-                            roots.outcome.toJson(request.command.wire) to roots.outcome.exitCode
+                        is BatchRoots.Failed -> {
+                            val failure = JdxService.ServiceOutcome.Failure(withQuery(roots.outcome.error, request.query))
+                            failure.toJson(request.command.wire) to failure.exitCode
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -231,6 +241,18 @@ class BatchCommand(
         append(",\"memoryUsedMb\":").append((runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024))
         append("}")
     }
+
+    /** [error] echoing the line's own [query] when it carries none (issue #241). */
+    private fun withQuery(error: ErrorResult, query: String): ErrorResult =
+        if (error.query.isNotEmpty()) {
+            error
+        } else {
+            when (error) {
+                is ErrorResult.NotFound -> error.copy(query = query)
+                is ErrorResult.Ambiguous -> error.copy(query = query)
+                is ErrorResult.Generic -> error.copy(query = query)
+            }
+        }
 
     private sealed interface BatchRoots {
         data class Ready(val roots: JdxService.RootsSpec) : BatchRoots
