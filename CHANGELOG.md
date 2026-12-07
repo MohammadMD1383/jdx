@@ -8,6 +8,16 @@
   other line. Lines that do need roots still get the resolution error, and
   its envelope now echoes the line's own `query` instead of `""`.
 
+- The opt-in edge cache (`JDX_INDEX_CACHE=1`) now covers nested jar-in-jar
+  libraries too (issue #249, part of #5): Fabric `META-INF/jars/`, Forge
+  `META-INF/jarjar/`, Spring Boot `BOOT-INF/lib/` and WAR `WEB-INF/lib/`
+  jars get their own `.edges` / `.supers` files instead of being
+  re-inflated and re-parsed on every `usages`, `callers` and `hierarchy
+  --down` query. Files are keyed by outer jar, nested path and release, and
+  stamped by the nested jar's content (SHA-256), so changing one library is
+  a miss for that library only. Output is byte-identical to the live scan.
+  `jdx cache gc` sweeps them once the outer jar is gone.
+
 - `jdx cache gc` now also sweeps stale `.supers` supertype files (issue
   #246, part of #5), the `hierarchy --down` cache from #242 that lives next
   to the edge files under `<cache-dir>/index/edges/`. Same rules as the

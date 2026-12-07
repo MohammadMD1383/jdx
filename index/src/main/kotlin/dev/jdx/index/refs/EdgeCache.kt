@@ -53,9 +53,12 @@ internal sealed interface ClassEdges {
  * - **Never fails a query.** Cache IO errors (unwritable dir, full disk) drop to the
  *   live scan; writes go to a unique temp file moved into place atomically, so
  *   concurrent daemon queries never observe half a file.
- * - **Not cached.** Class directories (mtime is not a content signal), nested
- *   `META-INF/jars/` libraries, and anything without a regular file behind it — those
- *   keep the live scan.
+ * - **Nested jars** (issue #249). A jar-in-jar library (`META-INF/jars/`, `jarjar/`,
+ *   `BOOT-INF/lib/`, `WEB-INF/lib/`) is keyed by its outer jar's real path, its nested
+ *   path chain and the feature; its header's size/mtime slots hold the nested bytes'
+ *   length and a 64-bit SHA-256 content stamp, so any change to the library is a miss.
+ * - **Not cached.** Class directories (mtime is not a content signal) and anything
+ *   without a regular file behind it — those keep the live scan.
  *
  * Results are identical with and without the cache (the stored list *is* the
  * extractor's output, in its order), which the differential tests pin.
@@ -76,7 +79,21 @@ internal class EdgeCache(internal val dir: Path) {
      */
     fun keyFor(root: ArtifactRoot, release: Int?): Key? = try {
         when {
-            root is NestedJarArtifact -> null
+            root is NestedJarArtifact -> {
+                val outer = root.outerJar
+                if (outer == null || !Files.isRegularFile(outer)) {
+                    null
+                } else {
+                    val feature = release ?: Runtime.version().feature()
+                    // Content-stamped (issue #249): the nested bytes are already in memory, so
+                    // their hash is the validity signal; the outer jar's mtime plays no part.
+                    Key(
+                        identity = "nested\n${outer.toRealPath()}\n${root.nestedChain}\n$feature",
+                        size = root.byteSize,
+                        mtime = root.contentStamp,
+                    )
+                }
+            }
             root.kind == ArtifactKind.BINARY_JAR -> {
                 val jar = root.libraryPath
                 if (jar == null || !Files.isRegularFile(jar)) {
@@ -500,6 +517,9 @@ internal class EdgeCache(internal val dir: Path) {
             val parts = identity.split('\n')
             val source: Path = when (parts.firstOrNull()) {
                 "jar" -> Path.of(parts.getOrElse(1) { "" })
+                // Nested jars (issue #249) are content-stamped: a gone outer jar is stale; otherwise
+                // keep (a changed nested library overwrites its file on the next query).
+                "nested" -> return if (Files.isRegularFile(Path.of(parts.getOrElse(1) { "" }))) null else "source gone"
                 "jrt" -> Path.of(parts.getOrElse(1) { "" }).resolve("lib").resolve("modules")
                 else -> return "unknown identity"
             }

@@ -27,7 +27,22 @@ public class NestedJarArtifact private constructor(
     override val displayName: String,
     private val bytes: ByteArray,
     release: Int?,
+    /** The top-level jar file this nested jar sits in, when it has one (edge-cache identity, issue #249). */
+    internal val outerJar: java.nio.file.Path? = null,
+    /** The `!`-joined nested path chain below [outerJar] (`META-INF/jars/a.jar!META-INF/jars/b.jar`). */
+    internal val nestedChain: String = displayName,
 ) : ArtifactRoot {
+
+    /** Length of the nested jar's bytes (edge-cache validity, issue #249). */
+    internal val byteSize: Long get() = bytes.size.toLong()
+
+    /** 64 bits of the SHA-256 of the nested jar's bytes: changes whenever its content does (issue #249). */
+    internal val contentStamp: Long by lazy {
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+        var v = 0L
+        for (i in 0 until 8) v = (v shl 8) or (digest[i].toLong() and 0xff)
+        v
+    }
 
     private class Entry(
         val method: Int,
@@ -233,9 +248,15 @@ public class NestedJarArtifact private constructor(
         private const val METHOD_DEFLATED = 8
 
         /** Opens [bytes] (a whole nested jar) as a root labelled [label]. */
-        internal fun open(label: String, bytes: ByteArray, release: Int?): NestedJarArtifact =
+        internal fun open(
+            label: String,
+            bytes: ByteArray,
+            release: Int?,
+            outerJar: java.nio.file.Path? = null,
+            nestedChain: String = label,
+        ): NestedJarArtifact =
             try {
-                NestedJarArtifact(label, bytes, release)
+                NestedJarArtifact(label, bytes, release, outerJar, nestedChain)
             } catch (ex: ArtifactReadException) {
                 throw ex
             } catch (ex: Exception) {
@@ -388,7 +409,9 @@ public object NestedJars {
             val label = "${root.displayName}!$path"
             val nested = try {
                 val bytes = root.openResource(path).use { it.readBytes() }
-                NestedJarArtifact.open(label, bytes, release)
+                val outerJar = if (root is NestedJarArtifact) root.outerJar else root.libraryPath
+                val chain = if (root is NestedJarArtifact) "${root.nestedChain}!$path" else path
+                NestedJarArtifact.open(label, bytes, release, outerJar, chain)
             } catch (ex: Exception) {
                 out.add(SkippedNestedJar(label, reasonOf(ex, label)))
                 continue
