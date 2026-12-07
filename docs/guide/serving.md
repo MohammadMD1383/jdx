@@ -162,12 +162,19 @@ costs more than the scan does.
   the class headers only, with the same key, invalidation and CRC check
   ([issue #242](https://github.com/MohammadMD1383/jdx/issues/242)). Only classes that
   can reach the target through those edges are fully parsed. Classes whose header
-  cannot be read, class directories and nested jars keep the live path, so the answer
+  cannot be read and class directories keep the live path, so the answer
   and its warnings do not change. On the test machine,
   `jdx hierarchy java.util.AbstractList --down` (JDK only, 45 subtypes) took about
   3.4 s live, 1.1 s on the first cached run and 0.6 s after that. The JDK's `.supers`
   file is about 2.5 MB.
-- **Not cached yet:** class directories and nested `META-INF/jars/` libraries.
+- **Nested jars too.** Jar-in-jar libraries (`META-INF/jars/`, `META-INF/jarjar/`,
+  `BOOT-INF/lib/`, `WEB-INF/lib/`) get their own `.edges` and `.supers` files
+  ([issue #249](https://github.com/MohammadMD1383/jdx/issues/249)). Each is keyed by the
+  outer jar's real path, the nested path (`META-INF/jars/a.jar!META-INF/jars/b.jar` when
+  nested twice) and the release. Validity comes from the nested jar's own bytes (length
+  plus a SHA-256 content stamp), so editing one library inside a mod is a miss for that
+  library only. `cache gc` deletes them once the outer jar is gone.
+- **Not cached yet:** class directories.
   `jdx cache clear` deletes the edge and supertype files. `jdx cache gc` deletes only
   the stale ones, both `.edges` and `.supers`: files whose jar (or JDK) is gone or
   changed, files from a jdx build with another format or extractor, corrupt files and
