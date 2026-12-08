@@ -19,6 +19,8 @@
   such as `String#formatted`. `--json` hits gain `"preview":true` and
   `"finalSince"` only when preview; other hits are unchanged.
 
+## v1.8.13 (2026-12-08)
+
 - New `jdx flow <method>` (issue #288, first slice of #28 dataflow-lite):
   for one method, read from bytecode only, it lists the declared `throws`,
   every `throw` site with the type that reaches it (`new`, a caught
