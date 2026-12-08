@@ -4,18 +4,22 @@ import dev.jdx.core.model.Warning
 import dev.jdx.core.model.WarningCode
 
 /**
- * Reads Tiny v1, Tiny v2 and ProGuard mapping text into one [MappingTable]
+ * Reads Tiny v1, Tiny v2, ProGuard, SRG, TSRG v1 and TSRG v2 mapping text into one [MappingTable]
  * (issue #230, part 1 of #227). Pure string work, no IO. The format is detected
  * from the first non-empty line. A bad line becomes a [WarningCode.MAPPING_LINE_SKIPPED]
  * warning naming its line number; nothing here throws on hostile input.
  *
  * Out of scope and skipped silently: Tiny parameter / local-variable / comment
- * rows, ProGuard inline frames (a member name qualified with another class).
+ * rows, ProGuard inline frames (a member name qualified with another class),
+ * SRG `PK:` package rows, TSRG package rows and TSRG v2 parameter / `static` rows.
  */
 public object MappingReader {
 
     /** ProGuard namespaces: the original (deobfuscated) name and the obfuscated name. */
     public val PROGUARD_NAMESPACES: List<String> = listOf("original", "obfuscated")
+
+    /** SRG and TSRG v1 namespaces: the obfuscated name and the SRG name. */
+    public val SRG_NAMESPACES: List<String> = listOf("obf", "srg")
 
     /** Detects the format from the header line and parses [text]. */
     public fun parse(text: String): MappingParseResult {
@@ -26,9 +30,12 @@ public object MappingReader {
         return when {
             header.startsWith("tiny\t") -> parseTinyV2(lines, first)
             header.startsWith("v1\t") -> parseTinyV1(lines, first)
+            header.startsWith("tsrg2 ") -> parseTsrgV2(lines, first)
+            SRG_ROW.containsMatchIn(header) -> MappingParseResult.Ok(parseSrg(lines))
             looksLikeProguard(lines) -> MappingParseResult.Ok(parseProguard(lines))
+            looksLikeTsrgV1(header, lines) -> MappingParseResult.Ok(parseTsrgV1(lines))
             else -> MappingParseResult.Unrecognized(
-                "not a Tiny v1, Tiny v2 or ProGuard mapping file (first line: '${header.take(60)}')",
+                "not a Tiny v1, Tiny v2, ProGuard, SRG or TSRG mapping file (first line: '${header.take(60)}')",
             )
         }
     }
@@ -235,6 +242,144 @@ public object MappingReader {
     }
 
     private fun internal(name: String): String = name.replace('.', '/')
+
+    // -- SRG --------------------------------------------------------------------
+
+    private val SRG_ROW = Regex("""^(PK|CL|FD|MD): """)
+
+    /** Splits `owner/name` at the last `/`; null when there is no owner or no name. */
+    private fun ownerAndName(path: String): Pair<String, String>? {
+        val slash = path.lastIndexOf('/')
+        if (slash <= 0 || slash == path.length - 1) return null
+        return path.substring(0, slash) to path.substring(slash + 1)
+    }
+
+    private fun parseSrg(lines: List<String>): MappingTable {
+        val warnings = mutableListOf<Warning>()
+        val byName = linkedMapOf<String, ClassBuilder>()
+        fun owner(obf: String, srg: String?): ClassBuilder =
+            byName.getOrPut(obf) { ClassBuilder(listOf(obf, srg)) }
+        for ((index, raw) in lines.withIndex()) {
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#")) continue
+            val lineNo = index + 1
+            val tag = line.substringBefore(':')
+            val cols = line.substringAfter(": ", "").split(' ').filter { it.isNotEmpty() }
+            when (tag) {
+                "PK" -> Unit // package rename: not read
+                "CL" -> {
+                    if (cols.size != 2) {
+                        warnings += skipped(lineNo, "CL row needs 'obf srg', found ${cols.size} names")
+                        continue
+                    }
+                    val existing = byName[cols[0]]
+                    if (existing == null) byName[cols[0]] = ClassBuilder(listOf(cols[0], cols[1])) else existing.names = listOf(cols[0], cols[1])
+                }
+                "FD" -> {
+                    // `FD: a/b c/d` or XSRG `FD: a/b I c/d I`
+                    val (from, to, desc) = when (cols.size) {
+                        2 -> Triple(cols[0], cols[1], "")
+                        4 -> Triple(cols[0], cols[2], cols[1])
+                        else -> {
+                            warnings += skipped(lineNo, "FD row needs 'obfOwner/name srgOwner/name' (or the XSRG form with descriptors)")
+                            continue
+                        }
+                    }
+                    val a = ownerAndName(from)
+                    val b = ownerAndName(to)
+                    if (a == null || b == null) {
+                        warnings += skipped(lineNo, "FD row names must be 'owner/name'")
+                        continue
+                    }
+                    owner(a.first, b.first).add(MappedMember(MemberKind.FIELD, desc, listOf(a.second, b.second)))
+                }
+                "MD" -> {
+                    val a = cols.getOrNull(0)?.let(::ownerAndName)
+                    val b = cols.getOrNull(2)?.let(::ownerAndName)
+                    if (cols.size != 4 || a == null || b == null || !cols[1].startsWith("(")) {
+                        warnings += skipped(lineNo, "MD row needs 'obfOwner/name (desc) srgOwner/name (desc)'")
+                        continue
+                    }
+                    owner(a.first, b.first).add(MappedMember(MemberKind.METHOD, cols[1], listOf(a.second, b.second)))
+                }
+                else -> warnings += skipped(lineNo, "unknown row '${tag.take(20)}'")
+            }
+        }
+        return MappingTable(MappingFormat.SRG, SRG_NAMESPACES, byName.values.map { it.build() }, warnings)
+    }
+
+    // -- TSRG v1 / v2 -----------------------------------------------------------
+
+    private val TSRG_V1_CLASS = Regex("""^[^\s#]\S* \S+$""")
+
+    /** `a net/x/Foo` first, and at least one tab-indented member row (so two stray words are not TSRG). */
+    private fun looksLikeTsrgV1(header: String, lines: List<String>): Boolean =
+        TSRG_V1_CLASS.matches(header) && lines.any { it.startsWith("\t") && !it.startsWith("\t\t") && it.isNotBlank() }
+
+    private fun parseTsrgV1(lines: List<String>): MappingTable {
+        val (classes, warnings) = parseTsrgBody(lines, 0, 2)
+        return MappingTable(MappingFormat.TSRG_V1, SRG_NAMESPACES, classes, warnings)
+    }
+
+    private fun parseTsrgV2(lines: List<String>, headerIndex: Int): MappingParseResult {
+        val namespaces = lines[headerIndex].trim().split(' ').filter { it.isNotEmpty() }.drop(1)
+        if (namespaces.size < 2 || namespaces.toSet().size != namespaces.size) {
+            return MappingParseResult.Unrecognized(
+                "unsupported TSRG v2 header (expected 'tsrg2 <namespace> <namespace>...')",
+            )
+        }
+        val (classes, warnings) = parseTsrgBody(lines, headerIndex + 1, namespaces.size)
+        return MappingParseResult.Ok(MappingTable(MappingFormat.TSRG_V2, namespaces, classes, warnings))
+    }
+
+    /**
+     * TSRG class rows (no indent, [n] names), member rows (one tab, or leading
+     * spaces: [n] names = field, name + descriptor + n-1 names = method or
+     * typed field). Deeper rows (TSRG v2 parameters, `static`) are skipped, as are
+     * package rows (`a/ net/minecraft/`).
+     */
+    private fun parseTsrgBody(lines: List<String>, start: Int, n: Int): Pair<List<MappedClass>, List<Warning>> {
+        val warnings = mutableListOf<Warning>()
+        val classes = mutableListOf<ClassBuilder>()
+        var current: ClassBuilder? = null
+        for (index in start until lines.size) {
+            val line = lines[index].trimEnd()
+            if (line.isBlank() || line.trimStart().startsWith("#")) continue
+            val lineNo = index + 1
+            val indent = line.takeWhile { it == '\t' }.length
+                .let { tabs -> if (tabs == 0 && line.startsWith(" ")) 1 else tabs }
+            if (indent >= 2) continue
+            val cols = line.trim().split(' ', '\t').filter { it.isNotEmpty() }
+            if (indent == 0) {
+                if (cols.size == n && cols.all { it.endsWith("/") }) {
+                    current = null // package row
+                    continue
+                }
+                current = if (cols.size != n) {
+                    warnings += skipped(lineNo, "class row needs $n names, found ${cols.size}")
+                    null
+                } else {
+                    ClassBuilder(cols).also { classes += it }
+                }
+                continue
+            }
+            val owner = current
+            if (owner == null) {
+                warnings += skipped(lineNo, "member row without a readable class row above it")
+                continue
+            }
+            when {
+                cols.size == n -> owner.add(MappedMember(MemberKind.FIELD, "", cols))
+                cols.size == n + 1 -> {
+                    val desc = cols[1]
+                    val kind = if (desc.startsWith("(")) MemberKind.METHOD else MemberKind.FIELD
+                    owner.add(MappedMember(kind, desc, listOf(cols[0]) + cols.drop(2)))
+                }
+                else -> warnings += skipped(lineNo, "member row needs $n names (a method also its descriptor), found ${cols.size}")
+            }
+        }
+        return classes.map { it.build() } to warnings
+    }
 
     // -- shared -----------------------------------------------------------------
 

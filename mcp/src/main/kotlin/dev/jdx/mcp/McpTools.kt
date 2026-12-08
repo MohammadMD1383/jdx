@@ -1234,8 +1234,9 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
         title = "Look a name up in a mapping file",
         description = paragraph(
             """
-            Returns one name in every namespace of a Tiny v2, Tiny v1 or ProGuard mapping file (Yarn
-            mappings.tiny, Fabric intermediary, Mojang client.txt), for example official bsr,
+            Returns one name in every namespace of a Tiny v2, Tiny v1, ProGuard, SRG, TSRG v1 or TSRG
+            v2 mapping file (Yarn mappings.tiny, Fabric intermediary, Mojang client.txt, Forge/MCP
+            joined.srg or joined.tsrg), for example official bsr,
             intermediary net.minecraft.class_1297 and named net.minecraft.entity.Entity. query is a
             class (dotted, slashed or Outer${'$'}Inner), Class#member for every overload, or a bare simple
             class or member name, matched in any namespace unless from names one. Each match carries
@@ -1255,8 +1256,8 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
             ),
             stringParam(
                 name = "mappings",
-                description = "Path to the mapping file on the server's machine: Tiny v1, Tiny v2 or " +
-                    "ProGuard, detected from the first line. Prefer an absolute path.",
+                description = "Path to the mapping file on the server's machine: Tiny v1, Tiny v2, " +
+                    "ProGuard, SRG or TSRG, detected from the first line. Prefer an absolute path.",
                 required = true,
                 examples = listOf("/home/me/.gradle/caches/fabric-loom/1.21.1/mappings.tiny", "client.txt"),
             ),

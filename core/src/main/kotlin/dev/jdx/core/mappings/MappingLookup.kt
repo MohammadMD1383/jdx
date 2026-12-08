@@ -126,8 +126,9 @@ public data class MappingLookupError(public val message: String)
  *   (`class_1297`, `Entity`), plus fields and methods named `name`.
  *
  * [to] limits the printed namespaces to that one and heads each match with it;
- * otherwise every namespace prints, headed by the last namespace for Tiny files
- * (usually `named`) and by `original` for ProGuard files.
+ * otherwise every namespace prints, headed by the last namespace for Tiny, SRG
+ * and TSRG v1 files (usually `named` / `srg`), the last one other than `id` for
+ * TSRG v2 files, and by `original` for ProGuard files.
  */
 public object MappingLookup {
 
@@ -188,11 +189,18 @@ public object MappingLookup {
             format = table.format,
             namespaces = table.namespaces,
             shownNamespaces = shownNamespaces,
-            labelNamespace = to ?: if (table.format == MappingFormat.PROGUARD) table.namespaces.first() else table.namespaces.last(),
+            labelNamespace = to ?: defaultLabel(table),
             matches = shown,
             truncation = truncation,
             warnings = table.warnings,
         ) to null
+    }
+
+    /** ProGuard: `original`; TSRG v2: the last namespace that is not the numeric `id`; otherwise the last. */
+    private fun defaultLabel(table: MappingTable): String = when (table.format) {
+        MappingFormat.PROGUARD -> table.namespaces.first()
+        MappingFormat.TSRG_V2 -> table.namespaces.lastOrNull { it != "id" } ?: table.namespaces.last()
+        else -> table.namespaces.last()
     }
 
     private fun dotted(internal: String): String = internal.replace('/', '.')
@@ -209,7 +217,7 @@ public object MappingLookup {
             val name = member.names[i]?.let { n ->
                 if (member.kind == MemberKind.FIELD) "$owner#$n" else "$owner#$n(${parameterText(desc)})"
             }
-            NamespaceName(ns, name, desc)
+            NamespaceName(ns, name, desc.ifEmpty { null }) // "" = the file gives no descriptor
         }
         val kind = if (member.kind == MemberKind.FIELD) MatchKind.FIELD else MatchKind.METHOD
         return MappingMatch(kind, names) to (cls.names[0] + "#" + member.names[0] + member.descriptor)

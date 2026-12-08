@@ -80,11 +80,11 @@ and is the only way a successful diff exits non-zero (see the exit-code table). 
 no workspace, no `--jars` and no `--no-daemon`, and is answered by the MCP tool
 `jdx_diff` and `GET /v1/diff?query=<old>&new=<new>` with identical bytes.
 
-## Mappings: Tiny and ProGuard name lookup
+## Mappings: Tiny, ProGuard, SRG and TSRG name lookup
 
 | Command | Purpose | Key flags / notes |
 |---|---|---|
-| `jdx mappings <name> --mappings FILE` | Name in every namespace of a mapping file | Tiny v2, Tiny v1 or ProGuard (Mojang `client.txt`), detected from the first line. `<name>` is a class (`net.minecraft.class_1297`, `a/b/C`, `Outer$Inner`), `Class#member` (every overload), or a bare simple class or member name, matched in any namespace. `--from NS` matches in one namespace only, `--to NS` prints one namespace only, `--limit` (50), `--json`. No classpath, no network, nothing remapped. Also the MCP tool `jdx_mappings` and `GET /v1/mappings?query=…&mappings=FILE` (no workspace needed, issue #227); the CLI itself never forwards to a daemon. Exits 1 on no match, 3 on an unknown namespace or missing file, 5 on an unreadable or unrecognised file. See [Mapping files](guide/mappings.md). |
+| `jdx mappings <name> --mappings FILE` | Name in every namespace of a mapping file | Tiny v2, Tiny v1, ProGuard (Mojang `client.txt`), SRG/XSRG or TSRG v1/v2 (Forge/MCP `joined.srg`, `joined.tsrg`; issue #261), detected from the first line. `<name>` is a class (`net.minecraft.class_1297`, `a/b/C`, `Outer$Inner`), `Class#member` (every overload), or a bare simple class or member name, matched in any namespace. `--from NS` matches in one namespace only, `--to NS` prints one namespace only, `--limit` (50), `--json`. No classpath, no network, nothing remapped. Also the MCP tool `jdx_mappings` and `GET /v1/mappings?query=…&mappings=FILE` (no workspace needed, issue #227); the CLI itself never forwards to a daemon. Exits 1 on no match, 3 on an unknown namespace or missing file, 5 on an unreadable or unrecognised file. See [Mapping files](guide/mappings.md). |
 
 ## Environment and maintenance
 

@@ -17,7 +17,7 @@ import kotlin.system.exitProcess
 
 /**
  * `jdx mappings <name> --mappings FILE` (issue #230, part 1 of #227). A thin
- * adapter (D-004): [MappingService] reads the Tiny v1 / Tiny v2 / ProGuard
+ * adapter (D-004): [MappingService] reads the Tiny v1 / Tiny v2 / ProGuard / SRG / TSRG
  * file and looks the name up; this class parses flags, prints, and exits.
  * In-process only: no classpath, no daemon, no network. The same lookup is the
  * `mappings` wire command and the `jdx_mappings` MCP tool (issue #227).
@@ -26,8 +26,8 @@ class MappingsCommand(
     private val terminate: (Int) -> Nothing = ::exitProcess,
 ) : CoreCliktCommand(name = "mappings") {
     override fun help(context: Context): String =
-        "Look a class, Class#member or bare name up in a Tiny v1, Tiny v2 or " +
-            "ProGuard mapping file and print its name in every namespace " +
+        "Look a class, Class#member or bare name up in a Tiny v1, Tiny v2, " +
+            "ProGuard, SRG, TSRG v1 or TSRG v2 mapping file and print its name in every namespace " +
             "(for example official, intermediary and named). The name is " +
             "matched in any namespace; --from limits matching to one, --to " +
             "prints only one. Reads the file only: no classpath, no network. " +
@@ -40,7 +40,7 @@ class MappingsCommand(
 
     private val mappings by option(
         "--mappings",
-        help = "The mapping file: Tiny v1, Tiny v2 or ProGuard (detected from the first line).",
+        help = "The mapping file: Tiny v1, Tiny v2, ProGuard, SRG or TSRG (detected from the first line).",
     ).required()
 
     private val from by option(

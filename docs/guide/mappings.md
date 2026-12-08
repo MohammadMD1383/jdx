@@ -22,8 +22,25 @@ The docs build has no mapping file, so the examples on this page are bash blocks
 | Tiny v2 (Yarn, Fabric intermediary) | `tiny 2 0 official intermediary named` (tab-separated) | as declared in the header |
 | Tiny v1 (older Yarn and intermediary files) | `v1 official intermediary named` (tab-separated) | as declared in the header |
 | ProGuard (Mojang `client.txt` / `server.txt`, R8, ProGuard) | `a.b.C -> x:` | `original`, `obfuscated` |
+| SRG (older Forge / MCP `joined.srg`, also XSRG) | `CL: a net/minecraft/world/Entity` (or `PK:` / `FD:` / `MD:`) | `obf`, `srg` |
+| TSRG v1 (Forge / MCPConfig `joined.tsrg`) | `a net/minecraft/world/Entity`, then tab-indented member rows | `obf`, `srg` |
+| TSRG v2 (MCPConfig, NeoForge) | `tsrg2 obf srg id` | as declared in the header |
 
-The format is detected from the first line. Pass the `.tiny` file itself: unzip `mappings/mappings.tiny` from a Yarn jar first. Classes, fields and methods are read. Tiny parameter, local-variable and comment rows are not, and neither are ProGuard inline frames (a method row qualified with another class). SRG and TSRG are not read yet.
+The format is detected from the first line. Pass the `.tiny` file itself: unzip `mappings/mappings.tiny` from a Yarn jar first. Classes, fields and methods are read. Tiny parameter, local-variable and comment rows are not, and neither are ProGuard inline frames (a method row qualified with another class), SRG `PK:` package rows, TSRG package rows or TSRG v2 parameter and `static` rows. SRG and TSRG v1 field rows carry no type, so a field from them has `descriptor: null` in `--json`; TSRG v2 matches are headed by the last namespace other than `id` (usually `srg`).
+
+```bash
+jdx mappings func_70071_h_ --mappings joined.srg
+```
+
+```text
+mappings matching 'func_70071_h_'
+method net.minecraft.world.Entity#func_70071_h_()
+  obf  a#a()
+  srg  net.minecraft.world.Entity#func_70071_h_()
+source: joined.srg (srg: obf, srg)
+```
+
+The SRG and TSRG readers were added in [#261](https://github.com/MohammadMD1383/jdx/issues/261); the example above uses a small hand-written file.
 
 ## Intermediary to named
 
@@ -106,7 +123,7 @@ Matches are sorted (classes, then fields, then methods), capped at `--limit` (50
 | `0` | at least one match |
 | `1` | nothing matched |
 | `3` | usage error: no such file, unknown `--from` / `--to` namespace, negative `--limit` |
-| `5` | the file is not UTF-8 text, or not a Tiny v1, Tiny v2 or ProGuard file |
+| `5` | the file is not UTF-8 text, or not a Tiny v1, Tiny v2, ProGuard, SRG or TSRG file |
 
 ## From an agent or over HTTP
 
@@ -124,4 +141,4 @@ curl 'http://127.0.0.1:7070/v1/mappings?query=class_1297&mappings=/home/me/mappi
 
 ## What it does not do yet
 
-`jdx mappings` looks names up. It does not remap anything: `show`, `members`, `usages` and the other commands still answer in the names stored in the jar you pass, so pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). A `--mappings` flag on the query commands and SRG/TSRG are tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).
+`jdx mappings` looks names up. It does not remap anything: `show`, `members`, `usages` and the other commands still answer in the names stored in the jar you pass, so pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). A `--mappings` flag on the query commands is tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).

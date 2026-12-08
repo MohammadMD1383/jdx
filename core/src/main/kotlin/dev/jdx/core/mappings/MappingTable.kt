@@ -12,6 +12,15 @@ public enum class MappingFormat(public val label: String) {
 
     /** ProGuard / R8 / Mojang: `a.b.C -> x:` class rows, indented member rows. */
     PROGUARD("proguard"),
+
+    /** Forge/MCP SRG: `PK:` / `CL:` / `FD:` / `MD:` rows (issue #261). */
+    SRG("srg"),
+
+    /** Forge/MCP TSRG v1: `a net/x/Foo` class rows, tab-indented member rows (issue #261). */
+    TSRG_V1("tsrg v1"),
+
+    /** Forge/MCP TSRG v2: `tsrg2 <ns...>` header, tab-indented member rows (issue #261). */
+    TSRG_V2("tsrg v2"),
 }
 
 /** Whether a [MappedMember] is a field or a method. */
@@ -19,7 +28,7 @@ public enum class MemberKind { FIELD, METHOD }
 
 /**
  * One field or method. [descriptor] is the JVM descriptor in the table's first
- * namespace; [names] has one entry per namespace, `null` where the file gives no
+ * namespace, or `""` for a field whose file gives no descriptor (SRG, TSRG v1); [names] has one entry per namespace, `null` where the file gives no
  * name in that namespace (never a guess). `names[0]` is never null.
  */
 public data class MappedMember(

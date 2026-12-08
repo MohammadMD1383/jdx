@@ -73,7 +73,10 @@ class MappingReaderPropertyTest {
 
     @Test
     fun `damaged mapping text never throws`(): Unit = runBlocking {
-        val samples = listOf(TINY_V2_SAMPLE, PROGUARD_SAMPLE, tabs("v1|a|b|c", "CLASS|a|b|c", "FIELD|a|I|x|y|z"))
+        val samples = listOf(
+            TINY_V2_SAMPLE, PROGUARD_SAMPLE, tabs("v1|a|b|c", "CLASS|a|b|c", "FIELD|a|I|x|y|z"),
+            SRG_SAMPLE, TSRG_V1_SAMPLE, TSRG_V2_SAMPLE,
+        )
         val junk = listOf("", "\t", "\n", "\r", " -> ", ":", "(", ")", ";", "L", "[", "\\", "c\t", "#", "1:2:")
         checkAll(
             JDX_PROPERTY_ITERATIONS,
@@ -88,6 +91,10 @@ class MappingReaderPropertyTest {
             when (val result = MappingReader.parse(text)) {
                 is MappingParseResult.Ok -> {
                     val table = result.table
+                    for (cls in table.classes) {
+                        assert(cls.names.size == table.namespaces.size && cls.names[0] != null) { "bad class $cls" }
+                        for (m in cls.fields + cls.methods) assert(m.names.size == table.namespaces.size && m.names[0] != null) { "bad member $m" }
+                    }
                     for (ns in table.namespaces.indices) {
                         for (cls in table.classes) {
                             for (m in cls.fields + cls.methods) {
