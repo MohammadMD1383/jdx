@@ -139,6 +139,28 @@ curl 'http://127.0.0.1:7070/v1/mappings?query=class_1297&mappings=/home/me/mappi
 
 `from`, `to` and `limit` work like the CLI flags. The path is read on the server's machine, and a relative path resolves against the server's working directory, so pass an absolute one. Like `jdx_diff`, it needs no workspace and takes no `jars`, `coord` or `discover`.
 
+## Query a jar with names from another namespace
+
+`jdx show` and `jdx members` take `--mappings FILE` ([#264](https://github.com/MohammadMD1383/jdx/issues/264)). Type the class in whichever namespace you know, and jdx finds it in a jar that uses another one. For example, a Yarn name against an intermediary jar:
+
+```bash
+jdx show net.minecraft.entity.Entity --jars minecraft-intermediary.jar --mappings mappings.tiny
+```
+
+```text
+mapped: net.minecraft.entity.Entity (named) -> net.minecraft.class_1297 (intermediary) via mappings.tiny (tiny v2)
+class net.minecraft.class_1297
+...
+```
+
+The rule is to accept any spelling and print the jar's own name:
+
+- jdx first tries the ref as you typed it. Only if the jar does not have that type (exit 1) does it try the names the file gives in its other namespaces, in file order. The first one the jar has is used.
+- The ref can be in any namespace the file declares. `.`, `/` and `$` all work as separators, and a bare simple name (`Entity`) matches the simple name in any namespace.
+- The answer uses the names stored in the jar. The `mapped:` line above it names the ref you typed, the jar's name, both namespaces and the mapping file. `--json` adds a top-level `mapping` object (`file`, `format`, `from` and `to`, each with `namespace` and `name`), and the envelope's `query` is the name that was looked up.
+- A short name that matches more than one type (exit 2) and usage errors are not retried. A missing mapping file exits 3, and an unreadable or unrecognised one exits 5, before any lookup.
+- With `--mappings`, the query runs in-process and is never sent to the daemon.
+
 ## What it does not do yet
 
-`jdx mappings` looks names up. It does not remap anything: `show`, `members`, `usages` and the other commands still answer in the names stored in the jar you pass, so pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). A `--mappings` flag on the query commands is tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).
+Only type refs are translated, and only on `show` and `members`. Member names in the output, `usages` and the other commands, MCP and HTTP parameters, and daemon forwarding still answer in the jar's own names. Until those land, pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). The remaining work is tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).

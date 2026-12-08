@@ -5,6 +5,7 @@ import dev.jdx.core.mappings.MappingListing
 import dev.jdx.core.mappings.MappingLookup
 import dev.jdx.core.mappings.MappingParseResult
 import dev.jdx.core.mappings.MappingReader
+import dev.jdx.core.mappings.MappingTable
 import dev.jdx.core.render.ErrorResult
 import java.io.IOException
 import java.nio.charset.CharacterCodingException
@@ -52,6 +53,30 @@ public object MappingService {
         fun fail(code: Int, message: String) = Outcome.Failure(ErrorResult.generic(query, code, message))
         if (limit < 0) return fail(3, "usage error: --limit must be >= 0, got $limit")
         if (query.isBlank()) return fail(3, "usage error: the name to look up is empty")
+        val table = when (val read = readTable(query, mappingFile)) {
+            is TableOrFailure.Ok -> read.table
+            is TableOrFailure.Failed -> return Outcome.Failure(read.error)
+        }
+        val (listing, error) = MappingLookup.lookup(
+            table = table,
+            file = mappingFile.fileName.toString(),
+            query = query,
+            from = from,
+            to = to,
+            limit = limit,
+        )
+        return if (listing != null) Outcome.Found(listing) else fail(3, error!!.message)
+    }
+
+    /** A parsed mapping file, or the error (exit 3 missing, 5 unreadable) explaining why not. */
+    public sealed interface TableOrFailure {
+        public data class Ok(public val table: MappingTable) : TableOrFailure
+        public data class Failed(public val error: ErrorResult) : TableOrFailure
+    }
+
+    /** Reads and parses [mappingFile]; errors name [query] as `jdx mappings` does. */
+    public fun readTable(query: String, mappingFile: Path): TableOrFailure {
+        fun fail(code: Int, message: String) = TableOrFailure.Failed(ErrorResult.generic(query, code, message))
         if (!Files.isRegularFile(mappingFile)) {
             return fail(3, "usage error: mapping file not found: $mappingFile")
         }
@@ -67,19 +92,10 @@ public object MappingService {
         } catch (e: IOException) {
             return fail(5, "artifact read error: cannot read ${mappingFile.fileName}: ${e.message}")
         }
-        val table = when (val parsed = MappingReader.parse(text)) {
-            is MappingParseResult.Ok -> parsed.table
+        return when (val parsed = MappingReader.parse(text)) {
+            is MappingParseResult.Ok -> TableOrFailure.Ok(parsed.table)
             is MappingParseResult.Unrecognized ->
-                return fail(5, "artifact read error: ${mappingFile.fileName}: ${parsed.message}")
+                fail(5, "artifact read error: ${mappingFile.fileName}: ${parsed.message}")
         }
-        val (listing, error) = MappingLookup.lookup(
-            table = table,
-            file = mappingFile.fileName.toString(),
-            query = query,
-            from = from,
-            to = to,
-            limit = limit,
-        )
-        return if (listing != null) Outcome.Found(listing) else fail(3, error!!.message)
     }
 }

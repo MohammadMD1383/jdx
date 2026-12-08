@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `jdx show` and `jdx members` take `--mappings FILE` (issue #264, part of
+  #24). A type typed in another namespace of a Tiny, ProGuard or SRG/TSRG
+  file is found in the jar you pass. For example, `net.minecraft.entity.Entity`
+  finds `net.minecraft.class_1297` in an intermediary jar. The ref is tried as
+  typed first, then the file's other names in file order. The answer uses the
+  jar's own names, under a `mapped: <typed> (<ns>) -> <jar name> (<ns>) via
+  <file>` line, and `--json` gains a `mapping` object. Queries with
+  `--mappings` run in-process and are not sent to the daemon.
+
 - Docs: `docs/guide/serving.md` now lists measured Minecraft-scale numbers
   (issue #263, part of #5): `jdx bench --include-usages` on the vanilla 1.21.1
   client jar (8,269 classes) with and without the JDK, and `usages` /
