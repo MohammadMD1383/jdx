@@ -575,6 +575,7 @@ class UsagesServiceTest {
         val outcome = JdxService.usages("u.App", caseRoots())
         outcome.exitCode shouldBe 1
         textOf(outcome) shouldContain "no usages of 'u.App'"
+        ((outcome as JdxService.ServiceOutcome.Failure).error as dev.jdx.core.render.ErrorResult.NotFound).targetResolved shouldBe true
     }
 
     @Test

@@ -70,6 +70,7 @@ class CallsServiceTest {
         val outcome = calls("c.Lib#greet(java.lang.String)")
         outcome.exitCode shouldBe 1
         textOf(outcome) shouldContain "no calls from 'c.Lib#greet'"
+        ((outcome as JdxService.ServiceOutcome.Failure).error as dev.jdx.core.render.ErrorResult.NotFound).targetResolved shouldBe true
     }
 
     @Test

@@ -8,6 +8,7 @@ import dev.jdx.index.service.JdxService
 import dev.jdx.index.workspace.InMemoryWorkspaceStore
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import org.junit.jupiter.api.Test
@@ -175,7 +176,12 @@ class CallCommandsTest {
         depthRun.output shouldContain "--depth must be >= 1"
     }
 
-    private fun runMapped(direction: CallDirection, args: List<String>, seen: MutableList<String>): Run {
+    private fun runMapped(
+        direction: CallDirection,
+        args: List<String>,
+        seen: MutableList<String>,
+        emptyTarget: Boolean = false,
+    ): Run {
         val file = java.nio.file.Files.createTempFile("jdx-map", ".tiny")
         java.nio.file.Files.writeString(
             file,
@@ -187,7 +193,15 @@ class CallCommandsTest {
             seen += ref
             last = options
             dir shouldBe direction
-            if (ref == "com.example.Lib#greet") callOutcome(ref, direction)
+            if (ref == "com.example.Lib#greet" && emptyTarget) {
+                JdxService.ServiceOutcome.Failure(
+                    dev.jdx.core.render.ErrorResult.notFound(
+                        ref,
+                        detail = "no calls from '$ref' in the workspace",
+                        targetResolved = true,
+                    ),
+                )
+            } else if (ref == "com.example.Lib#greet") callOutcome(ref, direction)
             else JdxService.ServiceOutcome.Failure(dev.jdx.core.render.ErrorResult.notFound(ref))
         }
         val original = System.out
@@ -240,5 +254,16 @@ class CallCommandsTest {
         run.exit shouldBe 0
         seen shouldBe listOf("com.named.Greeter#sayHello", "com.example.Lib#greet")
         run.output shouldContain "mapped: com.named.Greeter#sayHello (named) -> com.example.Lib#greet (intermediary)"
+    }
+
+    @Test
+    fun `calls mappings on a method with no calls says no calls under the mapped line`() {
+        // issue #294: was 'not found: com.named.Greeter#sayHello'
+        val seen = mutableListOf<String>()
+        val run = runMapped(CallDirection.CALLS, listOf("com.named.Greeter#sayHello"), seen, emptyTarget = true)
+        run.exit shouldBe 1
+        run.output shouldContain "mapped: com.named.Greeter#sayHello (named) -> com.example.Lib#greet (intermediary)"
+        run.output shouldContain "no calls from 'com.example.Lib#greet' in the workspace"
+        run.output shouldNotContain "not found: com.named.Greeter#sayHello"
     }
 }

@@ -125,6 +125,7 @@ class CallersServiceTest {
         // The detail names the bare target (the usages convention): the raw
         // query is already in the header line above it.
         textOf(outcome) shouldContain "no callers of 'c.Factory#make'"
+        ((outcome as JdxService.ServiceOutcome.Failure).error as dev.jdx.core.render.ErrorResult.NotFound).targetResolved shouldBe true
     }
 
     // -- rejections -------------------------------------------------------------

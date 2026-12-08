@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `--mappings` no longer hides an empty answer behind `not found: <typed
+  ref>` (issue #294): when the translated target exists but has no calls
+  (or callers, or usages), e.g. `jdx calls` on a Yarn-named getter against an
+  intermediary jar, the answer is `no calls from '<jar name>' in the
+  workspace` under the `mapped:` line (still exit 1; `--json` keeps the error
+  envelope and gains the `mapping` object). A real answer from a later
+  candidate still wins. Same on MCP, HTTP, batch lines and the daemon.
+
 - New `jdx flow <method>` (issue #288, first slice of #28 dataflow-lite):
   for one method, read from bytecode only, it lists the declared `throws`,
   every `throw` site with the type that reaches it (`new`, a caught
