@@ -65,6 +65,7 @@ kotlin-metadata-jvm         = { module = "org.jetbrains.kotlin:kotlin-metadata-j
 asm                         = { module = "org.ow2.asm:asm",                          version.ref = "asm" }
 asm-tree                    = { module = "org.ow2.asm:asm-tree",                     version.ref = "asm" }
 asm-util                    = { module = "org.ow2.asm:asm-util",                     version.ref = "asm" }
+asm-analysis                = { module = "org.ow2.asm:asm-analysis",                 version.ref = "asm" }
 
 javaparser-core             = { module = "com.github.javaparser:javaparser-core",    version.ref = "javaparser" }
 

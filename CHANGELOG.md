@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- New `jdx flow <method>` (issue #288, first slice of #28 dataflow-lite):
+  for one method, read from bytecode only, it lists the declared `throws`,
+  every `throw` site with the type that reaches it (`new`, a caught
+  exception, a parameter, a call result, ...), every value `return` with
+  what can reach it (`null`, `const "zero"`, `param s`, `field Owner#f`,
+  `call java.lang.String#trim()`, ...; `|`-joined when paths merge), and the
+  `try`/`catch` regions, each with `File.java:line`. One method only: values
+  are traced through locals, `dup` and `checkcast`, with no inter-procedural
+  reasoning and no aliasing. Text and `--json`, `--limit`, the usual
+  classpath flags. CLI only for now (runs in-process).
+
 - `--mappings FILE` now works on `jdx hierarchy`, `implementors`,
   `signature`, `doc` and `source` too (issue #284, part of #24): the ref is
   tried as typed, then under its other-namespace names from the file, and

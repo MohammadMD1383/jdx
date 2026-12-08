@@ -451,6 +451,7 @@ class ReferencePages(
             "doc" to "jdx doc 'com.google.gson.Gson#toJson(Object)' --coord $GSON",
             "body" to "jdx body 'com.google.gson.Gson#toJson(Object)' --coord $GSON",
             "source" to "jdx source com.google.gson.JsonNull --lines 17:45 --coord $GSON",
+            "flow" to "jdx flow 'com.google.gson.JsonElement#getAsJsonObject()' --coord $GSON",
             "search" to "jdx search '*TypeAdapter*' --kind class --limit 10 --coord $GSON",
             "resolve" to "jdx resolve JsonParser --coord $GSON",
             "ls" to "jdx ls com.google.gson.stream --coord $GSON",
@@ -479,6 +480,7 @@ class ReferencePages(
             val serving = "MCP, daemon, HTTP & batch" to "docs/serving/"
             listOf("show", "members", "outline", "signature", "doc", "body", "source", "search", "resolve", "ls", "tree", "kotlin")
                 .forEach { put(it, reading) }
+            put("flow", "Reading code" to "docs/reading-code/#where-values-and-exceptions-go-jdx-flow")
             listOf(
                 "usages", "annotated", "hierarchy", "implementors", "callers", "calls", "samples",
                 "literals", "services", "modules", "manifest", "resources",
@@ -530,7 +532,7 @@ class ReferencePages(
          * page links each one with its `jdx help` summary. A command missing here fails the build.
          */
         val COMMAND_GROUPS: List<Pair<String, List<String>>> = listOf(
-            "Read" to listOf("show", "members", "outline", "signature", "doc", "body", "source"),
+            "Read" to listOf("show", "members", "outline", "signature", "doc", "body", "source", "flow"),
             "Search and browse" to listOf("search", "resolve", "ls", "tree"),
             "Graph" to listOf(
                 "usages", "annotated", "hierarchy", "implementors", "callers", "calls",
@@ -610,6 +612,7 @@ class ReferencePages(
             "outline" to listOf("members", "signature", "body"),
             "signature" to listOf("body", "members", "outline"),
             "body" to listOf("signature", "callers", "calls"),
+            "flow" to listOf("body", "calls", "signature"),
             "hierarchy" to listOf("members", "callers", "resolve"),
             "callers" to listOf("calls", "body", "hierarchy"),
             "calls" to listOf("callers", "body", "signature"),
