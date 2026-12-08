@@ -56,6 +56,12 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
   `StringConcatFactory.makeConcatWithConstants` recipes (issue #217; `\u0001`
   kept, plain `\u0002` constants inlined); never throws; empty values
   skipped; first-wins dedup per `(member, kind, value)`.
+  `flow/FlowAnalyzer` (issue #288, slice of #28) — dataflow-lite for `jdx flow`:
+  ASM `Analyzer` + a `SourceInterpreter` whose parameter/handler values carry one
+  reused marker each (a fresh marker per visit never reaches a fixpoint). Traces
+  each `athrow` / value `return` operand back through locals, `dup`/`dup_x1`
+  and `checkcast` to its producer; memoised, depth- and step-bounded, cycles read
+  `unknown`; analyser failures become a `CORRUPT_CLASS` warning, never a throw.
   `refs/EdgeCache` (issue #225, slice 1 of #5) — opt-in (`JDX_INDEX_CACHE=1`)
   per-artifact file of `ReferenceExtractor` output under `<cache-dir>/index/edges/`;
   keyed by jar real path + MR feature (or `java.home` + runtime version for `jrt:/`),

@@ -20,6 +20,7 @@ import dev.jdx.cli.commands.LiteralsCommand
 import dev.jdx.cli.commands.ManifestCommand
 import dev.jdx.cli.commands.MappingsCommand
 import dev.jdx.cli.commands.SinceCommand
+import dev.jdx.cli.commands.FlowCommand
 import dev.jdx.cli.commands.ModulesCommand
 import dev.jdx.cli.commands.ResourcesCommand
 import dev.jdx.cli.commands.ServicesCommand
@@ -164,6 +165,7 @@ internal fun buildRoot(terminate: (Int) -> Unit = { kotlin.system.exitProcess(it
         SourceCommand(),
         SignatureCommand(),
         DocCommand(),
+        FlowCommand(),
         SearchCommand(),
         ResolveCommand(),
         LsCommand(),

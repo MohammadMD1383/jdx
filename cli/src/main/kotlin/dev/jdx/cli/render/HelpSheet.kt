@@ -23,6 +23,7 @@ public val HELP_ROWS: List<HelpRow> = listOf(
     HelpRow("doc <symbol>", "Quick documentation", "jdx doc 'Gson#toJson(Object)'"),
     HelpRow("body <member>", "Open the method", "jdx body 'Gson#toJson(Object)'"),
     HelpRow("source <type>", "Open the file / decompile", "jdx source com.google.gson.Gson"),
+    HelpRow("flow <method>", "Throw sites + values reaching each return (dataflow-lite)", "jdx flow 'JsonElement#getAsJsonObject()'"),
     HelpRow(
         "search <pattern>",
         "Search types/packages/modules (pass --kind method|field for members)",

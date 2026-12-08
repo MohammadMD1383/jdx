@@ -40,6 +40,8 @@ import dev.jdx.core.model.typeNameFromBinaryName
 import dev.jdx.core.ref.SymbolRefParser
 import dev.jdx.core.ref.SymbolRefParseResult
 import dev.jdx.core.ref.SymbolRefPrinter
+import dev.jdx.core.render.buildFlowReport
+import dev.jdx.index.flow.FlowAnalyzer
 import dev.jdx.core.render.BodyBlock
 import dev.jdx.core.render.CallDirection
 import dev.jdx.core.render.CallListing
@@ -453,6 +455,13 @@ public object JdxService {
             override val exitCode: Int = 0
             override fun renderText(color: Boolean): String = block.renderText(color)
             override fun toJson(command: String): String = block.toJson(command)
+        }
+
+        /** Dataflow-lite for one method (`flow`, issue #288) — exit 0. */
+        public data class Flow(val report: dev.jdx.core.render.FlowReport) : ServiceOutcome {
+            override val exitCode: Int = 0
+            override fun renderText(color: Boolean): String = report.renderText(color)
+            override fun toJson(command: String): String = report.toJson(command)
         }
 
         /** Rendered javadoc (`doc`) — exit 0. */
@@ -971,6 +980,79 @@ public object JdxService {
         }
         return try {
             executeSignature(memberRef, rawRef, scopedRoots, options, candidateScope)
+        } catch (e: ArtifactReadException) {
+            failure(5, rawRef, e.message ?: "artifact read error")
+        } catch (e: Exception) {
+            caught(rawRef, e)
+        }
+    }
+
+    /** Options for `flow` (issue #288): [limit] caps exit rows (whole rows, footer names `--limit`). */
+    public data class FlowOptions(
+        public val limit: Int = dev.jdx.core.render.DEFAULT_FLOW_LIMIT,
+    )
+
+    /**
+     * Answers `flow <method>` (issue #288, slice of #28): dataflow-lite for one
+     * method — declared `throws`, every `throw` site with the type that reaches
+     * it, every value `return` with what can reach it, and the `try`/`catch`
+     * regions. Bytecode only ([FlowAnalyzer] over ASM's `Analyzer`; nothing is
+     * loaded, no sources, no decompiler). One method per answer: a name that
+     * matches several overloads exits 2 with every candidate, like `body`.
+     */
+    public fun flow(rawRef: String, roots: RootsSpec, options: FlowOptions = FlowOptions()): ServiceOutcome {
+        if (options.limit < 0) {
+            return failure(3, rawRef, "usage error: --limit must be >= 0, got ${options.limit}")
+        }
+        val parsed = SymbolRefParser.parse(rawRef)
+        if (parsed is SymbolRefParseResult.Failure) {
+            return failure(
+                3,
+                rawRef,
+                "usage error: invalid reference '$rawRef': ${parsed.message} at column ${parsed.position}",
+            )
+        }
+        val memberRef = (parsed as SymbolRefParseResult.Ok).ref as? MemberSymbolRef
+            ?: return failure(
+                3,
+                rawRef,
+                "usage error: flow takes a method reference like 'com.example.Foo#bar(java.lang.String)', got '$rawRef'",
+            )
+        if (roots.jarSpecs.isEmpty() && !roots.includeJdk && memberRef.coordinate == null) {
+            return failure(
+                4,
+                rawRef,
+                "no workspace: no --jars given, no workspace selected (-w <name>, " +
+                    "JDX_WORKSPACE, jdx ws use) and --no-jdk set " +
+                    "(pass --jars <path>, select a workspace, or drop --no-jdk)",
+            )
+        }
+        var scopedRoots = roots
+        var candidateScope: Set<String>? = null
+        val coordinate = memberRef.coordinate
+        if (coordinate != null) {
+            val coordText = "${coordinate.group}:${coordinate.artifact}:${coordinate.version}"
+            val outcome = try {
+                roots.mavenResolve(coordText, roots.allowFetch)
+            } catch (e: Exception) {
+                return failure(6, rawRef, "internal error: coordinate resolution failed: ${e.message ?: e.javaClass.simpleName}")
+            }
+            val artifact = when (outcome) {
+                is MavenResolver.Outcome.Resolved -> outcome.artifact
+                is MavenResolver.Outcome.Unresolved -> return failure(5, rawRef, "artifact read error: ${outcome.message}")
+            }
+            val scope = try {
+                ArtifactLoader.open(artifact.binaryJar, release = roots.release).use { root -> root.classEntryPaths().map(::entryToBinary).toSet() }
+            } catch (e: ArtifactReadException) {
+                return failure(5, rawRef, e.message ?: "artifact read error")
+            } catch (e: Exception) {
+                return caught(rawRef, e)
+            }
+            scopedRoots = roots.copy(jarSpecs = listOf(artifact.binaryJar.toString()) + roots.jarSpecs)
+            candidateScope = scope
+        }
+        return try {
+            executeFlow(memberRef, rawRef, scopedRoots, options, candidateScope)
         } catch (e: ArtifactReadException) {
             failure(5, rawRef, e.message ?: "artifact read error")
         } catch (e: Exception) {
@@ -6689,6 +6771,98 @@ public object JdxService {
                     ),
                     warnings = warnings.sortedBy { it.code },
                     maxSignatures = options.maxSignatures,
+                ),
+            )
+        } finally {
+            opened.forEach { it.root.close() }
+        }
+    }
+
+    private fun executeFlow(
+        memberRef: MemberSymbolRef,
+        rawRef: String,
+        roots: RootsSpec,
+        options: FlowOptions,
+        candidateScope: Set<String>?,
+    ): ServiceOutcome {
+        val declaring = memberRef.declaringType as? TypeName.ClassType
+            ?: return failure(3, rawRef, "usage error: flow takes a class method, got '$rawRef'")
+        if (memberRef.name == "<clinit>") {
+            return failure(3, rawRef, "usage error: flow does not read static initialisers yet: '$rawRef'")
+        }
+        val opened = openRoots(roots)
+        try {
+            val providers = mutableMapOf<String, MutableList<Int>>()
+            opened.forEachIndexed { index, open ->
+                for (binary in open.root.classEntryPaths().map(::entryToBinary)) providers.getOrPut(binary) { mutableListOf() }.add(index)
+            }
+            val candidates = matchCandidates(declaring, candidateScope ?: providers.keys)
+            if (candidates.isEmpty()) {
+                val suggestions = suggestSimilar(declaring.simpleName, providers.keys)
+                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestions, detail = gameJarHint(declaring.packageName)))
+            }
+            if (candidates.size > 1) return ServiceOutcome.Failure(ErrorResult.ambiguous(rawRef, candidates))
+            val binary = candidates.single()
+            val winner = providers.getValue(binary).first()
+            val warnings = mutableListOf<Warning>()
+            warnings.addAll(roots.extraWarnings)
+            for (open in opened) warnings.addAll(open.root.warnings)
+            val extraProviders = providers.getValue(binary).drop(1)
+            if (extraProviders.isNotEmpty()) {
+                val names = listOf(winner).plus(extraProviders).map { rootLabel(opened[it], binary) }
+                warnings.add(
+                    Warning(
+                        code = WarningCode.DUPLICATE_FQN,
+                        message = "$binary is provided by ${names.joinToString(", ")}; showing ${names.first()} (classpath order)",
+                        subject = binary,
+                    ),
+                )
+            }
+            val workspace = Workspace(opened, providers, warnings)
+            val target = workspace.load(binary)
+                ?: return failure(5, rawRef, "artifact read error: $binary in ${rootLabel(opened[winner], binary)} cannot be parsed")
+            // JVM-exact matching: flow reads one JVM method, so Kotlin property
+            // folding must not turn a getter query into a property.
+            val all = matchBytecodeMembers(target, memberRef, jvmView = false)
+            if (all.isNotEmpty() && all.none { it is BytecodeMember.Method }) {
+                return failure(
+                    3,
+                    rawRef,
+                    "usage error: flow takes a method, got a field or property '$rawRef' (jdx signature shows it)",
+                )
+            }
+            val methods = all.filterIsInstance<BytecodeMember.Method>()
+            val visible = methods.filter { !isSyntheticMember(it) }.ifEmpty { methods }
+            if (visible.isEmpty()) {
+                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestSimilarMember(target, memberRef.name, jvmView = false)))
+            }
+            if (visible.size > 1) {
+                return ServiceOutcome.Failure(ErrorResult.ambiguous(rawRef, canonicalMemberRefs(target, visible)))
+            }
+            val match = visible.single()
+            val canonical = orderedMemberRefs(target, listOf(match)).single()
+            val bytes = opened[winner].root.openClass(entryForBinary(binary)).use { it.readBytes() }
+            val facts = FlowAnalyzer.analyze(bytes, match.info.name, match.info.descriptor.descriptor)
+                ?: return failure(5, rawRef, "artifact read error: ${match.info.name} not found in the bytes of $binary")
+            facts.failure?.let { warnings.add(Warning(WarningCode.CORRUPT_CLASS, it, binary)) }
+            return ServiceOutcome.Flow(
+                buildFlowReport(
+                    query = canonical,
+                    declaringType = binary,
+                    file = facts.file,
+                    hasCode = facts.hasCode,
+                    declaredThrows = facts.declaredThrows,
+                    exits = facts.exits,
+                    handlers = facts.handlers,
+                    provenance = listOf(
+                        Provenance(
+                            artifact = rootLabel(opened[winner], binary),
+                            origin = if (opened[winner].root.kind == ArtifactKind.JRT) Origin.JRT else Origin.BYTECODE,
+                            release = classRelease(opened, winner, binary),
+                        ),
+                    ),
+                    warnings = warnings.sortedBy { it.code },
+                    limit = options.limit,
                 ),
             )
         } finally {

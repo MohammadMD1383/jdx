@@ -1430,6 +1430,12 @@ Explicitly out of v1 scope, recorded so they are not lost:
   AST (today rows still carry the rendered `@Fqn(k=v,…)` string).
 - **`--since` / API-level reporting** — which JDK release introduced a member.
 - **Dataflow-lite** — `jdx flow <method>` for a simplified reaching-values view.
+  **Partial (issue #288, slice of #28):** `jdx flow <method>` ships in-process on the
+  CLI. It shows the declared `throws`, every `athrow` with the type that reaches it,
+  every value `return` with its producers (`null` / `const` / `new` / `param` / `this` /
+  `field` / `call` / `caught` / `lambda` / `concat` / `computed` / `unknown`), and the
+  `try`/`catch` regions, each with `file:line`. Single method only: no inter-procedural
+  reasoning, no aliasing. Not yet on MCP, HTTP, daemon or `--mappings`.
 - **Multi-release jar variant selection** — shipped for class answers. The default
   is unchanged: the highest `META-INF/versions/N` with `9 <= N <=` the running
   JDK feature (the base entry when none applies), and `MULTI_RELEASE_VARIANT`
@@ -1586,6 +1592,8 @@ body      --engine vineflower|javap --kotlin-mode psi|lexer|auto
 source    --lines A:B --around <ref> --context N --line-numbers --max-lines
           --engine vineflower|javap
 signature <member> [--include-synthetic --limit --view kotlin|jvm]
+flow      <method> [--limit] [-w …] [--jars …] [--no-jdk] [--json] [--no-color]
+          (issue #288: throw sites, reaching return values, try/catch regions)
 doc       --inherited/--no-inherited --raw --max-lines
 search    --kind --regex --fuzzy --in --package --limit
 resolve   <name> [--limit]
