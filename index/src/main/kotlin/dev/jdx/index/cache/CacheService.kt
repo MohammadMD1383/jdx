@@ -509,15 +509,19 @@ public data class EdgeFileSweep(
 
 /**
  * What the opt-in edge cache (`JDX_INDEX_CACHE`, issue #225) holds on disk: one
- * `*.edges` file per cached artifact root, and their total size (issue #236).
- * `daemon status` and every `health` payload report [entries] as
- * `indexedArtifacts` and [bytes] as `indexedBytes`. A cheap directory listing:
- * files are not opened, so a stale file counts until `jdx cache gc` sweeps it,
- * and `*.tmp` writes in progress never count.
+ * `*.edges` file per cached artifact root (issue #236). [entries] / [bytes] count
+ * only *live* files — ones the next query would serve (issue #257): current format
+ * and extractor stamp, and the jar / JDK / outer jar / class directory behind them
+ * still present and unchanged. Files `jdx cache gc` would sweep for those reasons
+ * are [stale]. `daemon status` and every `health` payload report them as
+ * `indexedArtifacts`, `indexedBytes` and `indexedStale`. Only each file's header is
+ * read (no CRC over the body), and `*.tmp` writes in progress never count.
  */
 public data class EdgeCacheStats(
     public val entries: Int = 0,
     public val bytes: Long = 0,
+    /** `*.edges` files the next query would not serve (issue #257); `jdx cache gc` sweeps them. */
+    public val stale: Int = 0,
 ) {
     public companion object {
         /** Stats for the edges directory under [cacheRoot]. Never throws: unreadable reads as empty. */
@@ -527,6 +531,7 @@ public data class EdgeCacheStats(
                 if (!Files.isDirectory(dir)) return EdgeCacheStats()
                 var entries = 0
                 var bytes = 0L
+                var stale = 0
                 Files.list(dir).use { stream ->
                     for (file in stream) {
                         if (!file.fileName.toString().endsWith(".edges")) continue
@@ -536,11 +541,15 @@ public data class EdgeCacheStats(
                         } catch (_: IOException) {
                             continue
                         }
-                        entries++
-                        bytes += size
+                        if (EdgeCache.isLive(file)) {
+                            entries++
+                            bytes += size
+                        } else {
+                            stale++
+                        }
                     }
                 }
-                EdgeCacheStats(entries, bytes)
+                EdgeCacheStats(entries, bytes, stale)
             } catch (_: Exception) {
                 EdgeCacheStats()
             }

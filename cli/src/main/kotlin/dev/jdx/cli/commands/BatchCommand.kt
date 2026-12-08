@@ -233,6 +233,7 @@ class BatchCommand(
         append(",\"queryCount\":").append(queryCount)
         append(",\"indexedArtifacts\":").append(stats.entries)
         append(",\"indexedBytes\":").append(stats.bytes)
+        append(",\"indexedStale\":").append(stats.stale)
         // Same label as daemon/HTTP/MCP health (issue #4): a bare 0 is not an empty server.
         append(",\"indexMode\":\"live-roots-first\"")
         append(",\"rpcVersion\":").append(RPC_VERSION)

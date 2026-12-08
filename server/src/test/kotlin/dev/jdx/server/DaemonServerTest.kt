@@ -96,6 +96,7 @@ class DaemonServerTest {
         )
         json shouldContain "\"indexedArtifacts\":0"
         json shouldContain "\"indexedBytes\":0"
+        json shouldContain "\"indexedStale\":0"
         json shouldContain "\"indexMode\":\"${INDEX_MODE_LIVE_ROOTS_FIRST}\""
         // Key order: indexMode sits between indexedArtifacts and rpcVersion.
         val artifactsAt = json.indexOf("\"indexedArtifacts\":")
@@ -114,15 +115,16 @@ class DaemonServerTest {
             pidPath = paths.pid,
             idleTimeout = null,
             appVersion = "test-0.0.0",
-            indexStats = { EdgeCacheStats(entries = 3, bytes = 4096) },
+            indexStats = { EdgeCacheStats(entries = 3, bytes = 4096, stale = 2) },
         )
         server.start()
         try {
             val raw = DaemonProbe.roundTrip(paths.socket, RpcRequest(RpcCommand.HEALTH))!!
-            raw shouldContain "\"indexedArtifacts\":3,\"indexedBytes\":4096,\"indexMode\":"
+            raw shouldContain "\"indexedArtifacts\":3,\"indexedBytes\":4096,\"indexedStale\":2,\"indexMode\":"
             val snapshot = DaemonProbe.health(paths.socket)!!
             snapshot.indexedArtifacts shouldBe 3
             snapshot.indexedBytes shouldBe 4096
+            snapshot.indexedStale shouldBe 2
         } finally {
             server.stop()
         }

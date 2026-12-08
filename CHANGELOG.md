@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `jdx daemon status` now counts only edge-cache files the next query would
+  actually serve (issue #257, part of #5). Before, `indexed artifacts`
+  counted every `*.edges` file, including ones for a deleted or rebuilt jar,
+  an upgraded JDK or an older jdx build, until `jdx cache gc` ran. Each
+  file's header is checked (format, extractor stamp, and the jar, JDK,
+  nested jar's outer jar or class directory behind it); the rest are shown
+  as `indexed artifacts: 12 (edge cache, 28 MB; 3 stale, run jdx cache gc;
+  …)`. The health payload of the daemon, `jdx serve`, MCP `jdx_health` and
+  `jdx batch` gains `indexedStale`.
+
 - With `JDX_INDEX_CACHE=1`, an `.edges` file that passes its CRC but is
   malformed inside (cut short in the body or carrying trailing bytes) is now
   treated as a miss and rescanned (issue #255, part of #5). Before, such a

@@ -61,6 +61,16 @@ class DaemonCommandTest {
     }
 
     @Test
+    fun `indexed artifacts names stale cache files`() {
+        // Issue #257: files the next query would not serve are named and point at gc.
+        formatIndexedArtifactsStatus(12, 28L * 1024 * 1024, 3) shouldBe
+            "indexed artifacts: 12 (edge cache, 28 MB; 3 stale, run jdx cache gc; queries still read live roots)"
+        formatIndexedArtifactsStatus(0, 0, 2) shouldBe
+            "indexed artifacts: 0 (live-roots-first — edge cache empty or off; JDX_INDEX_CACHE=1, see #5; 2 stale, run jdx cache gc)"
+        formatIndexedArtifactsStatus(1, 512, 0) shouldBe formatIndexedArtifactsStatus(1, 512)
+    }
+
+    @Test
     fun `status on a stopped daemon exits 1`() {
         var code = -1
         val out = capturedStdout {

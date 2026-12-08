@@ -166,6 +166,8 @@ private data class DaemonPayload(
     val indexedArtifacts: Int? = null,
     /** Edge-cache bytes on disk (issue #236). */
     val indexedBytes: Long? = null,
+    /** Edge-cache files `jdx cache gc` would sweep (issue #257). */
+    val indexedStale: Int? = null,
     /** Present when running: says queries still read live roots (issue #4). */
     val indexMode: String? = null,
     val queryCount: Long? = null,
@@ -184,6 +186,7 @@ private fun snapshotPayload(snapshot: DaemonStatusSnapshot, message: String): Da
         memoryUsedMb = snapshot.memoryUsedMb,
         indexedArtifacts = snapshot.indexedArtifacts,
         indexedBytes = snapshot.indexedBytes,
+        indexedStale = snapshot.indexedStale,
         indexMode = INDEX_MODE_LIVE_ROOTS_FIRST,
         queryCount = snapshot.queryCount,
         pid = snapshot.pid,
@@ -404,7 +407,7 @@ private fun statusText(snapshot: DaemonStatusSnapshot): String = buildString {
     appendLine("  workspace: ${snapshot.workspace}")
     appendLine("  uptime: ${formatUptime(snapshot.uptimeSeconds)}")
     appendLine("  memory: ${snapshot.memoryUsedMb} MB used")
-    appendLine("  ${formatIndexedArtifactsStatus(snapshot.indexedArtifacts, snapshot.indexedBytes)}")
+    appendLine("  ${formatIndexedArtifactsStatus(snapshot.indexedArtifacts, snapshot.indexedBytes, snapshot.indexedStale)}")
     append("  queries served: ${snapshot.queryCount}")
 }.trimEnd()
 
@@ -413,12 +416,15 @@ private fun statusText(snapshot: DaemonStatusSnapshot): String = buildString {
  * `JDX_INDEX_CACHE` edge cache holds and their size. A zero is labeled so
  * operators do not read "empty daemon" (issue #4).
  */
-internal fun formatIndexedArtifactsStatus(indexedArtifacts: Int, indexedBytes: Long = 0): String =
-    if (indexedArtifacts == 0) {
-        "indexed artifacts: 0 (live-roots-first — edge cache empty or off; JDX_INDEX_CACHE=1, see #5)"
+internal fun formatIndexedArtifactsStatus(indexedArtifacts: Int, indexedBytes: Long = 0, indexedStale: Int = 0): String {
+    // Issue #257: files the next query would not serve are named, not counted.
+    val stale = if (indexedStale > 0) "; $indexedStale stale, run jdx cache gc" else ""
+    return if (indexedArtifacts == 0) {
+        "indexed artifacts: 0 (live-roots-first — edge cache empty or off; JDX_INDEX_CACHE=1, see #5$stale)"
     } else {
-        "indexed artifacts: $indexedArtifacts (edge cache, ${formatCacheBytes(indexedBytes)}; queries still read live roots)"
+        "indexed artifacts: $indexedArtifacts (edge cache, ${formatCacheBytes(indexedBytes)}$stale; queries still read live roots)"
     }
+}
 
 class DaemonStartCommand(
     private val env: DaemonEnv = DaemonEnv.system(),

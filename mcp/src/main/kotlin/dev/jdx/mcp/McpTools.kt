@@ -1319,10 +1319,11 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
         description = paragraph(
             """
             Returns a liveness snapshot for this process: workspace, uptimeSeconds, queryCount,
-            indexedArtifacts, indexedBytes, indexMode "live-roots-first", rpcVersion, appVersion, pid
+            indexedArtifacts, indexedBytes, indexedStale, indexMode "live-roots-first", rpcVersion, appVersion, pid
             and memoryUsedMb. queryCount counts tool calls this process has answered, including this one.
             Use it to check that the server is up. indexedArtifacts and indexedBytes are the file count
-            and size of the opt-in edge cache (JDX_INDEX_CACHE=1); both are 0 when it is off or empty.
+            and size of the opt-in edge cache (JDX_INDEX_CACHE=1) that the next query would serve; both are
+            0 when it is off or empty. indexedStale counts cache files jdx cache gc would sweep.
             Queries still read live bytecode roots per call; the cache only skips re-extracting unchanged jars.
             Use jdx_version for the build string alone. query is an optional label echoed back.
             Does not scan jars.

@@ -178,6 +178,7 @@ public class McpSession(
         append(",\"queryCount\":").append(queriesServed.get())
         append(",\"indexedArtifacts\":").append(stats.entries)
         append(",\"indexedBytes\":").append(stats.bytes)
+        append(",\"indexedStale\":").append(stats.stale)
         // Same label as daemon/HTTP health (issue #4): a bare 0 is not an empty server.
         append(",\"indexMode\":\"live-roots-first\"")
         append(",\"rpcVersion\":").append(RPC_VERSION)

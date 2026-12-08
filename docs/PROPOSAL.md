@@ -1045,8 +1045,9 @@ listening on a **unix domain socket** at `<runtime-dir>/jdx/<workspace-hash>.soc
   sweeps stale `.sock`/`.pid` files so a killed daemon restarts clean.
 - `jdx daemon status` reports uptime, workspace, memory, indexed artifacts, query count.
   `indexed artifacts` is the opt-in edge cache's file count, with
-  `indexedBytes` its size (issue #236); `0` when `JDX_INDEX_CACHE` is off or
-  the cache is empty. Graph queries stay live-roots-first; the text row and
+  `indexedBytes` its size (issue #236); only files the next query would serve
+  count, and `indexedStale` counts the ones `jdx cache gc` would sweep
+  (issue #257); `0` when `JDX_INDEX_CACHE` is off or the cache is empty. Graph queries stay live-roots-first; the text row and
   health/`--json` `indexMode: "live-roots-first"` label that explicitly
   (issue #4). HTTP `/v1/health` and MCP `jdx_health` share the same
   shape and key order.

@@ -106,11 +106,12 @@ class BatchCommandTest {
     @Test
     fun `health reports the edge-cache stats`() {
         // Issue #236: a real edge-cache count, not a hard-coded 0.
-        val run = run("""{"command":"health","query":""}""", stats = EdgeCacheStats(entries = 4, bytes = 2048))
+        val run = run("""{"command":"health","query":""}""", stats = EdgeCacheStats(entries = 4, bytes = 2048, stale = 1))
         run.exit shouldBe 0
         val result = envelope(run.lines[0])["result"]?.jsonObject ?: error("no result: ${run.lines[0]}")
         result["indexedArtifacts"]?.jsonPrimitive?.intOrNull shouldBe 4
         result["indexedBytes"]?.jsonPrimitive?.intOrNull shouldBe 2048
+        result["indexedStale"]?.jsonPrimitive?.intOrNull shouldBe 1
     }
 
     @Test

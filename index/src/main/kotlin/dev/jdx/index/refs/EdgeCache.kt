@@ -612,6 +612,40 @@ internal class EdgeCache(internal val dir: Path) {
             return sourceStaleReason(identity, stat.first, stat.second)
         }
 
+        /** How much of an `.edges` file [liveness] reads: the header only, never the body. */
+        private const val HEADER_PROBE_BYTES: Int = 64 * 1024
+
+        /**
+         * Whether the `.edges` file at [file] would be served by the next query (issue #257,
+         * `daemon status`): `true` when its header is current (magic, format version, this
+         * build's extractor stamp, a name matching its identity) and the source behind it
+         * still matches ([sourceStaleReason]); `false` when `jdx cache gc` would sweep it.
+         * Reads at most [HEADER_PROBE_BYTES] and skips the CRC, so a file whose body was
+         * damaged still counts until a query rejects and rewrites it. Never throws.
+         */
+        internal fun isLive(file: Path): Boolean = try {
+            val name = file.fileName.toString()
+            val bytes = Files.newInputStream(file).use { it.readNBytes(HEADER_PROBE_BYTES) }
+            if (bytes.size < MAGIC.size + TRAILER_BYTES) {
+                false
+            } else {
+                val decoder = Decoder(bytes, bytes.size)
+                var ok = MAGIC.all { decoder.byte() == it } && decoder.varint() == FORMAT_VERSION
+                if (ok) {
+                    val identity = decoder.rawString()
+                    val stamp = decoder.rawString()
+                    val size = decoder.varlong()
+                    val mtime = decoder.varlong()
+                    ok = Key(identity, size, mtime).fileName == name &&
+                        stamp == extractorStamp &&
+                        sourceStaleReason(identity, size, mtime) == null
+                }
+                ok
+            }
+        } catch (_: Exception) {
+            false
+        }
+
         /**
          * Why the artifact behind [identity] no longer matches the [size]/[mtime] a cache
          * file was written for (`"source gone"`, `"source changed"`, `"unknown identity"`),
