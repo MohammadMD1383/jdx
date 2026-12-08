@@ -103,8 +103,8 @@ class ShowCommand(
 
     private val mappings by option(
         "--mappings",
-        help = "Mapping file (Tiny, ProGuard, SRG/TSRG). When the type is unknown as typed, " +
-            "its other-namespace names from the file are tried in file order; the answer is " +
+        help = "Mapping file (Tiny, ProGuard, SRG/TSRG). When the type or Type#member is unknown " +
+            "as typed, its other-namespace names from the file are tried in file order; the answer is " +
             "the jar's own, headed by a 'mapped:' line naming the file. Runs in-process " +
             "(never forwarded to the daemon).",
     )

@@ -83,6 +83,40 @@ class BodyCommandTest {
     }
 
     @Test
+    fun `mappings translates a named member ref and prints provenance`() {
+        val file = java.nio.file.Files.createTempFile("jdx-map", ".tiny")
+        java.nio.file.Files.writeString(
+            file,
+            "tiny\t2\t0\tintermediary\tnamed\nc\tcom/example/Point\tcom/named/Location\n" +
+                "\tm\t()I\tgetX\tlongitude\n",
+        )
+        val seen = mutableListOf<String>()
+        val original = System.out
+        val buffer = ByteArrayOutputStream()
+        System.setOut(PrintStream(buffer))
+        try {
+            BodyCommand(
+                query = { ref, _, _ ->
+                    seen += ref
+                    if (ref == "com.example.Point#getX") bodyBlock()
+                    else JdxService.ServiceOutcome.Failure(dev.jdx.core.render.ErrorResult.notFound(ref))
+                },
+                terminate = noExit,
+                store = InMemoryWorkspaceStore(),
+                getenv = noEnv,
+                discover = noDiscovery,
+            ).parse(listOf("--jars", "app.jar", "com.named.Location#longitude", "--mappings", file.toString()))
+        } finally {
+            System.setOut(original)
+            java.nio.file.Files.delete(file)
+        }
+        seen shouldBe listOf("com.named.Location#longitude", "com.example.Point#getX")
+        val output = buffer.toString(Charsets.UTF_8)
+        output shouldContain "mapped: com.named.Location#longitude (named) -> com.example.Point#getX (intermediary)"
+        output shouldContain "return x;"
+    }
+
+    @Test
     fun `context line-numbers and max-lines reach the service`() {
         val run = run(listOf("com.example.Point#getX()", "--context", "3", "--line-numbers", "--max-lines", "10"))
         run.exit shouldBe 0

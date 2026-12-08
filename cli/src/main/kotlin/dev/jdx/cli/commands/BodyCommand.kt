@@ -19,6 +19,7 @@ import dev.jdx.cli.effectiveWorkspace
 import dev.jdx.core.render.ErrorResult
 import dev.jdx.decompile.DecompilerId
 import dev.jdx.sources.KotlinMode
+import dev.jdx.index.mappings.MappedQuery
 import dev.jdx.index.service.JdxService
 import dev.jdx.index.workspace.FileWorkspaceStore
 import dev.jdx.index.workspace.WorkspaceStore
@@ -146,6 +147,14 @@ class BodyCommand(
         help = "Disable ANSI colors even on a TTY (piped output is always plain).",
     ).flag()
 
+    private val mappings by option(
+        "--mappings",
+        help = "Mapping file (Tiny, ProGuard, SRG/TSRG). When the Type#member is unknown as " +
+            "typed, its other-namespace names (class and member) from the file are tried in " +
+            "file order; the answer is the jar's own, headed by a 'mapped:' line naming the " +
+            "file. Runs in-process (never forwarded to the daemon).",
+    )
+
     private val noDaemon by option(
         "--no-daemon",
         help = "Force in-process execution: do not forward this query to the background " +
@@ -181,7 +190,7 @@ class BodyCommand(
                 ),
                 flagWorkspace = effectiveWorkspace(workspace),
                 roots = WarmRoots(jars = jars, coords = coord, repos = repo, fetch = fetch, noJdk = noJdk, release = release),
-                noDaemon = effectiveNoDaemon(noDaemon),
+                noDaemon = effectiveNoDaemon(noDaemon) || mappings != null,
                 json = json,
                 terminate = terminate,
                 store = store,
@@ -204,27 +213,26 @@ class BodyCommand(
             release = release,
         )) {
             is ReadCommandSupport.RootsOrFailure.Ready -> {
-                val outcome = query(
-                    ref,
-                    resolved.roots,
-                    JdxService.BodyOptions(
-                        contextLines = context,
-                        lineNumbers = lineNumbers,
-                        maxLines = maxLines,
-                        withSignature = withSignature,
-                        withDoc = withDoc,
-                        engine = when {
-                            engine.equals("vineflower", ignoreCase = true) -> DecompilerId.VINEFLOWER
-                            engine.equals("javap", ignoreCase = true) -> DecompilerId.JAVAP
-                            else -> null
-                        },
-                        kotlinMode = when {
-                            kotlinMode.equals("lexer", ignoreCase = true) -> KotlinMode.LEXER
-                            kotlinMode.equals("auto", ignoreCase = true) -> KotlinMode.AUTO
-                            else -> KotlinMode.PSI
-                        },
-                    ),
+                val options = JdxService.BodyOptions(
+                    contextLines = context,
+                    lineNumbers = lineNumbers,
+                    maxLines = maxLines,
+                    withSignature = withSignature,
+                    withDoc = withDoc,
+                    engine = when {
+                        engine.equals("vineflower", ignoreCase = true) -> DecompilerId.VINEFLOWER
+                        engine.equals("javap", ignoreCase = true) -> DecompilerId.JAVAP
+                        else -> null
+                    },
+                    kotlinMode = when {
+                        kotlinMode.equals("lexer", ignoreCase = true) -> KotlinMode.LEXER
+                        kotlinMode.equals("auto", ignoreCase = true) -> KotlinMode.AUTO
+                        else -> KotlinMode.PSI
+                    },
                 )
+                val outcome = mappings?.let { file ->
+                    MappedQuery.run(ref, Path.of(file)) { r -> query(r, resolved.roots, options) }
+                } ?: query(ref, resolved.roots, options)
                 ReadCommandSupport.finish(outcome, "body", json, noColor, terminate)
             }
             is ReadCommandSupport.RootsOrFailure.Failed ->

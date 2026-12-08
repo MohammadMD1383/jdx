@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `--mappings FILE` now translates member refs (issue #270, part of #24):
+  `jdx show` and the new `jdx body --mappings` accept a `Type#member` typed in
+  another namespace, mapping both the class and the member name, e.g.
+  `net.minecraft.entity.Entity#tick` -> `net.minecraft.class_1297#method_5773`
+  in an intermediary jar. An overloaded target name carries its exact JVM
+  descriptor in the target namespace (`a#a(La;)Z`) so the answer stays
+  unambiguous; a typed parameter list filters by arity. In-process only.
+
 - New `jdx since <ref>` (issue #266, part of #27): which JDK release
   introduced a type or member, e.g. `jdx since java.lang.String#isBlank` →
   `since 11`. A member name lists every overload with its own release; a
