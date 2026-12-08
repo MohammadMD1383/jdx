@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- New invalidation property tests for the opt-in edge cache (issue #259,
+  part of #5): random sequences of edits to a cached jar (touch, resize,
+  replace) or class directory (touch, add, remove, modify a class) must each
+  be a miss that rewrites the cache file, an unedited artifact must be served
+  from the file without a rewrite, every answer must equal the live
+  extractor, and there is one cache file per artifact throughout. Test-only;
+  no behavior change.
+
 - `jdx daemon status` now counts only edge-cache files the next query would
   actually serve (issue #257, part of #5). Before, `indexed artifacts`
   counted every `*.edges` file, including ones for a deleted or rebuilt jar,
