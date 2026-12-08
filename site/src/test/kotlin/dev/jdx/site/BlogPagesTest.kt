@@ -39,6 +39,8 @@ class BlogPagesTest {
         minecraft.description shouldContain "does not remap"
         minecraft.description shouldContain "--jars"
         minecraft.description shouldContain "mapping namespace"
+        minecraft.description shouldContain "Minecraft mod jars"
+        minecraft.source.headTitle shouldBe "Inspect Minecraft mod jars from the terminal · jdx blog"
         minecraft.rendered.markdown shouldContain "does not remap"
         minecraft.rendered.markdown shouldContain "no `--jars`"
         minecraft.rendered.markdown shouldContain "one mapping namespace"
@@ -165,6 +167,16 @@ class BlogPagesTest {
         (post.description.length <= 160) shouldBe true
         post.description.endsWith("…") shouldBe true
         post.rendered.html shouldContain "Visible opening sentence."
+    }
+
+    @Test
+    fun `headTitle front matter sets the title tag and is length-checked`(@TempDir dir: File) {
+        writeRaw(dir, "short.md", "---\ndate: 2026-03-04\nheadTitle: Short search title · jdx\n---\n# Long on-page heading\n\nOpening.\n")
+        BlogPages.readAll(dir).single().headTitle shouldBe "Short search title · jdx"
+        File(dir, "docs/blog/short.md").delete()
+        writeRaw(dir, "long.md", "---\ndate: 2026-03-04\nheadTitle: ${"x".repeat(61)}\n---\n# Title\n\nOpening.\n")
+        val error = assertThrows<SiteBuildException> { BlogPages.readAll(dir) }
+        error.message.orEmpty() shouldContain "headTitle"
     }
 
     @Test

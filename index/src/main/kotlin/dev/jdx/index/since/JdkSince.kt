@@ -3,6 +3,7 @@ package dev.jdx.index.since
 import dev.jdx.core.render.ErrorResult
 import dev.jdx.core.render.JsonEscape
 import dev.jdx.core.render.envelopeJson
+import org.objectweb.asm.AnnotationVisitor
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.ClassVisitor
 import org.objectweb.asm.FieldVisitor
@@ -31,31 +32,73 @@ public class JdkSince(
     private val runningClass: (String) -> ByteArray? = ::jrtClassBytes,
 ) {
 
-    /** One answered symbol: its canonical ref, `class` / `field` / `method`, and its release. */
-    public data class Hit(val ref: String, val kind: String, val since: Int, val orEarlier: Boolean)
+    /**
+     * One answered symbol: its canonical ref, `class` / `field` / `method`, and its release.
+     * [preview] is true when that first release shipped it as a preview API (issue #296);
+     * [finalSince] is then the first release where it is a normal API, or null when it is
+     * still preview in the running JDK.
+     */
+    public data class Hit(
+        val ref: String,
+        val kind: String,
+        val since: Int,
+        val orEarlier: Boolean,
+        val preview: Boolean = false,
+        val finalSince: Int? = null,
+    ) {
+        internal fun sinceText(running: Int): String = "since $since" + when {
+            orEarlier -> " (or earlier)"
+            !preview -> ""
+            finalSince != null -> " (preview; final in $finalSince)"
+            else -> " (preview; not final in JDK $running)"
+        }
+
+        internal fun json(): String =
+            "{\"ref\":${JsonEscape.quote(ref)},\"kind\":${JsonEscape.quote(kind)}," +
+                "\"since\":$since,\"orEarlier\":$orEarlier" +
+                (if (preview) ",\"preview\":true,\"finalSince\":${finalSince ?: "null"}" else "") + "}"
+    }
+
+    /**
+     * Set when the queried type does not declare the member and a supertype does (issue #295):
+     * [type] is the queried type and [typeHit] its own release; the hits name the declaring type.
+     */
+    public data class Inherited(val type: String, val member: String, val typeHit: Hit)
 
     public sealed interface Outcome {
         public val exitCode: Int
         public fun renderText(): String
         public fun toJson(): String
 
-        public data class Found(val query: String, val hits: List<Hit>, val source: String) : Outcome {
+        public data class Found(
+            val query: String,
+            val hits: List<Hit>,
+            val source: String,
+            val inherited: Inherited? = null,
+            val running: Int = Runtime.version().feature(),
+        ) : Outcome {
             override val exitCode: Int get() = 0
             override fun renderText(): String {
                 val width = minOf(hits.maxOf { it.ref.length }, 60)
-                val lines = hits.map { h -> "${h.ref.padEnd(width)}  since ${h.since}${if (h.orEarlier) " (or earlier)" else ""}" }
-                return (lines + "source: $source").joinToString("\n")
+                val lines = hits.map { h -> "${h.ref.padEnd(width)}  ${h.sinceText(running)}" }
+                val note = inherited?.let { i ->
+                    val from = hits.first().ref.substringBefore('#')
+                    listOf("inherited: ${i.type} (${i.typeHit.sinceText(running)}) does not declare ${i.member}; found on $from")
+                }.orEmpty()
+                return (note + lines + "source: $source").joinToString("\n")
             }
             override fun toJson(): String {
-                val results = hits.joinToString(",", "[", "]") { h ->
-                    "{\"ref\":${JsonEscape.quote(h.ref)},\"kind\":${JsonEscape.quote(h.kind)}," +
-                        "\"since\":${h.since},\"orEarlier\":${h.orEarlier}}"
-                }
+                val results = hits.joinToString(",", "[", "]") { it.json() }
+                val inheritedJson = inherited?.let { i ->
+                    ",\"inheritedBy\":{\"type\":${JsonEscape.quote(i.type)},\"since\":${i.typeHit.since}," +
+                        "\"orEarlier\":${i.typeHit.orEarlier},\"preview\":${i.typeHit.preview}," +
+                        "\"finalSince\":${i.typeHit.finalSince ?: "null"}}"
+                }.orEmpty()
                 return envelopeJson(
                     ok = true,
                     command = "since",
                     query = query,
-                    resultJson = "{\"results\":$results,\"source\":${JsonEscape.quote(source)}}",
+                    resultJson = "{\"results\":$results$inheritedJson,\"source\":${JsonEscape.quote(source)}}",
                     truncation = null,
                     warnings = emptyList(),
                     provenance = emptyList(),
@@ -70,7 +113,24 @@ public class JdkSince(
         }
     }
 
-    private class Member(val kind: String, val name: String, val descriptor: String)
+    /** A field or method in one release's signature data, with its preview markers. */
+    private class Member(
+        val kind: String,
+        val name: String,
+        val descriptor: String,
+        val previewMarked: Boolean,
+        val removalDeprecated: Boolean,
+    )
+
+    /** One class in one release: its preview markers, supertypes and members. */
+    private class ClassData(
+        val previewMarked: Boolean,
+        val removalDeprecated: Boolean,
+        val supertypes: List<String>,
+        val members: List<Member>,
+    )
+
+    private class TypeHistory(val internal: String, val perRelease: java.util.SortedMap<Int, ClassData>)
 
     public fun query(ref: String): Outcome {
         fun fail(code: Int, message: String) = Outcome.Failure(
@@ -101,43 +161,103 @@ public class JdkSince(
         val dotted = internal.replace('/', '.')
         val source = "ct.sym of JDK $runningFeature (releases ${index.minRelease}..${index.maxRelease}) + JDK $runningFeature runtime image"
 
-        // release -> members present in that release's signature data
-        val perRelease = sortedMapOf<Int, List<Member>>()
-        index.classes[internal].orEmpty().forEach { (releases, entry) ->
-            val members = membersOf(index.read(entry), apiOnly = false)
-            releases.forEach { perRelease[it] = members }
-        }
-        if (runningFeature !in perRelease) {
-            runningClass(internal)?.takeIf { isPublic(it) }?.let { perRelease[runningFeature] = membersOf(it, apiOnly = true) }
-        }
-        if (perRelease.isEmpty()) return fail(1, "$owner is not a type of the running JDK $runningFeature")
-        val classSince = perRelease.firstKey()
+        val history = history(index, internal, publicOnly = true)
+            ?: return fail(1, "$owner is not a type of the running JDK $runningFeature")
         val earliest = index.minRelease
+        val typeHit = classHit(history, earliest)
 
-        if (memberPart == null) {
-            return Outcome.Found(ref, listOf(Hit(dotted, "class", classSince, classSince <= earliest)), source)
-        }
+        if (memberPart == null) return Outcome.Found(ref, listOf(typeHit), source, running = runningFeature)
         val name = memberPart.substringBefore('(').trim()
         val params = if ('(' in memberPart) normalize(memberPart.substringAfter('(').substringBeforeLast(')')) else null
-        val firstSeen = linkedMapOf<Pair<String, String>, Pair<Member, Int>>()
-        for ((release, members) in perRelease) {
-            for (m in members) {
+
+        memberHits(history, name, params, earliest).takeIf { it.isNotEmpty() }?.let {
+            return Outcome.Found(ref, it, source, running = runningFeature)
+        }
+        // Not declared on the type itself: walk superclass then interfaces, breadth first,
+        // like JVM member resolution (issue #295). The first supertype that declares it answers.
+        val seen = mutableSetOf(internal)
+        val queue = ArrayDeque(latest(history).supertypes)
+        while (queue.isNotEmpty()) {
+            val sup = queue.removeFirst()
+            if (!seen.add(sup)) continue
+            val supHistory = history(index, sup, publicOnly = false) ?: continue
+            val hits = memberHits(supHistory, name, params, earliest)
+            if (hits.isNotEmpty()) {
+                val what = if (params != null) "$name($params)" else name
+                return Outcome.Found(ref, hits, source, Inherited(dotted, what, typeHit), runningFeature)
+            }
+            queue.addAll(latest(supHistory).supertypes)
+        }
+        val what = if (params != null) "$name($params)" else name
+        return fail(1, "$dotted has no public member $what in the running JDK $runningFeature (declared or inherited)")
+    }
+
+    private fun latest(history: TypeHistory): ClassData = history.perRelease[history.perRelease.lastKey()]!!
+
+    /** release -> class data from ct.sym, plus the running image for the running release. */
+    private fun history(index: CtSymIndex, internal: String, publicOnly: Boolean): TypeHistory? {
+        val perRelease = sortedMapOf<Int, ClassData>()
+        index.classes[internal].orEmpty().forEach { (releases, entry) ->
+            val data = classData(index.read(entry), apiOnly = false)
+            releases.forEach { perRelease[it] = data }
+        }
+        if (runningFeature !in perRelease) {
+            runningClass(internal)?.takeIf { !publicOnly || isPublic(it) }?.let { perRelease[runningFeature] = classData(it, apiOnly = true) }
+        }
+        return if (perRelease.isEmpty()) null else TypeHistory(internal, perRelease)
+    }
+
+    /**
+     * Preview in a release (issue #296): ct.sym marks preview APIs with
+     * `jdk.internal.PreviewFeature+Annotation` (JDK 14+), the runtime image with
+     * `jdk.internal.javac.PreviewFeature`; JDK 12/13 preview APIs were instead introduced as
+     * `@Deprecated(forRemoval=true)`, so in those two releases that counts too when the latest
+     * release no longer deprecates it for removal.
+     */
+    private fun classPreviewIn(release: Int, data: ClassData, latest: ClassData): Boolean =
+        data.previewMarked || (release in LEGACY_PREVIEW_RELEASES && data.removalDeprecated && !latest.removalDeprecated)
+
+    private fun classHit(history: TypeHistory, earliest: Int): Hit {
+        val dotted = history.internal.replace('/', '.')
+        val latest = latest(history)
+        val previewIn = history.perRelease.mapValues { (release, d) -> classPreviewIn(release, d, latest) }
+        return hitFor(dotted, "class", previewIn, earliest)
+    }
+
+    private fun hitFor(ref: String, kind: String, previewIn: Map<Int, Boolean>, earliest: Int): Hit {
+        val since = previewIn.keys.min()
+        val preview = previewIn[since] == true
+        val finalSince = if (preview) previewIn.entries.filter { !it.value }.minOfOrNull { it.key } else null
+        return Hit(ref, kind, since, since <= earliest, preview, finalSince)
+    }
+
+    private fun memberHits(history: TypeHistory, name: String, params: String?, earliest: Int): List<Hit> {
+        val dotted = history.internal.replace('/', '.')
+        val latestClass = latest(history)
+        // (kind, name, descriptor) -> release -> preview in that release
+        val seen = linkedMapOf<Triple<String, String, String>, MutableMap<Int, Boolean>>()
+        val latestMember = mutableMapOf<Triple<String, String, String>, Member>()
+        for ((_, data) in history.perRelease) {
+            for (m in data.members) if (m.name == name) latestMember[Triple(m.kind, m.name, m.descriptor)] = m
+        }
+        for ((release, data) in history.perRelease) {
+            val classPreview = classPreviewIn(release, data, latestClass)
+            for (m in data.members) {
                 if (m.name != name) continue
-                firstSeen.putIfAbsent(m.kind + ":" + m.name to m.descriptor, m to release)
+                val key = Triple(m.kind, m.name, m.descriptor)
+                val last = latestMember.getValue(key)
+                val preview = classPreview || m.previewMarked ||
+                    (release in LEGACY_PREVIEW_RELEASES && m.removalDeprecated && !last.removalDeprecated)
+                seen.getOrPut(key) { sortedMapOf() }[release] = preview
             }
         }
-        val hits = firstSeen.values
-            .filter { (m, _) -> params == null || (m.kind == "method" && normalize(parameterText(m.descriptor)) == params) }
-            .map { (m, release) ->
-                val shown = if (m.kind == "method") "$dotted#${m.name}(${parameterText(m.descriptor)})" else "$dotted#${m.name}"
-                Hit(shown, m.kind, release, release <= earliest)
+        return seen
+            .filter { (k, _) -> params == null || (k.first == "method" && normalize(parameterText(k.third)) == params) }
+            .map { (k, previewIn) ->
+                val shown = if (k.first == "method") "$dotted#${k.second}(${parameterText(k.third)})" else "$dotted#${k.second}"
+                hitFor(shown, k.first, previewIn, earliest)
             }
             .sortedWith(compareBy<Hit>({ it.since }, { it.ref }))
-        if (hits.isEmpty()) {
-            val what = if (params != null) "$name($params)" else name
-            return fail(1, "$dotted has no public member $what in the running JDK $runningFeature")
-        }
-        return Outcome.Found(ref, hits, source)
     }
 
     /** `java.util.Map.Entry` → `java/util/Map$Entry` as well as `java/util/Map/Entry`. */
@@ -189,6 +309,9 @@ public class JdkSince(
     }
 
     public companion object {
+        /** Releases whose preview APIs were marked only by `@Deprecated(forRemoval = true)` (JEP 12 before the annotation). */
+        private val LEGACY_PREVIEW_RELEASES = 12..13
+
         /** A ct.sym release directory character: `7`..`9`, then `A` = 10, `B` = 11, … */
         internal fun releaseOf(c: Char): Int? = when (c) {
             in '0'..'9' -> c - '0'
@@ -240,25 +363,66 @@ public class JdkSince(
             return params.joinToString(", ")
         }
 
-        /** Fields and methods of a class file; [apiOnly] keeps public/protected, non-synthetic ones (ct.sym has only those). */
-        private fun membersOf(bytes: ByteArray, apiOnly: Boolean): List<Member> {
+        private fun isPreviewAnnotation(descriptor: String): Boolean =
+            descriptor.startsWith("Ljdk/internal/") && "PreviewFeature" in descriptor
+
+        /** Watches one annotation list for preview markers and `@Deprecated(forRemoval = true)`. */
+        private class Markers {
+            var preview = false
+            var removal = false
+
+            fun visit(descriptor: String): AnnotationVisitor? {
+                if (isPreviewAnnotation(descriptor)) preview = true
+                if (descriptor != "Ljava/lang/Deprecated;") return null
+                return object : AnnotationVisitor(Opcodes.ASM9) {
+                    override fun visit(name: String?, value: Any?) {
+                        if (name == "forRemoval" && value == true) removal = true
+                    }
+                }
+            }
+        }
+
+        /**
+         * Supertypes, preview markers, fields and methods of a class file; [apiOnly] keeps
+         * public/protected, non-synthetic members (ct.sym has only those).
+         */
+        private fun classData(bytes: ByteArray, apiOnly: Boolean): ClassData {
             val out = mutableListOf<Member>()
+            val classMarkers = Markers()
+            val supertypes = mutableListOf<String>()
             fun api(access: Int) = !apiOnly ||
                 (access and (Opcodes.ACC_PUBLIC or Opcodes.ACC_PROTECTED) != 0 && access and Opcodes.ACC_SYNTHETIC == 0)
             ClassReader(bytes).accept(
                 object : ClassVisitor(Opcodes.ASM9) {
+                    override fun visit(version: Int, access: Int, name: String, signature: String?, superName: String?, interfaces: Array<out String>?) {
+                        superName?.let { supertypes += it }
+                        interfaces?.let { supertypes += it }
+                    }
+                    override fun visitAnnotation(descriptor: String, visible: Boolean): AnnotationVisitor? = classMarkers.visit(descriptor)
                     override fun visitField(access: Int, name: String, descriptor: String, signature: String?, value: Any?): FieldVisitor? {
-                        if (api(access)) out += Member("field", name, descriptor)
-                        return null
+                        if (!api(access)) return null
+                        val markers = Markers()
+                        return object : FieldVisitor(Opcodes.ASM9) {
+                            override fun visitAnnotation(d: String, visible: Boolean): AnnotationVisitor? = markers.visit(d)
+                            override fun visitEnd() {
+                                out += Member("field", name, descriptor, markers.preview, markers.removal)
+                            }
+                        }
                     }
                     override fun visitMethod(access: Int, name: String, descriptor: String, signature: String?, exceptions: Array<out String>?): MethodVisitor? {
-                        if (api(access) && name != "<clinit>") out += Member("method", name, descriptor)
-                        return null
+                        if (!api(access) || name == "<clinit>") return null
+                        val markers = Markers()
+                        return object : MethodVisitor(Opcodes.ASM9) {
+                            override fun visitAnnotation(d: String, visible: Boolean): AnnotationVisitor? = markers.visit(d)
+                            override fun visitEnd() {
+                                out += Member("method", name, descriptor, markers.preview, markers.removal)
+                            }
+                        }
                     }
                 },
                 ClassReader.SKIP_CODE or ClassReader.SKIP_DEBUG or ClassReader.SKIP_FRAMES,
             )
-            return out
+            return ClassData(classMarkers.preview, classMarkers.removal, supertypes, out)
         }
     }
 }

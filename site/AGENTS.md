@@ -81,7 +81,8 @@ both BlogPosting dates, the sitemap `lastmod`, and the Atom `published`/`updated
 UTC, because the file records a day). Change it when readers should see the post as updated.
 The H1 is the title. The first paragraph is the meta description: one or two sentences, at
 most 160 characters, the same words a search result will show. An optional `description`
-key overrides that paragraph for the meta tag only.
+key overrides that paragraph for the meta tag only. An optional `headTitle` key (at most 60 characters)
+sets the `<title>` when the H1 plus ` · jdx` reads badly in a search result.
 
 `/blog/` lists posts newest first (date descending, then slug). The build also writes
 `/blog/feed.xml` (Atom). Posts are not in the docs sidebar: they are excluded from

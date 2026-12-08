@@ -95,8 +95,8 @@ class ProductPages(
         return Page(
             path = "",
             title = "jdx — an IDE for AI agents",
-            headTitle = "jdx — an IDE for AI agents: Java & Kotlin code navigation for Claude Code, Cursor and MCP",
-            description = "jdx gives AI coding agents an IDE for the JVM: members, method bodies, usages, call graphs and API diffs for any jar, Maven coordinate or the JDK, as a CLI and MCP server.",
+            headTitle = LANDING_HEAD_TITLE,
+            description = LANDING_DESCRIPTION,
             bodyHtml = html,
             kind = PageKind.LANDING,
             markdown = readmeTwin.markdown,
@@ -512,6 +512,11 @@ class ProductPages(
         Regex("""^(.+?[.!?])(\s|$)""").find(text)?.groupValues?.get(1) ?: text
 
     companion object {
+        /** Landing `<title>`: keyword-led (what jdx is) so the result reads as a tool, at most 60 characters. */
+        const val LANDING_HEAD_TITLE = "jdx — Java & Kotlin JAR inspector: CLI and MCP for AI agents"
+        const val LANDING_DESCRIPTION =
+            "Free CLI and MCP server that reads any Java or Kotlin JAR: members, method bodies, usages, " +
+                "call graphs and API diffs. Download jdx for you or your AI agent."
         const val CHANGELOG_HEAD_TITLE = "jdx changelog — CLI and MCP server for JVM jars"
         const val DOCS_HEAD_TITLE = "jdx docs — CLI and MCP server for Java and Kotlin jars"
         const val DOCS_DESCRIPTION =

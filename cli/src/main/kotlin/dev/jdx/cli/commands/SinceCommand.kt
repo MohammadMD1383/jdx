@@ -22,7 +22,9 @@ class SinceCommand(
         "Which JDK release introduced a type or member: java.lang.String, " +
             "java.lang.String#isBlank (every overload) or java.util.List#of(java.lang.Object). " +
             "Reads the running JDK's lib/ct.sym (releases 8 and up) and its runtime image; " +
-            "no classpath, no network. 'since 8 (or earlier)' means the oldest release ct.sym knows. " +
+            "no classpath, no network. 'since 8 (or earlier)' means the oldest release ct.sym knows; " +
+            "'since 19 (preview; final in 21)' marks an API first shipped as a preview. " +
+            "Members inherited from a supertype are answered on the declaring type. " +
             "Exits 1 when the JDK has no such type or member, 5 when ct.sym is missing."
 
     private val ref by argument(

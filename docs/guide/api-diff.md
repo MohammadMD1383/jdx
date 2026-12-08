@@ -75,6 +75,33 @@ jdx since 'java.lang.String#indexOf(int, int, int)'  # one overload: since 21
 jdx since java.util.SequencedCollection --json
 ```
 
-`since 8 (or earlier)` means the oldest release the running JDK's `ct.sym` covers. Only
+`since 8 (or earlier)` means the oldest release the running JDK's `ct.sym` covers.
+
+An API that first shipped as a preview says so, with the release where it became final
+([issue #296](https://github.com/MohammadMD1383/jdx/issues/296)). Preview APIs need
+`--enable-preview` and can change, so for "does this run on Java 17" the final release is
+the one to read:
+
+```bash
+jdx since java.lang.Record          # java.lang.Record  since 14 (preview; final in 16)
+jdx since java.lang.Thread#ofVirtual  # java.lang.Thread#ofVirtual()  since 19 (preview; final in 21)
+jdx since java.lang.StringTemplate  # since 21 (preview; not final in JDK 21)
+```
+
+A member the type does not declare itself is looked up on its superclasses and interfaces,
+as the JVM resolves it ([issue #295](https://github.com/MohammadMD1383/jdx/issues/295)).
+The answer names the declaring type, under an `inherited:` line that also gives the queried
+type's own release, so `jdx calls ... | jdx since` pipelines work with the receiver types
+call sites use:
+
+```text
+$ jdx since 'java.lang.Thread$Builder$OfVirtual#unstarted'
+inherited: java.lang.Thread$Builder$OfVirtual (since 19 (preview; final in 21)) does not declare unstarted; found on java.lang.Thread$Builder
+java.lang.Thread$Builder#unstarted(java.lang.Runnable)  since 19 (preview; final in 21)
+```
+
+With `--json`, a preview hit gains `"preview": true` and `"finalSince"` (null while still
+preview), and an inherited answer gains an `inheritedBy` object (`type`, `since`,
+`orEarlier`, `preview`, `finalSince`). Other hits keep exactly the v1.8.12 fields. Only
 JDK types are answered for now; library jars are a follow-up on
 [issue #27](https://github.com/MohammadMD1383/jdx/issues/27).

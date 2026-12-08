@@ -59,6 +59,57 @@ class JdkSinceTest {
     }
 
     @Test
+    fun `inherited member is found on the declaring supertype`() {
+        // issue #295: OfVirtual declares no unstarted; Thread.Builder does
+        val out = found("java.lang.Thread\$Builder\$OfVirtual#unstarted")
+        val hit = out.hits.single()
+        assertEquals("java.lang.Thread\$Builder#unstarted(java.lang.Runnable)", hit.ref)
+        assertEquals("java.lang.Thread\$Builder\$OfVirtual", out.inherited?.type)
+        assertEquals(19, out.inherited?.typeHit?.since)
+        assertTrue(out.renderText().startsWith(
+            "inherited: java.lang.Thread\$Builder\$OfVirtual (since 19 (preview; final in 21)) does not declare unstarted; " +
+                "found on java.lang.Thread\$Builder\n",
+        ), out.renderText())
+        assertTrue("\"inheritedBy\":{\"type\":\"java.lang.Thread\$Builder\$OfVirtual\",\"since\":19" in out.toJson(), out.toJson())
+        // superclass chain and interface default methods
+        assertEquals("java.util.Collection#stream()", found("java.util.ArrayList#stream").hits.single().ref)
+        assertEquals("java.util.Collection#stream()", found("java.util.ArrayList#stream()").hits.single().ref)
+        // a member the type declares itself is not marked inherited
+        assertEquals(null, found("java.lang.String#isBlank").inherited)
+        assertEquals(1, since.query("java.util.ArrayList#noSuchMember").exitCode)
+        assertEquals(1, since.query("java.util.ArrayList#stream(int)").exitCode)
+    }
+
+    @Test
+    fun `preview first releases are flagged with the final release`() {
+        // issue #296: ct.sym PreviewFeature annotation (14+)
+        val record = found("java.lang.Record").hits.single()
+        assertEquals(JdkSince.Hit("java.lang.Record", "class", 14, orEarlier = false, preview = true, finalSince = 16), record)
+        assertTrue(found("java.lang.Record").renderText().startsWith("java.lang.Record  since 14 (preview; final in 16)"))
+        val ofVirtual = found("java.lang.Thread#ofVirtual").hits.single()
+        assertEquals(19, ofVirtual.since)
+        assertEquals(true, ofVirtual.preview)
+        assertEquals(21, ofVirtual.finalSince)
+        // members of a preview class are preview too
+        assertEquals(21, found("java.lang.Thread\$Builder#unstarted").hits.single().finalSince)
+        // JDK 13: preview APIs carried only @Deprecated(forRemoval = true)
+        val formatted = found("java.lang.String#formatted").hits.single()
+        assertEquals(13, formatted.since)
+        assertEquals(true, formatted.preview)
+        assertEquals(15, formatted.finalSince)
+        // still preview in the running JDK 21 image
+        val template = found("java.lang.StringTemplate").hits.single()
+        assertEquals(true, template.preview)
+        assertEquals(null, template.finalSince)
+        assertTrue("since 21 (preview; not final in JDK 21)" in found("java.lang.StringTemplate").renderText())
+        assertTrue("\"preview\":true,\"finalSince\":null" in found("java.lang.StringTemplate").toJson())
+        // normal APIs carry no preview fields; deprecated-for-removal old APIs are not preview
+        assertEquals(false, found("java.lang.String#isBlank").hits.single().preview)
+        assertEquals(false, found("java.lang.Thread#suspend").hits.single().preview)
+        assertEquals(false, found("java.util.HexFormat").hits.single().preview)
+    }
+
+    @Test
     fun `json envelope`() {
         val json = found("java.lang.String#isBlank").toJson()
         assertTrue(json.startsWith("{\"jdx\":1,\"ok\":true,\"command\":\"since\""), json)

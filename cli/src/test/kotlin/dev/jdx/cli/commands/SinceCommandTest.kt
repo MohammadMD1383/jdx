@@ -51,6 +51,16 @@ class SinceCommandTest {
     }
 
     @Test
+    fun `inherited member and preview release`() {
+        val r = run("java.util.ArrayList#stream")
+        r.exit shouldBe 0
+        r.output shouldStartWith "inherited: java.util.ArrayList (since 8 (or earlier)) does not declare stream; found on java.util.Collection\n" +
+            "java.util.Collection#stream()  since 8 (or earlier)"
+        run("java.lang.Record").output shouldStartWith "java.lang.Record  since 14 (preview; final in 16)"
+        run("java.lang.Record", "--json").output shouldContain "\"since\":14,\"orEarlier\":false,\"preview\":true,\"finalSince\":16}"
+    }
+
+    @Test
     fun `exit codes`() {
         run("java.lang.String#nope").exit shouldBe 1
         run("String").exit shouldBe 3

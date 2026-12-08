@@ -41,6 +41,18 @@ class SeoSnippetsTest {
     }
 
     @Test
+    fun `landing and installation snippets lead with what searchers type`() {
+        checkTitle(ProductPages.LANDING_HEAD_TITLE)
+        checkDescription(ProductPages.LANDING_DESCRIPTION)
+        ProductPages.LANDING_HEAD_TITLE.startsWith("jdx") shouldBe true
+        ProductPages.LANDING_HEAD_TITLE shouldContain "JAR"
+        ProductPages.LANDING_DESCRIPTION shouldContain "Download jdx"
+        val installation = SiteManifest.gettingStarted.docs.single { it.path == "docs/installation/" }
+        installation.headTitle.orEmpty().startsWith("Download & install jdx") shouldBe true
+        installation.description.orEmpty().startsWith("Download jdx") shouldBe true
+    }
+
+    @Test
     fun `usages snippet is not a repetition of the command name`() {
         val title = ReferencePages.COMMAND_HEAD_TITLES["usages"] ?: error("usages needs a headTitle override")
         val description = ReferencePages.COMMAND_DESCRIPTIONS["usages"] ?: error("usages needs a description override")
