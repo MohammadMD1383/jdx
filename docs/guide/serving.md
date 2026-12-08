@@ -153,8 +153,9 @@ costs more than the scan does.
   multi-release feature it was read for (`--release`, else the running JDK). For the
   JDK it is keyed by `java.home` plus the runtime version. A file is ignored and
   rewritten when the jar's (or `lib/modules`') size or mtime changes, or when a jdx
-  build extracts edges differently. A CRC check turns a corrupt or truncated file into
-  a rescan, never an error.
+  build extracts edges differently. A CRC check plus a structural pass over the whole
+  file (before any edge is used) turns a corrupt, truncated or malformed file into a
+  rescan, never an error or a partial answer.
 - **Never fails a query.** If the cache directory is unwritable or the disk is full,
   the query runs the normal live scan.
 - **`hierarchy` too.** With the cache on, `hierarchy --down` also keeps each jar's (and
