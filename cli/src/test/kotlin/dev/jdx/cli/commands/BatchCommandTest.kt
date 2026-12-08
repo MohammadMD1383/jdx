@@ -2,6 +2,7 @@ package dev.jdx.cli.commands
 
 import com.github.ajalt.clikt.core.parse
 import dev.jdx.core.render.ErrorResult
+import dev.jdx.core.render.JsonEscape
 import dev.jdx.core.rpc.RpcRequest
 import dev.jdx.index.cache.EdgeCacheStats
 import dev.jdx.index.service.JdxService
@@ -19,6 +20,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
 
 /**
  * Tier 1: `jdx batch` framing (T-045). No IO — the query dispatch is injected,
@@ -231,5 +235,34 @@ class BatchCommandTest {
         exitOf(result.lines[2]) shouldBe 4
         envelope(result.lines[2])["query"]?.jsonPrimitive?.content shouldBe "com.example.Missing"
         result.exit shouldBe 4
+    }
+
+    @Test
+    fun `a mappings param on a ref line is consumed and the ref translated (issue 282)`(@TempDir dir: Path) {
+        val file = dir.resolve("fx.tiny")
+        Files.writeString(file, "tiny\t2\t0\tintermediary\tnamed\nc\tcom/obf/a\tcom/named/Box\n")
+        // JSON-quoted: a Windows path's backslashes must not break the line.
+        val quoted = JsonEscape.quote(file.toString())
+        val seen = mutableListOf<RpcRequest>()
+        val stdinText = listOf(
+            """{"command":"show","query":"com.named.Box","params":{"mappings":$quoted,"limit":"3"}}""",
+            """{"command":"show","query":"com.named.Box","params":{"mappings":"/nonexistent/jdx-missing.tiny"}}""",
+            """{"command":"mappings","query":"class_1297","params":{"mappings":$quoted}}""",
+        ).joinToString("\n")
+        val result = run(stdinText, dispatch = { request, _ ->
+            seen += request
+            JdxService.ServiceOutcome.Failure(ErrorResult.notFound(request.query))
+        })
+        result.lines.size shouldBe 3
+        // Line 1: tried as typed, then the other-namespace spelling, never forwarding `mappings`.
+        seen.take(2).map { it.query } shouldBe listOf("com.named.Box", "com.obf.a")
+        seen.take(2).forEach { it.params shouldBe mapOf("limit" to "3") }
+        exitOf(result.lines[0]) shouldBe 1
+        // Line 2: an unreadable file fails only its own line, before any query.
+        exitOf(result.lines[1]) shouldBe 3
+        // Line 3: `mappings` keeps its own param, dispatched untouched.
+        seen.last().command.wire shouldBe "mappings"
+        seen.last().params shouldBe mapOf("mappings" to file.toString())
+        seen.size shouldBe 3
     }
 }

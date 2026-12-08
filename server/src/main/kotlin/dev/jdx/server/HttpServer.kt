@@ -55,7 +55,9 @@ public const val DEFAULT_HTTP_PORT: Int = 7070
  *   gains the top-level `mapping` object.
  * - `POST /v1/batch[?workspace=…]` — NDJSON `RpcRequest` lines in (the
  *   T-040 framing, shared with `jdx batch` stdin), one envelope line per
- *   request out, never aborting the stream on a per-query failure.
+ *   request out, never aborting the stream on a per-query failure. A
+ *   `mappings` param on a ref line translates it ([dispatchMappedLine],
+ *   issue #282).
  * - `GET /v1/health` — the daemon's health shape and key order, so clients
  *   read either server alike; `indexedArtifacts` / `indexedBytes` report the
  *   opt-in edge cache ([indexStats], issue #236) with
@@ -280,7 +282,9 @@ public class JdxHttpServer(
                         "run `jdx doctor` in a shell",
                 )
                 else -> when (val resolved = service.daemonRoots(workspace, request.query, store, request.command)) {
-                    is DaemonRoots.Ready -> service.dispatch(request, resolved.roots).toJson(request.command.wire)
+                    // A `mappings` param on a ref line translates it (issue #282, part of #24).
+                    is DaemonRoots.Ready -> dispatchMappedLine(request) { line -> service.dispatch(line, resolved.roots) }
+                        .toJson(request.command.wire)
                     is DaemonRoots.Failed -> resolved.outcome.toJson(request.command.wire)
                 }
             }

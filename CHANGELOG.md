@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- NDJSON batch lines honour a `mappings` param (issue #282, part of #24): on
+  `show`, `members`, `body`, `usages`, `callers` and `calls`, a line sent to
+  `POST /v1/batch` or `jdx batch` with `"params":{"mappings":"FILE"}`
+  translates its ref exactly like CLI `--mappings` and `GET ?mappings=`.
+  Both adapters share one helper; a missing or unreadable file fails only
+  its own line, never the stream. `mappings` lines are unchanged.
+
 - `--mappings FILE` on `jdx show`, `members`, `body`, `usages`, `callers` and
   `calls` no longer forces the query in-process (issue #280, part of #24):
   with a daemon running for the workspace, the CLI forwards the file's
