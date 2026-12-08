@@ -448,4 +448,64 @@ class DaemonClientTest {
             DaemonClient.parseExitCode(request.encode(), "members") shouldBe null // a request, not an envelope
         }
     }
+
+    // -- --mappings forwarding (issue #24) --
+
+    private fun mappedServe(
+        mappings: String,
+        answer: String?,
+        json: Boolean = true,
+        seen: MutableList<RpcRequest> = mutableListOf(),
+        printed: MutableList<String> = mutableListOf(),
+    ): Boolean = DaemonClient.serveWarmIfReady(
+        request = DaemonClient.showRequest("Foo"),
+        flagWorkspace = "fx",
+        roots = WarmRoots(),
+        noDaemon = false,
+        json = json,
+        terminate = { throw DaemonExit(it) },
+        store = store(active = "fx"),
+        getenv = { null },
+        runtimeDir = Path.of("/run/user/1000"),
+        roundTrip = { _, request -> seen += request; answer },
+        printer = { printed += it },
+        mappings = mappings,
+    )
+
+    @Test
+    fun `--mappings rides the request as an absolute path and serves the warm hit`() {
+        val file = java.nio.file.Files.createTempFile("jdx-map", ".tiny")
+        try {
+            val seen = mutableListOf<RpcRequest>()
+            val printed = mutableListOf<String>()
+            val ok = "{\"jdx\":1,\"ok\":true,\"command\":\"show\",\"query\":\"Foo\",\"result\":{},\"warnings\":[],\"provenance\":[]}"
+            mappedServe(file.toString(), ok, seen = seen, printed = printed) shouldBe true
+            seen.single().params["mappings"] shouldBe file.toAbsolutePath().normalize().toString()
+            printed shouldBe listOf(ok)
+        } finally {
+            java.nio.file.Files.delete(file)
+        }
+    }
+
+    @Test
+    fun `--mappings warm exit 1 re-runs in-process (an older daemon ignores the param)`() {
+        val file = java.nio.file.Files.createTempFile("jdx-map", ".tiny")
+        try {
+            val printed = mutableListOf<String>()
+            val miss = "{\"jdx\":1,\"ok\":false,\"command\":\"show\",\"query\":\"Foo\"," +
+                "\"error\":{\"code\":1,\"message\":\"not found\"},\"warnings\":[],\"provenance\":[]}"
+            mappedServe(file.toString(), miss, printed = printed) shouldBe false
+            mappedServe(file.toString(), textEnvelope("show", "x", ok = false, code = 1), json = false, printed = printed) shouldBe false
+            printed shouldBe emptyList()
+        } finally {
+            java.nio.file.Files.delete(file)
+        }
+    }
+
+    @Test
+    fun `--mappings naming no readable file stays in-process without probing`() {
+        val seen = mutableListOf<RpcRequest>()
+        mappedServe("/no/such/dir/mappings.tiny", "unused", seen = seen) shouldBe false
+        seen shouldBe emptyList()
+    }
 }

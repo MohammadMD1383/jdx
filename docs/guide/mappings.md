@@ -159,7 +159,7 @@ The rule is to accept any spelling and print the jar's own name:
 - The ref can be in any namespace the file declares. `.`, `/` and `$` all work as separators, and a bare simple name (`Entity`) matches the simple name in any namespace.
 - The answer uses the names stored in the jar. The `mapped:` line above it names the ref you typed, the jar's name, both namespaces and the mapping file. `--json` adds a top-level `mapping` object (`file`, `format`, `from` and `to`, each with `namespace` and `name`), and the envelope's `query` is the name that was looked up.
 - A short name that matches more than one type (exit 2) and usage errors are not retried. A missing mapping file exits 3, and an unreadable or unrecognised one exits 5, before any lookup.
-- With `--mappings`, the query runs in-process and is never sent to the daemon.
+- With a daemon running for the workspace, `--mappings` is forwarded to it ([#280](https://github.com/MohammadMD1383/jdx/issues/280)). The CLI sends the file's absolute path and the daemon does the translation, so the warm answer matches the in-process one. A path that is not a readable file, or a warm miss (exit 1), runs in-process instead, which also covers a daemon older than this change.
 
 ### Member refs
 
@@ -216,4 +216,4 @@ The rule is the same as for the CLI and MCP. A translated hit's envelope gains t
 
 ## What it does not do yet
 
-Refs are translated only on `show`, `members`, `body`, `usages`, `callers` and `calls` (CLI, MCP and `GET` over HTTP). Names in the output, the other commands, `POST /v1/batch` lines, and daemon forwarding still answer in the jar's own names. Until those land, pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). The remaining work is tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).
+Refs are translated only on `show`, `members`, `body`, `usages`, `callers` and `calls` (CLI, MCP and `GET` over HTTP). Refs are also translated when the CLI forwards to a running daemon. Names in the output, the other commands and `POST /v1/batch` lines still answer in the jar's own names. Until those land, pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). The remaining work is tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).

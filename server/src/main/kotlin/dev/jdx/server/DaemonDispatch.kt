@@ -1,6 +1,8 @@
 package dev.jdx.server
 
 import dev.jdx.core.rpc.RpcCommand
+import dev.jdx.core.rpc.RpcRequest
+import dev.jdx.index.mappings.MappedQuery
 import dev.jdx.index.service.DaemonRoots
 import dev.jdx.index.service.JdxService
 import dev.jdx.index.service.daemonRoots
@@ -9,6 +11,7 @@ import dev.jdx.index.service.dispatchJson
 import dev.jdx.index.service.toJsonWithWarmText
 import dev.jdx.index.workspace.FileWorkspaceStore
 import dev.jdx.index.workspace.WorkspaceStore
+import java.nio.file.Path
 
 /**
  * The daemon's `JdxService` query dispatch (T-082): the [DaemonHandler] the
@@ -28,6 +31,13 @@ import dev.jdx.index.workspace.WorkspaceStore
  * stored coordinate → exit 5) serialise as the query's envelope, never a drop.
  * Warm-text requests (`warmText=true`, T-086) carry the server-rendered plain
  * text in a `"text"` field on both paths.
+ *
+ * On the ref commands in [HTTP_MAPPABLE_COMMANDS] a `mappings` param is a
+ * mapping-file path (issue #24, CLI `--mappings` forwarded warm): it is
+ * consumed, never passed to the service, and the query runs through
+ * [MappedQuery] server-side, so the warm answer matches the in-process one.
+ * The CLI sends an absolute path; a relative one resolves against the
+ * daemon's working directory.
  */
 public fun jdxServiceHandler(
     workspace: String,
@@ -47,11 +57,33 @@ public fun jdxServiceHandler(
                     "run the same query without the daemon (`jdx doctor`)",
             )
             else -> when (val resolved = JdxService.daemonRoots(workspace, request.query, store, request.command)) {
-                is DaemonRoots.Ready ->
-                    JdxService.dispatchJson(request, resolved.roots)
+                is DaemonRoots.Ready -> {
+                    val mappings = request.params[MAPPINGS_PARAM_KEY]?.trim()?.takeIf { it.isNotEmpty() }
+                    if (request.command in HTTP_MAPPABLE_COMMANDS && mappings != null) {
+                        mappedJson(request, mappings, resolved.roots)
+                    } else {
+                        JdxService.dispatchJson(request, resolved.roots)
+                    }
+                }
                 is DaemonRoots.Failed ->
                     resolved.outcome.toJsonWithWarmText(request.command.wire, request.params)
             }
         }
     }
+}
+
+private const val MAPPINGS_PARAM_KEY: String = "mappings"
+
+/** Answers a `mappings`-carrying ref request (issue #24) through [MappedQuery]. */
+private fun mappedJson(request: RpcRequest, mappings: String, roots: JdxService.RootsSpec): String {
+    val file = try {
+        Path.of(mappings).toAbsolutePath()
+    } catch (e: Exception) {
+        return errorEnvelope(request.command.wire, request.query, 3, "usage error: --mappings: ${e.message}")
+    }
+    val inner = request.copy(params = request.params - MAPPINGS_PARAM_KEY)
+    val outcome = MappedQuery.run(request.query, file) { ref ->
+        JdxService.dispatch(inner.copy(query = ref), roots)
+    }
+    return outcome.toJsonWithWarmText(request.command.wire, request.params)
 }

@@ -3,7 +3,9 @@ package dev.jdx.server
 import dev.jdx.core.rpc.RPC_VERSION
 import dev.jdx.core.rpc.RpcCommand
 import dev.jdx.core.rpc.RpcRequest
+import dev.jdx.index.mappings.MappedQuery
 import dev.jdx.index.service.JdxService
+import dev.jdx.index.service.toJsonWithWarmText
 import dev.jdx.index.service.dispatch
 import dev.jdx.index.workspace.InMemoryWorkspaceStore
 import dev.jdx.index.workspace.WorkspaceDefinition
@@ -187,6 +189,39 @@ class DaemonDispatchTest {
             DaemonProbe.roundTrip(socket(), req(RpcCommand.SEARCH, "*Generic*"))
             val after = DaemonProbe.health(socket())!!.queryCount
             after shouldBe before + 3 // two reads plus the second health probe
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `a mappings param runs the ref query through MappedQuery server-side (issue 24)`() {
+        val file = tempDir.resolve("mappings.tiny").toFile()
+        file.writeText("tiny\t2\t0\tintermediary\tnamed\nc\tdev/jdx/fixtures/Generics\tcom/named/Box\n")
+        val server = dispatchServer()
+        server.start()
+        try {
+            val roots = fixtureRoots()
+            for (command in listOf(RpcCommand.SHOW, RpcCommand.MEMBERS)) {
+                val request = req(command, "com.named.Box", "mappings" to file.absolutePath)
+                val line = DaemonProbe.roundTrip(socket(), request)!!
+                val inner = request.copy(params = request.params - "mappings")
+                val cold = MappedQuery.run("com.named.Box", file.toPath()) { ref ->
+                    JdxService.dispatch(inner.copy(query = ref), roots)
+                }
+                line shouldBe cold.toJson(command.wire)
+                line shouldContain "\"ok\":true"
+                line shouldContain "\"mapping\":"
+            }
+            val text = req(RpcCommand.SHOW, "com.named.Box", "mappings" to file.absolutePath, "warmText" to "true")
+            val warm = DaemonProbe.roundTrip(socket(), text)!!
+            val cold = MappedQuery.run("com.named.Box", file.toPath()) { ref ->
+                JdxService.dispatch(req(RpcCommand.SHOW, ref), roots)
+            }
+            warm shouldBe cold.toJsonWithWarmText("show", text.params)
+            warm shouldContain "mapped: com.named.Box"
+            // Without the param the named ref stays unknown (exit 1), as before.
+            DaemonProbe.roundTrip(socket(), req(RpcCommand.SHOW, "com.named.Box"))!! shouldContain "\"ok\":false"
         } finally {
             server.stop()
         }
