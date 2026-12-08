@@ -5,8 +5,8 @@
 class Jdx < Formula
   desc "IDE for AI agents as a CLI: query JVM jars, classes and members"
   homepage "https://mohammadmd1383.github.io/jdx/"
-  url "https://github.com/MohammadMD1383/jdx/releases/download/v1.8.12/jdx-1.8.12.tar.gz"
-  sha256 "598b93e480ebeff0567d3b69b41adf809e57f99b7825f7f089eba2d9458cd392"
+  url "https://github.com/MohammadMD1383/jdx/releases/download/v1.8.13/jdx-1.8.13.tar.gz"
+  sha256 "15166489dd7557761e85e20ebbcd5015344911df83f07847d56056d4673081ec"
   license "Apache-2.0"
 
   depends_on "openjdk@21"
