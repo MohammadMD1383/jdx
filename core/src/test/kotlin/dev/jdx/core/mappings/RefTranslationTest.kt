@@ -51,4 +51,57 @@ class RefTranslationTest {
         m.toJson() shouldContain "\"from\":{\"namespace\":\"named\",\"name\":\"net.minecraft.entity.Entity\"}"
         m.toJson() shouldContain "\"to\":{\"namespace\":\"intermediary\",\"name\":\"net.minecraft.class_1297\"}"
     }
+
+    private fun members(ref: String, table: MappingTable = tiny) =
+        RefTranslation.memberCandidates(table, "m.tiny", ref).map { it.toNamespace to it.toName }
+
+    @Test
+    fun `member ref maps class and member, overloaded targets carry the descriptor`() {
+        members("net.minecraft.entity.Entity#tick") shouldBe listOf(
+            "official" to "a#a()V",
+            "intermediary" to "net.minecraft.class_1297#method_5773",
+        )
+        members("net.minecraft.entity.Entity::isPartOf") shouldBe listOf(
+            "official" to "a#a(La;)Z",
+            "intermediary" to "net.minecraft.class_1297#method_5698",
+        )
+        RefTranslation.memberCandidates(tiny, "m.tiny", "net.minecraft.entity.Entity#tick")
+            .first().fromNamespace shouldBe "named"
+    }
+
+    @Test
+    fun `member name may come from another namespace than the type, fields map by name`() {
+        members("net.minecraft.class_1297#tick") shouldBe listOf(
+            "official" to "a#a()V",
+            "intermediary" to "net.minecraft.class_1297#method_5773",
+            "named" to "net.minecraft.entity.Entity#tick",
+        )
+        members("Entity#age") shouldBe listOf(
+            "official" to "a#b",
+            "intermediary" to "net.minecraft.class_1297#field_6012",
+        )
+        members("a#method_5698") shouldBe listOf(
+            "official" to "a#a(La;)Z",
+            "intermediary" to "net.minecraft.class_1297#method_5698",
+            "named" to "net.minecraft.entity.Entity#isPartOf",
+        )
+    }
+
+    @Test
+    fun `typed params filter by arity, descriptor or source form`() {
+        members("net.minecraft.entity.Entity#isPartOf(Entity)").map { it.second } shouldBe
+            listOf("a#a(La;)Z", "net.minecraft.class_1297#method_5698")
+        members("net.minecraft.entity.Entity#isPartOf(Lnet/minecraft/entity/Entity;)Z").size shouldBe 2
+        members("net.minecraft.entity.Entity#isPartOf()").shouldBeEmpty()
+        members("net.minecraft.entity.Entity#age()").shouldBeEmpty()
+    }
+
+    @Test
+    fun `unknown members, type refs and dispatch`() {
+        members("net.minecraft.entity.Entity#nope").shouldBeEmpty()
+        members("com.example.Unknown#tick").shouldBeEmpty()
+        members("net.minecraft.entity.Entity").shouldBeEmpty()
+        RefTranslation.candidates(tiny, "m.tiny", "net.minecraft.entity.Entity").size shouldBe 2
+        RefTranslation.candidates(tiny, "m.tiny", "net.minecraft.entity.Entity#tick").size shouldBe 2
+    }
 }

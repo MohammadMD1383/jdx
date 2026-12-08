@@ -89,4 +89,35 @@ class MappedQueryTest {
         MappedQuery.run("x.Y", junk) { queried = true; fail(it, 1) }.exitCode shouldBe 5
         queried shouldBe false
     }
+
+    @Test
+    fun `member ref is translated class and member, as-typed failure first`() {
+        val file = dir.resolve("mm.tiny").also {
+            Files.writeString(
+                it,
+                "tiny\t2\t0\tofficial\tintermediary\tnamed\n" +
+                    "c\ta\tnet/minecraft/class_1297\tnet/minecraft/entity/Entity\n" +
+                    "\tm\t()V\ta\tmethod_5773\ttick\n",
+            )
+        }
+        val seen = mutableListOf<String>()
+        val out = MappedQuery.run("net.minecraft.entity.Entity#tick", file) { ref ->
+            seen += ref
+            if (ref == "net.minecraft.class_1297#method_5773") {
+                ServiceOutcome.Mappings(
+                    dev.jdx.core.mappings.MappingLookup.lookup(
+                        (dev.jdx.core.mappings.MappingReader.parse(Files.readString(file)) as
+                            dev.jdx.core.mappings.MappingParseResult.Ok).table,
+                        "mm.tiny", "net.minecraft.class_1297", null, null, 50,
+                    ).first!!,
+                )
+            } else {
+                fail(ref, 1)
+            }
+        }
+        seen shouldBe listOf("net.minecraft.entity.Entity#tick", "a#a", "net.minecraft.class_1297#method_5773")
+        out.shouldBeInstanceOf<ServiceOutcome.Mapped>()
+        out.mapping.toName shouldBe "net.minecraft.class_1297#method_5773"
+        out.mapping.fromNamespace shouldBe "named"
+    }
 }

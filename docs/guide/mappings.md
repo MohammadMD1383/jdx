@@ -161,6 +161,24 @@ The rule is to accept any spelling and print the jar's own name:
 - A short name that matches more than one type (exit 2) and usage errors are not retried. A missing mapping file exits 3, and an unreadable or unrecognised one exits 5, before any lookup.
 - With `--mappings`, the query runs in-process and is never sent to the daemon.
 
+### Member refs
+
+`jdx show` and `jdx body` also take a `Type#member` ref from another namespace ([#270](https://github.com/MohammadMD1383/jdx/issues/270)). jdx maps both the class and the member name. For example, a Yarn method against an intermediary jar:
+
+```bash
+jdx body 'net.minecraft.entity.Entity#tick' --jars minecraft-intermediary.jar --mappings mappings.tiny
+```
+
+```text
+mapped: net.minecraft.entity.Entity#tick (named) -> net.minecraft.class_1297#method_5773 (intermediary) via mappings.tiny (tiny v2)
+...
+```
+
+- The class part matches the same way as a type ref. The member name can come from any namespace of that class, so `net.minecraft.class_1297#tick` works too.
+- If the target name is overloaded in that class (common in the `official` namespace, where many methods are called `a`), the candidate carries the exact JVM descriptor rewritten into the target namespace, for example `a#a(La;)Z`, so the jar's answer is not ambiguous. Otherwise jdx uses the plain name.
+- A parameter list you type (`#isPartOf(Entity)` or a JVM descriptor) keeps only methods with that many parameters. The parameter types are not translated or compared.
+- Fields map by name only.
+
 ## What it does not do yet
 
-Only type refs are translated, and only on `show` and `members`. Member names in the output, `usages` and the other commands, MCP and HTTP parameters, and daemon forwarding still answer in the jar's own names. Until those land, pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). The remaining work is tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).
+Refs are translated only on `show`, `members` and `body`. Names in the output, `usages` and the other commands, MCP and HTTP parameters, and daemon forwarding still answer in the jar's own names. Until those land, pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). The remaining work is tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).
