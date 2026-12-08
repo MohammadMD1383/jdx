@@ -2,6 +2,7 @@ package dev.jdx.cli.commands
 
 import com.github.ajalt.clikt.core.parse
 import dev.jdx.core.render.ErrorResult
+import dev.jdx.core.render.JsonEscape
 import dev.jdx.core.rpc.RpcRequest
 import dev.jdx.index.cache.EdgeCacheStats
 import dev.jdx.index.service.JdxService
@@ -240,11 +241,13 @@ class BatchCommandTest {
     fun `a mappings param on a ref line is consumed and the ref translated (issue 282)`(@TempDir dir: Path) {
         val file = dir.resolve("fx.tiny")
         Files.writeString(file, "tiny\t2\t0\tintermediary\tnamed\nc\tcom/obf/a\tcom/named/Box\n")
+        // JSON-quoted: a Windows path's backslashes must not break the line.
+        val quoted = JsonEscape.quote(file.toString())
         val seen = mutableListOf<RpcRequest>()
         val stdinText = listOf(
-            """{"command":"show","query":"com.named.Box","params":{"mappings":"$file","limit":"3"}}""",
+            """{"command":"show","query":"com.named.Box","params":{"mappings":$quoted,"limit":"3"}}""",
             """{"command":"show","query":"com.named.Box","params":{"mappings":"/nonexistent/jdx-missing.tiny"}}""",
-            """{"command":"mappings","query":"class_1297","params":{"mappings":"$file"}}""",
+            """{"command":"mappings","query":"class_1297","params":{"mappings":$quoted}}""",
         ).joinToString("\n")
         val result = run(stdinText, dispatch = { request, _ ->
             seen += request

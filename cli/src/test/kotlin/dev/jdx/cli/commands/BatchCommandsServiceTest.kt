@@ -2,6 +2,7 @@ package dev.jdx.cli.commands
 
 import com.github.ajalt.clikt.core.parse
 import dev.jdx.cli.BuildInfo
+import dev.jdx.core.render.JsonEscape
 import dev.jdx.index.workspace.InMemoryWorkspaceStore
 import dev.jdx.testsupport.fixtures.FixtureJars
 import dev.jdx.testsupport.golden.GoldenFiles
@@ -153,7 +154,7 @@ class BatchCommandsServiceTest {
         val roots = listOf("--jars", jar.absolutePath, "--no-jdk")
         val file = File(dir, "fx.tiny")
         file.writeText("tiny\t2\t0\tintermediary\tnamed\nc\tdev/jdx/fixtures/Generics\tcom/named/Box\n")
-        val stdinText = """{"command":"show","query":"com.named.Box","params":{"mappings":"${file.absolutePath}"}}"""
+        val stdinText = """{"command":"show","query":"com.named.Box","params":{"mappings":${JsonEscape.quote(file.absolutePath)}}}"""
         val run = runBatch(stdinText, roots)
         run.exit shouldBe 0
         run.lines.size shouldBe 1
