@@ -139,6 +139,14 @@ class SourceCommand(
         help = "Disable ANSI colors even on a TTY (piped output is always plain).",
     ).flag()
 
+    private val mappings by option(
+        "--mappings",
+        help = "Mapping file (Tiny, ProGuard, SRG/TSRG). When the ref is unknown as typed, its " +
+            "other-namespace names (class and member) from the file are tried in file order; the " +
+            "answer is the jar's own, headed by a 'mapped:' line naming the file. A running " +
+            "daemon applies it server-side.",
+    )
+
     private val noDaemon by option(
         "--no-daemon",
         help = "Force in-process execution: do not forward this query to the background " +
@@ -174,6 +182,7 @@ class SourceCommand(
                 flagWorkspace = effectiveWorkspace(workspace),
                 roots = WarmRoots(jars = jars, coords = coord, repos = repo, fetch = fetch, noJdk = noJdk, release = release),
                 noDaemon = effectiveNoDaemon(noDaemon),
+                mappings = mappings,
                 json = json,
                 terminate = terminate,
                 store = store,
@@ -197,22 +206,24 @@ class SourceCommand(
         )) {
             is ReadCommandSupport.RootsOrFailure.Ready -> {
                 val window = lines?.let { parseLinesWindow(it) }
-                val outcome = query(
-                    ref,
-                    resolved.roots,
-                    JdxService.SourceOptions(
-                        lines = window,
-                        aroundRef = around,
-                        contextLines = context,
-                        lineNumbers = lineNumbers,
-                        maxLines = maxLines,
-                        engine = when {
-                            engine.equals("vineflower", ignoreCase = true) -> DecompilerId.VINEFLOWER
-                            engine.equals("javap", ignoreCase = true) -> DecompilerId.JAVAP
-                            else -> null
-                        },
-                    ),
-                )
+                val outcome = ReadCommandSupport.mapped(ref, mappings) { r ->
+                    query(
+                        r,
+                        resolved.roots,
+                        JdxService.SourceOptions(
+                            lines = window,
+                            aroundRef = around,
+                            contextLines = context,
+                            lineNumbers = lineNumbers,
+                            maxLines = maxLines,
+                            engine = when {
+                                engine.equals("vineflower", ignoreCase = true) -> DecompilerId.VINEFLOWER
+                                engine.equals("javap", ignoreCase = true) -> DecompilerId.JAVAP
+                                else -> null
+                            },
+                        ),
+                    )
+                }
                 ReadCommandSupport.finish(outcome, "source", json, noColor, terminate)
             }
             is ReadCommandSupport.RootsOrFailure.Failed ->

@@ -120,6 +120,14 @@ class SignatureCommand(
         help = "Disable ANSI colors even on a TTY (piped output is always plain).",
     ).flag()
 
+    private val mappings by option(
+        "--mappings",
+        help = "Mapping file (Tiny, ProGuard, SRG/TSRG). When the ref is unknown as typed, its " +
+            "other-namespace names (class and member) from the file are tried in file order; the " +
+            "answer is the jar's own, headed by a 'mapped:' line naming the file. A running " +
+            "daemon applies it server-side.",
+    )
+
     private val noDaemon by option(
         "--no-daemon",
         help = "Force in-process execution: do not forward this query to the background " +
@@ -145,6 +153,7 @@ class SignatureCommand(
                 flagWorkspace = effectiveWorkspace(workspace),
                 roots = WarmRoots(jars = jars, coords = coord, repos = repo, fetch = fetch, noJdk = noJdk, release = release),
                 noDaemon = effectiveNoDaemon(noDaemon),
+                mappings = mappings,
                 json = json,
                 terminate = terminate,
                 store = store,
@@ -167,15 +176,17 @@ class SignatureCommand(
             release = release,
         )) {
             is ReadCommandSupport.RootsOrFailure.Ready -> {
-                val outcome = query(
-                    ref,
-                    resolved.roots,
-                    JdxService.SignatureOptions(
-                        includeSynthetic = includeSynthetic,
-                        maxSignatures = limit,
-                        view = ReadCommandSupport.viewOf(view),
-                    ),
-                )
+                val outcome = ReadCommandSupport.mapped(ref, mappings) { r ->
+                    query(
+                        r,
+                        resolved.roots,
+                        JdxService.SignatureOptions(
+                            includeSynthetic = includeSynthetic,
+                            maxSignatures = limit,
+                            view = ReadCommandSupport.viewOf(view),
+                        ),
+                    )
+                }
                 ReadCommandSupport.finish(outcome, "signature", json, noColor, terminate)
             }
             is ReadCommandSupport.RootsOrFailure.Failed ->

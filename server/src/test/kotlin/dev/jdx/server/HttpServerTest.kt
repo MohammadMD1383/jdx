@@ -441,6 +441,9 @@ class HttpServerTest {
     @Test
     fun `the ref endpoints that take mappings match the cli and mcp set`() {
         HTTP_MAPPABLE_COMMANDS.map { it.wire }.toSet() shouldBe
-            setOf("show", "members", "body", "usages", "callers", "calls")
+            setOf(
+                "show", "members", "body", "usages", "callers", "calls",
+                "hierarchy", "implementors", "signature", "doc", "source",
+            )
     }
 }

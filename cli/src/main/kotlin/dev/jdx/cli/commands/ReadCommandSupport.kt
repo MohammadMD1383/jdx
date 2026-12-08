@@ -5,6 +5,7 @@ import dev.jdx.core.render.ErrorResult
 import dev.jdx.core.render.TokenBudget
 import dev.jdx.core.render.WarningLines
 import dev.jdx.index.artifact.MultiRelease
+import dev.jdx.index.mappings.MappedQuery
 import dev.jdx.index.maven.MavenCoords
 import dev.jdx.index.maven.MavenFetch
 import dev.jdx.index.maven.MavenResolveFn
@@ -36,6 +37,18 @@ import kotlin.system.exitProcess
  * throws instead of dying with the host JVM.
  */
 internal object ReadCommandSupport {
+    /**
+     * Runs [query] for [ref], through [MappedQuery] when a `--mappings` file
+     * is given (issue #24): the ref as typed first, then its other-namespace
+     * spellings from the file.
+     */
+    fun mapped(
+        ref: String,
+        mappings: String?,
+        query: (String) -> JdxService.ServiceOutcome,
+    ): JdxService.ServiceOutcome =
+        mappings?.let { file -> MappedQuery.run(ref, Path.of(file), query) } ?: query(ref)
+
 
     /** Builds the workspace roots both commands read: repeatable `--jars`, JDK unless dropped. */
     internal fun rootsOf(jars: List<String>, noJdk: Boolean): JdxService.RootsSpec =
