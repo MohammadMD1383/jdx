@@ -98,6 +98,32 @@ class McpToolsTest {
         }
     }
 
+    @Test
+    fun `ref tools take an optional mappings path consumed by the session`() {
+        val mappable = setOf(
+            RpcCommand.SHOW, RpcCommand.MEMBERS, RpcCommand.BODY,
+            RpcCommand.USAGES, RpcCommand.CALLERS, RpcCommand.CALLS,
+        )
+        MAPPABLE_COMMANDS shouldBe mappable
+        for (tool in ALL_MCP_TOOLS) {
+            val param = tool.params.firstOrNull { it.name == "mappings" }
+            if (tool.command in mappable) {
+                param shouldNotBe null
+                param!!.required shouldBe false
+                param.kind shouldBe McpParamKind.STRING
+                val names = tool.params.map { it.name }
+                names[names.indexOf("discover") + 1] shouldBe "mappings"
+                // Consumed by the session, never a wire param.
+                tool.requestFor("x", mapOf("mappings" to "m.tiny")).params.containsKey("mappings") shouldBe false
+            } else if (tool.command == RpcCommand.MAPPINGS) {
+                // jdx_mappings names its file with the same key, and it stays a wire param.
+                tool.requestFor("x", mapOf("mappings" to "m.tiny")).params["mappings"] shouldBe "m.tiny"
+            } else {
+                param shouldBe null
+            }
+        }
+    }
+
     // -- schema generation -----------------------------------------------------------------
 
     @Test

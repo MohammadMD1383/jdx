@@ -194,6 +194,16 @@ mapped: net.minecraft.entity.Entity#tick (named) -> net.minecraft.class_1297#met
 
 `usages` exits 1 both for an unknown symbol and for one with no usages, so a ref that exists as typed but has no usages is also tried under its other-namespace names. The call sites and callers in the answer are still listed with the jar's own names.
 
+### From an MCP client
+
+The MCP tools `jdx_show`, `jdx_members`, `jdx_body`, `jdx_usages`, `jdx_callers` and `jdx_calls` take the same file in an optional `mappings` parameter ([#276](https://github.com/MohammadMD1383/jdx/issues/276)):
+
+```json
+{"name": "jdx_body", "arguments": {"query": "net.minecraft.entity.Entity#tick", "jars": "/home/me/minecraft-intermediary.jar", "mappings": "/home/me/mappings.tiny"}}
+```
+
+The rule is the same as on the CLI. When the jar answers a translated name, the envelope gains the top-level `mapping` object; a ref the jar has as typed answers byte-identical to the call without `mappings`. The path is read on the server's machine and a relative one resolves against the server's working directory, so pass an absolute path. A missing file is error code 3 and an unreadable one code 5, before any lookup. Other tools ignore the parameter, and `jdx_mappings` keeps its own `mappings` parameter.
+
 ## What it does not do yet
 
-Refs are translated only on `show`, `members`, `body`, `usages`, `callers` and `calls`. Names in the output, the other commands, MCP and HTTP parameters, and daemon forwarding still answer in the jar's own names. Until those land, pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). The remaining work is tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).
+Refs are translated only on `show`, `members`, `body`, `usages`, `callers` and `calls` (CLI and MCP). Names in the output, the other commands, HTTP parameters, and daemon forwarding still answer in the jar's own names. Until those land, pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). The remaining work is tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).

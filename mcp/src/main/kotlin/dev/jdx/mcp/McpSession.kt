@@ -4,6 +4,7 @@ import dev.jdx.core.render.JsonEscape
 import dev.jdx.core.rpc.RPC_VERSION
 import dev.jdx.core.rpc.RpcCommand
 import dev.jdx.index.cache.EdgeCacheStats
+import dev.jdx.index.mappings.MappedQuery
 import dev.jdx.index.service.DaemonRoots
 import dev.jdx.index.service.ExplicitRoots
 import dev.jdx.index.service.JdxService
@@ -48,6 +49,11 @@ import kotlinx.serialization.json.jsonPrimitive
  * `DoctorService` lives in `:cli`, which this module cannot depend on
  * (`:cli` depends on `:mcp`). The message says to run `jdx doctor` in a shell.
  * `ws` and `cache` are not tools.
+ *
+ * Ref tools (show, members, body, usages, callers, calls) take `mappings`, a
+ * mapping-file path (issue #24, CLI `--mappings`): the query runs through
+ * `MappedQuery`, so an unknown ref is retried under the file's other-namespace
+ * names and a hit carries a top-level `mapping` object.
  *
  * Every entry point is total: hostile arguments read as exit-coded envelopes,
  * never throws.
@@ -118,13 +124,33 @@ public class McpSession(
                     request.command,
                     explicitRoots(split),
                 )) {
-                    is DaemonRoots.Ready ->
-                        of(tool, service.dispatch(request, resolved.roots).toJson(request.command.wire))
+                    is DaemonRoots.Ready -> {
+                        val mapping = mappingFile(tool, split)
+                            ?: return of(tool, service.dispatch(request, resolved.roots).toJson(request.command.wire))
+                        val file = mapping.getOrElse { e ->
+                            return fail(tool, split.query, 3, "usage error: --mappings: ${e.message}")
+                        }
+                        val outcome = MappedQuery.run(request.query, file) { ref ->
+                            service.dispatch(request.copy(query = ref), resolved.roots)
+                        }
+                        of(tool, outcome.toJson(request.command.wire))
+                    }
                     is DaemonRoots.Failed ->
                         of(tool, resolved.outcome.toJson(request.command.wire))
                 }
             }
         }
+    }
+
+    /**
+     * The `mappings` file for a ref tool (issue #24), resolved against the
+     * server's working directory; `null` when the tool does not take it or
+     * the argument is absent or blank. An invalid path is a failed result.
+     */
+    private fun mappingFile(tool: McpToolDefinition, split: SplitArgs): Result<Path>? {
+        if (tool.command !in MAPPABLE_COMMANDS) return null
+        val raw = split.params[MAPPINGS_PARAM]?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return runCatching { workingDir.resolve(raw) }
     }
 
     /** The workspace this call answers from: the tool argument wins over the server default. */

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The MCP tools `jdx_show`, `jdx_members`, `jdx_body`, `jdx_usages`,
+  `jdx_callers` and `jdx_calls` take an optional `mappings` parameter
+  (issue #276, part of #24): a mapping-file path on the server's machine,
+  used exactly like CLI `--mappings` — a ref typed in another namespace is
+  translated to the jar's names and the envelope gains the `mapping` object.
+  `jdx_mappings` keeps its own `mappings` parameter.
+
 ## v1.8.12 (2026-12-08)
 
 - `--mappings FILE` now works on `jdx usages`, `jdx callers` and `jdx calls`
