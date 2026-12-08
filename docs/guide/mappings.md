@@ -194,6 +194,16 @@ mapped: net.minecraft.entity.Entity#tick (named) -> net.minecraft.class_1297#met
 
 `usages` exits 1 both for an unknown symbol and for one with no usages, so a ref that exists as typed but has no usages is also tried under its other-namespace names. The call sites and callers in the answer are still listed with the jar's own names.
 
+When the translated target exists but the answer is empty, for example `jdx calls` on a getter that makes no calls, the empty answer is shown under the `mapped:` line, still exit 1, instead of `not found: <typed ref>` ([#294](https://github.com/MohammadMD1383/jdx/issues/294)):
+
+```text
+mapped: net.minecraft.entity.player.PlayerEntity#getInventory (named) -> net.minecraft.class_1657#method_31548 (intermediary) via mappings.tiny (tiny v2)
+not found: net.minecraft.class_1657#method_31548
+no calls from 'net.minecraft.class_1657#method_31548' in the workspace
+```
+
+A real answer from a later candidate still wins, and a ref that exists as typed keeps its own empty answer. The same applies to empty `usages` and `callers` answers, and over MCP, HTTP, batch lines and the daemon.
+
 ### Hierarchy, signatures, docs and source
 
 `jdx hierarchy`, `jdx implementors`, `jdx signature`, `jdx doc` and `jdx source` take `--mappings FILE` as well ([#284](https://github.com/MohammadMD1383/jdx/issues/284)), with the same rule: the ref is tried as typed, then under its other-namespace names, and every other flag (`--up`, `--depth`, `--limit`, `--lines`, ...) applies to the translated query. For example, what extends a Yarn-named class in an intermediary jar:

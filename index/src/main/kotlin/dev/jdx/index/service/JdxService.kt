@@ -3459,7 +3459,7 @@ public object JdxService {
                     "no usages of '$canonicalTarget' in the workspace"
                 }
                 return ServiceOutcome.Failure(
-                    ErrorResult.notFound(rawRef, emptyList(), detail = detail),
+                    ErrorResult.notFound(rawRef, emptyList(), detail = detail, targetResolved = true),
                 )
             }
             val sorted = pending.sortedWith(
@@ -4548,6 +4548,7 @@ public object JdxService {
                         rawRef,
                         emptyList(),
                         detail = "no $noun $preposition '$canonicalTarget' in the workspace",
+                        targetResolved = true,
                     ),
                 )
             }
@@ -5230,6 +5231,7 @@ public object JdxService {
                         rawRef,
                         emptyList(),
                         detail = "no samples of '$canonicalTarget' in the workspace",
+                        targetResolved = true,
                     ),
                 )
             }

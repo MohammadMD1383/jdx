@@ -74,6 +74,50 @@ class MappedQueryTest {
         out.renderText() shouldContain "com.example.Nope"
     }
 
+    private fun resolvedEmpty(ref: String) = ServiceOutcome.Failure(
+        ErrorResult.notFound(ref, detail = "no calls from '$ref' in the workspace", targetResolved = true),
+    )
+
+    @Test
+    fun `a translated target with an empty answer keeps the mapping, not the as-typed not found`() {
+        // issue #294: calls on a method that makes no calls
+        val seen = mutableListOf<String>()
+        val out = MappedQuery.run("net.minecraft.entity.Entity", tiny()) { ref ->
+            seen += ref
+            if (ref == "net.minecraft.class_1297") resolvedEmpty(ref) else fail(ref, 1)
+        }
+        out.shouldBeInstanceOf<ServiceOutcome.Mapped>()
+        out.exitCode shouldBe 1
+        out.renderText() shouldBe
+            "mapped: net.minecraft.entity.Entity (named) -> net.minecraft.class_1297 (intermediary) via m.tiny (tiny v2)\n" +
+            "not found: net.minecraft.class_1297\nno calls from 'net.minecraft.class_1297' in the workspace"
+        val json = out.toJson("calls")
+        json shouldContain "\"ok\":false"
+        json shouldContain ",\"mapping\":{\"file\":\"m.tiny\""
+    }
+
+    @Test
+    fun `a later candidate with a real answer beats an earlier empty one`() {
+        val out = MappedQuery.run("net.minecraft.entity.Entity", tiny()) { ref ->
+            when (ref) {
+                "a" -> resolvedEmpty(ref)
+                "net.minecraft.class_1297" -> intermediaryJar(mutableListOf())(ref)
+                else -> fail(ref, 1)
+            }
+        }
+        out.exitCode shouldBe 0
+        out.renderText() shouldContain "-> net.minecraft.class_1297 (intermediary)"
+    }
+
+    @Test
+    fun `an as-typed target with an empty answer is still tried translated, and keeps its own empty answer`() {
+        val seen = mutableListOf<String>()
+        val out = MappedQuery.run("net.minecraft.class_1297", tiny()) { ref -> seen += ref; resolvedEmpty(ref) }
+        out.shouldBeInstanceOf<ServiceOutcome.Failure>()
+        seen.first() shouldBe "net.minecraft.class_1297"
+        out.renderText() shouldBe "not found: net.minecraft.class_1297\nno calls from 'net.minecraft.class_1297' in the workspace"
+    }
+
     @Test
     fun `ambiguity and usage errors are not retried`() {
         val seen = mutableListOf<String>()

@@ -34,6 +34,13 @@ public sealed interface ErrorResult {
          * [candidates] — it is prose, not a copy-pasteable ref.
          */
         public val detail: String? = null,
+        /**
+         * True when the target itself resolved and only the answer is empty
+         * (no usages, calls, callers or samples), so the ref is known even
+         * though the exit is 1. Not rendered and not on the wire; `--mappings`
+         * uses it to keep a translated ref's empty answer (issue #294).
+         */
+        public val targetResolved: Boolean = false,
     ) : ErrorResult {
         override val exitCode: Int = 1
         override val candidates: List<String> get() = suggestions
@@ -95,7 +102,8 @@ public sealed interface ErrorResult {
             query: String,
             suggestions: List<String> = emptyList(),
             detail: String? = null,
-        ): ErrorResult = NotFound(query, suggestions, detail)
+            targetResolved: Boolean = false,
+        ): ErrorResult = NotFound(query, suggestions, detail, targetResolved)
 
         /** Under-specified reference (exit 2). */
         public fun ambiguous(query: String, candidates: List<String>): ErrorResult =

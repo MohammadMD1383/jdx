@@ -125,6 +125,7 @@ class SamplesServiceTest {
         val outcome = samples("s.Factory#make()")
         outcome.exitCode shouldBe 1
         textOf(outcome) shouldContain "no samples of 's.Factory#make'"
+        ((outcome as JdxService.ServiceOutcome.Failure).error as dev.jdx.core.render.ErrorResult.NotFound).targetResolved shouldBe true
     }
 
     @Test

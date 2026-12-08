@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `--mappings` no longer hides an empty answer behind `not found: <typed
+  ref>` (issue #294): when the translated target exists but has no calls
+  (or callers, or usages), e.g. `jdx calls` on a Yarn-named getter against an
+  intermediary jar, the answer is `no calls from '<jar name>' in the
+  workspace` under the `mapped:` line (still exit 1; `--json` keeps the error
+  envelope and gains the `mapping` object). A real answer from a later
+  candidate still wins. Same on MCP, HTTP, batch lines and the daemon.
+
 - `jdx since` finds members a type inherits (issue #295, part of #27): when
   the type does not declare the member, its superclasses and interfaces are
   searched breadth first, as the JVM resolves it, and the answer names the
