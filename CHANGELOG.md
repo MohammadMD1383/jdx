@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.8.12 (2026-12-08)
+
 - `--mappings FILE` now works on `jdx usages`, `jdx callers` and `jdx calls`
   (issue #272, part of #24): a type or `Type#member` typed in another
   namespace of the mapping file is translated to the jar's names, e.g.
