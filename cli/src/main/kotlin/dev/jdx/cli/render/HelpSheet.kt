@@ -53,6 +53,7 @@ public val HELP_ROWS: List<HelpRow> = listOf(
         "jdx mappings class_1297 --mappings mappings.tiny",
     ),
     HelpRow("diff <old> <new>", "Public-API diff + binary-compat warnings (upgrades)", "jdx diff gson-2.11.0.jar gson-2.14.0.jar --fail-on breaking"),
+    HelpRow("since <ref>", "Which JDK release introduced a type or member (ct.sym)", "jdx since 'java.lang.String#isBlank'"),
     HelpRow("version", "Print the jdx version", "jdx version"),
     HelpRow("upgrade [--check]", "Self-update from GitHub Releases", "jdx upgrade --check"),
     HelpRow("doctor", "Self-diagnosis (JDK, index, AppCDS, daemon, workspace)", "jdx doctor"),
