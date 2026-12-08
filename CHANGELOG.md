@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `jdx mappings` (and MCP `jdx_mappings`, `GET /v1/mappings`) now reads the
+  Forge/MCP formats too (issue #261, part of #24): SRG (`PK:` / `CL:` /
+  `FD:` / `MD:` rows, including XSRG typed fields) and TSRG v1 with
+  namespaces `obf` and `srg`, and TSRG v2 (`tsrg2 obf srg id`) with the
+  namespaces its header declares. Format detection stays on the first line.
+  A field with no type in the file has `descriptor: null` in `--json`, never
+  a guess; TSRG v2 matches are headed by the last namespace other than `id`.
+  Bad rows are `MAPPING_LINE_SKIPPED` warnings, as for Tiny and ProGuard.
+
 - New invalidation property tests for the opt-in edge cache (issue #259,
   part of #5): random sequences of edits to a cached jar (touch, resize,
   replace) or class directory (touch, add, remove, modify a class) must each

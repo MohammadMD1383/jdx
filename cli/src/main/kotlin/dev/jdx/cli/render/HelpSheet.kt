@@ -49,7 +49,7 @@ public val HELP_ROWS: List<HelpRow> = listOf(
     HelpRow("resources [pattern]", "non-class resource paths (--cat text, --check mod metadata)", "jdx resources META-INF"),
     HelpRow(
         "mappings <name> --mappings FILE",
-        "Name in every namespace of a Tiny v1/v2 or ProGuard mapping file",
+        "Name in every namespace of a Tiny, ProGuard, SRG or TSRG mapping file",
         "jdx mappings class_1297 --mappings mappings.tiny",
     ),
     HelpRow("diff <old> <new>", "Public-API diff + binary-compat warnings (upgrades)", "jdx diff gson-2.11.0.jar gson-2.14.0.jar --fail-on breaking"),

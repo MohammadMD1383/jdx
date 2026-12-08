@@ -58,7 +58,7 @@ class MappingServiceTest {
     fun `unreadable or unrecognised files are exit 5`() {
         MappingService.lookup("Foo", file("notes.txt", "hello\n")).let {
             it.exitCode shouldBe 5
-            it.renderText() shouldContain "artifact read error: notes.txt: not a Tiny v1, Tiny v2 or ProGuard mapping file"
+            it.renderText() shouldContain "artifact read error: notes.txt: not a Tiny v1, Tiny v2, ProGuard, SRG or TSRG mapping file"
         }
         val binary = dir.resolve("m.bin").also { Files.write(it, byteArrayOf(0x50, 0x4b, 0xff.toByte(), 0xfe.toByte())) }
         MappingService.lookup("Foo", binary).let {
