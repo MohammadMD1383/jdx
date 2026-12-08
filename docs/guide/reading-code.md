@@ -65,6 +65,28 @@ $ jdx body 'com.google.gson.JsonParser#parseString(String)' --coord com.google.c
 Useful flags: `--line-numbers`, `--context N` (lines around the body), `--with-doc`,
 `--with-signature`, `--max-lines N`.
 
+## Where values and exceptions go: `jdx flow`
+
+`flow` answers two questions about one method without reading its body: what can it throw,
+and what can it return? It reads the bytecode (nothing is loaded or decompiled) and prints
+one row per `throw` with the type that reaches it, one row per value `return` with every
+value that can reach it, then the method's `try`/`catch` regions:
+
+```console exec
+$ jdx flow 'com.google.gson.JsonElement#getAsJsonObject()' --coord com.google.code.gson:gson:2.14.0
+```
+
+A value is one of `null`, `const 42` / `const "text"`, `new T`, `param name`, `this`,
+`field Owner#name`, `call Owner#method(params)`, `caught T` (a rethrown exception), `lambda Iface`,
+`concat`, `computed <opcode>` or `unknown`. When several paths reach the same `return`, the
+values are joined with `|` (`null | field java.util.HashMap$Node#value`). A `catch any` row
+is a `finally` or `synchronized` cleanup handler.
+
+This is dataflow-lite: values are traced inside the one method through locals, `dup` and
+`checkcast`, with no inter-procedural reasoning, no aliasing and no check of which branches
+can run. A name that matches several overloads exits 2 with every candidate. `flow` runs
+in-process on the CLI for now; MCP, HTTP and the daemon come later (issue #28).
+
 ## A whole file, sliced: `source`
 
 When you do need more than one member, slice the file instead of dumping it:

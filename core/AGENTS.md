@@ -23,7 +23,7 @@ via `JsonEscape` — reuse it, never a second escaper). `explicitApi()` is on.
 - `render/` — text + JSON over one result model (`Listing`, `Signatures`, `Body`,
   `Source`, `Doc`, `Usages` (optional `UsageHit.annotation` for `--kind annotation`
   rows, issue #26), `Hierarchy`, `Calls`, `Samples`, `Literals`,
-  `Services`, `Modules`, `Manifests`, `Resources` (listing + `--cat`
+  `Services`, `Modules`, `Manifests`, `Flow` (`jdx flow`, issue #288), `Resources` (listing + `--cat`
   `ResourceContent`), `Diff`,
   `Envelope`, `Errors`, `TokenBudget`, `Ansi`, `WarningLines`). Renderers still embed
   `warning …` lines in `renderText` for unit/golden completeness; adapters peel them

@@ -15,6 +15,9 @@ dependencies {
     implementation(libs.asm)
     implementation(libs.asm.tree)
     implementation(libs.asm.util)
+    // `jdx flow` (issue #288): Analyzer + SourceInterpreter. Already on the
+    // runtime classpath through asm-util; declared so the use is explicit.
+    implementation(libs.asm.analysis)
     implementation(libs.kotlin.metadata.jvm)
     implementation(libs.sqlite.jdbc)
     testImplementation(libs.kotest.property)
