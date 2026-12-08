@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Homebrew install docs add `brew trust mohammadmd1383/jdx` (issue #305):
+  Homebrew 7 refuses to load a formula from an untrusted third-party tap, so
+  `brew install mohammadmd1383/jdx/jdx` failed right after `brew tap`.
+
 - `--mappings` no longer hides an empty answer behind `not found: <typed
   ref>` (issue #294): when the translated target exists but has no calls
   (or callers, or usages), e.g. `jdx calls` on a Yarn-named getter against an

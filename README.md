@@ -110,6 +110,7 @@ irm https://raw.githubusercontent.com/MohammadMD1383/jdx/main/install-release.ps
 
 # Homebrew (macOS / Linux): this repo is the tap
 brew tap mohammadmd1383/jdx https://github.com/MohammadMD1383/jdx
+brew trust mohammadmd1383/jdx   # Homebrew 7+
 brew install mohammadmd1383/jdx/jdx
 ```
 
