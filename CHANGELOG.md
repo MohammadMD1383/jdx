@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `--mappings FILE` now works on `jdx usages`, `jdx callers` and `jdx calls`
+  (issue #272, part of #24): a type or `Type#member` typed in another
+  namespace of the mapping file is translated to the jar's names, e.g.
+  `jdx callers 'net.minecraft.entity.Entity#tick' --mappings mappings.tiny`
+  against an intermediary jar, with the same `mapped:` provenance line and
+  `--json` `mapping` object as `show`/`body`. All other flags apply to the
+  translated query. In-process only.
+
 - `--mappings FILE` now translates member refs (issue #270, part of #24):
   `jdx show` and the new `jdx body --mappings` accept a `Type#member` typed in
   another namespace, mapping both the class and the member name, e.g.

@@ -179,6 +179,21 @@ mapped: net.minecraft.entity.Entity#tick (named) -> net.minecraft.class_1297#met
 - A parameter list you type (`#isPartOf(Entity)` or a JVM descriptor) keeps only methods with that many parameters. The parameter types are not translated or compared.
 - Fields map by name only.
 
+### Usages and call hierarchy
+
+`jdx usages`, `jdx callers` and `jdx calls` take `--mappings FILE` too ([#272](https://github.com/MohammadMD1383/jdx/issues/272)). The ref is translated the same way as for `show`, and every other flag (`--kind`, `--depth`, `--limit`, `--in`, ...) applies to the translated query. For example, who calls a Yarn-named method in an intermediary jar:
+
+```bash
+jdx callers 'net.minecraft.entity.Entity#tick' --jars minecraft-intermediary.jar --mappings mappings.tiny
+```
+
+```text
+mapped: net.minecraft.entity.Entity#tick (named) -> net.minecraft.class_1297#method_5773 (intermediary) via mappings.tiny (tiny v2)
+...
+```
+
+`usages` exits 1 both for an unknown symbol and for one with no usages, so a ref that exists as typed but has no usages is also tried under its other-namespace names. The call sites and callers in the answer are still listed with the jar's own names.
+
 ## What it does not do yet
 
-Refs are translated only on `show`, `members` and `body`. Names in the output, `usages` and the other commands, MCP and HTTP parameters, and daemon forwarding still answer in the jar's own names. Until those land, pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). The remaining work is tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).
+Refs are translated only on `show`, `members`, `body`, `usages`, `callers` and `calls`. Names in the output, the other commands, MCP and HTTP parameters, and daemon forwarding still answer in the jar's own names. Until those land, pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). The remaining work is tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).
