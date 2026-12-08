@@ -84,8 +84,10 @@ is a `finally` or `synchronized` cleanup handler.
 
 This is dataflow-lite: values are traced inside the one method through locals, `dup` and
 `checkcast`, with no inter-procedural reasoning, no aliasing and no check of which branches
-can run. A name that matches several overloads exits 2 with every candidate. `flow` runs
-in-process on the CLI for now; MCP, HTTP and the daemon come later (issue #28).
+can run. A name that matches several overloads exits 2 with every candidate. The same
+answer comes from a running daemon, MCP `jdx_flow`, `GET /v1/flow` and `flow` lines in
+`jdx batch` ([issue #291](https://github.com/MohammadMD1383/jdx/issues/291)); `--mappings`
+is not supported on `flow` yet.
 
 ## A whole file, sliced: `source`
 
