@@ -212,8 +212,19 @@ The rule is the same as on the CLI. When the jar answers a translated name, the 
 curl 'http://127.0.0.1:7070/v1/body?query=net.minecraft.entity.Entity%23tick&mappings=/home/me/mappings.tiny'
 ```
 
-The rule is the same as for the CLI and MCP. A translated hit's envelope gains the top-level `mapping` object, and a ref the jar has as typed answers byte-identical to the request without `mappings`. The path is read on the server's machine and a relative one resolves against the server's working directory. A missing file is exit 3 (HTTP 400) and an unreadable one exit 5 (HTTP 502), before any lookup. Remember to URL-encode `#` as `%23`. `/v1/mappings` keeps its own `mappings` parameter, and `POST /v1/batch` lines do not translate yet.
+The rule is the same as for the CLI and MCP. A translated hit's envelope gains the top-level `mapping` object, and a ref the jar has as typed answers byte-identical to the request without `mappings`. The path is read on the server's machine and a relative one resolves against the server's working directory. A missing file is exit 3 (HTTP 400) and an unreadable one exit 5 (HTTP 502), before any lookup. Remember to URL-encode `#` as `%23`. `/v1/mappings` keeps its own `mappings` parameter.
+
+### In batch lines
+
+A `POST /v1/batch` or `jdx batch` line takes the same file as a `mappings` entry in its `params` ([#282](https://github.com/MohammadMD1383/jdx/issues/282)):
+
+```bash
+echo '{"command":"show","query":"net.minecraft.entity.Entity","params":{"mappings":"/home/me/mappings.tiny"}}' \
+  | jdx batch --jars /home/me/minecraft-intermediary.jar
+```
+
+Each line follows the same rule as `GET`: on `show`, `members`, `body`, `usages`, `callers` and `calls` the entry is consumed, the ref is tried as typed first, and a translated hit's envelope gains the `mapping` object. Lines can name different files or none. A missing or unreadable file fails only its own line (exit 3 or 5), never the stream. On `jdx batch` a relative path resolves against your working directory, and on `POST /v1/batch` against the server's. A `mappings` line keeps its own `mappings` parameter.
 
 ## What it does not do yet
 
-Refs are translated only on `show`, `members`, `body`, `usages`, `callers` and `calls` (CLI, MCP and `GET` over HTTP). Refs are also translated when the CLI forwards to a running daemon. Names in the output, the other commands and `POST /v1/batch` lines still answer in the jar's own names. Until those land, pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). The remaining work is tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).
+Refs are translated only on `show`, `members`, `body`, `usages`, `callers` and `calls` (CLI, MCP, `GET` over HTTP, and `POST /v1/batch` / `jdx batch` lines). Refs are also translated when the CLI forwards to a running daemon. Names in the output and the other commands still answer in the jar's own names. Until those land, pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). The remaining work is tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).

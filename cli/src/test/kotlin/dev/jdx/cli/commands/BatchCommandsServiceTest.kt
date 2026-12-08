@@ -17,6 +17,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.fail
+import org.junit.jupiter.api.io.TempDir
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 
@@ -145,4 +146,19 @@ class BatchCommandsServiceTest {
     private fun normalize(output: String, jar: File): String =
         output.replace(jar.name, "fixture-corpus.jar")
             .replace(BuildInfo.version, "VERSION")
+
+    @Test
+    fun `a mappings line answers the one-shot --mappings envelope (issue 282)`(@TempDir dir: File) {
+        val jar = FixtureJars.binaryJar()
+        val roots = listOf("--jars", jar.absolutePath, "--no-jdk")
+        val file = File(dir, "fx.tiny")
+        file.writeText("tiny\t2\t0\tintermediary\tnamed\nc\tdev/jdx/fixtures/Generics\tcom/named/Box\n")
+        val stdinText = """{"command":"show","query":"com.named.Box","params":{"mappings":"${file.absolutePath}"}}"""
+        val run = runBatch(stdinText, roots)
+        run.exit shouldBe 0
+        run.lines.size shouldBe 1
+        run.lines[0] shouldContain "\"mapping\":"
+        run.lines[0] shouldContain "com.named.Box"
+        run.lines[0] shouldContain runOneShot("show", "dev.jdx.fixtures.Generics", roots).dropLast(1)
+    }
 }

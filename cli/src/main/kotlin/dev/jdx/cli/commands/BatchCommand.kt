@@ -21,6 +21,7 @@ import dev.jdx.index.service.JdxService
 import dev.jdx.index.service.dispatch
 import dev.jdx.index.workspace.FileWorkspaceStore
 import dev.jdx.index.workspace.WorkspaceStore
+import dev.jdx.server.dispatchMappedLine
 import java.io.BufferedReader
 import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
@@ -75,6 +76,8 @@ class BatchCommand(
             "envelope and never abort the stream; the exit code is the maximum query " +
             "exit code. Output is always envelopes (--json is accepted and ignored). " +
             "Roots resolve once from --jars/--src/-w/--no-jdk/--coord/--repo/--fetch. " +
+            "A \"mappings\" param (a mapping file) on a show/members/body/usages/callers/calls " +
+            "line translates its ref like --mappings. " +
             "Example: echo '{\"command\":\"show\",\"query\":\"java.util.Map\"}' | jdx batch."
 
     private val jars by option(
@@ -201,7 +204,8 @@ class BatchCommand(
                     }
                     else -> when (roots) {
                         is BatchRoots.Ready -> {
-                            val outcome = dispatch(request, roots.roots)
+                            // A `mappings` param on a ref line translates it (issue #282, part of #24).
+                            val outcome = dispatchMappedLine(request) { line -> dispatch(line, roots.roots) }
                             outcome.toJson(request.command.wire) to outcome.exitCode
                         }
                         is BatchRoots.Failed -> {

@@ -98,7 +98,8 @@ curl http://127.0.0.1:7070/v1/health
 `--json` envelopes, and the server binds to `127.0.0.1` unless `--bind` says otherwise.
 On `show`, `members`, `body`, `usages`, `callers` and `calls`, a `mappings=FILE` parameter
 translates a ref typed in another namespace of a mapping file, like CLI `--mappings`
-(see [Mappings](mappings.md#over-http)).
+(see [Mappings](mappings.md#over-http)). Batch lines take it as a `mappings` entry in `params`
+([Mappings](mappings.md#in-batch-lines)).
 
 ## Batch: `jdx batch`
 

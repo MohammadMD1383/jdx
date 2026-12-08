@@ -416,6 +416,29 @@ class HttpServerTest {
     }
 
     @Test
+    fun `batch lines with a mappings param translate like GET and fail only their own line`(@TempDir dir: Path) {
+        val file = tinyMappings(dir)
+        val server = httpServer()
+        server.start()
+        try {
+            val mapped = RpcRequest(RpcCommand.SHOW, "com.named.Box", mapOf("mappings" to file.toString()))
+            val plain = RpcRequest(RpcCommand.SHOW, "dev.jdx.fixtures.Generics")
+            val missing = RpcRequest(RpcCommand.BODY, "com.named.Box#wrap", mapOf("mappings" to "/nonexistent/jdx-missing.tiny"))
+            val response = post(server, "/batch", mapped.frame() + plain.frame() + missing.frame())
+            response.statusCode() shouldBe 200
+            val lines = response.body().split('\n')
+            lines.size shouldBe 3
+            lines[0] shouldBe get(server, "/show?query=${enc("com.named.Box")}&mappings=${enc(file.toString())}").body()
+            lines[0] shouldContain "\"mapping\":"
+            lines[1] shouldBe JdxService.dispatch(plain, fixtureRoots()).toJson("show")
+            lines[2] shouldContain "\"ok\":false"
+            lines[2] shouldContain "\"code\":3"
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
     fun `the ref endpoints that take mappings match the cli and mcp set`() {
         HTTP_MAPPABLE_COMMANDS.map { it.wire }.toSet() shouldBe
             setOf("show", "members", "body", "usages", "callers", "calls")
