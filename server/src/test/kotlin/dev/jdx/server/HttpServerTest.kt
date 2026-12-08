@@ -115,11 +115,11 @@ class HttpServerTest {
             port = 0,
             appVersion = "test-0.0.0",
             store = fixtureStore(),
-            indexStats = { EdgeCacheStats(entries = 2, bytes = 77) },
+            indexStats = { EdgeCacheStats(entries = 2, bytes = 77, stale = 1) },
         )
         server.start()
         try {
-            get(server, "/health").body() shouldContain "\"indexedArtifacts\":2,\"indexedBytes\":77,\"indexMode\":"
+            get(server, "/health").body() shouldContain "\"indexedArtifacts\":2,\"indexedBytes\":77,\"indexedStale\":1,\"indexMode\":"
         } finally {
             server.stop()
         }
@@ -160,7 +160,7 @@ class HttpServerTest {
             response.body() shouldContain "\"rpcVersion\":$RPC_VERSION"
             response.body() shouldContain "\"workspace\":\"fx\""
             // Issue #4: bare indexedArtifacts:0 is labeled live-roots-first.
-            response.body() shouldContain "\"indexedArtifacts\":0,\"indexedBytes\":0"
+            response.body() shouldContain "\"indexedArtifacts\":0,\"indexedBytes\":0,\"indexedStale\":0"
             response.body() shouldContain "\"indexMode\":\"live-roots-first\""
             response.body() shouldNotContain "\n"
         } finally {

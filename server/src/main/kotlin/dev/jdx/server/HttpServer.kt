@@ -125,6 +125,7 @@ public class JdxHttpServer(
             pid = ProcessHandle.current().pid(),
             memoryUsedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024),
             indexedBytes = stats.bytes,
+            indexedStale = stats.stale,
         )
     }
 

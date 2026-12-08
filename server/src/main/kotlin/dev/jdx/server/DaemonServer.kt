@@ -56,14 +56,16 @@ public data class DaemonStatusSnapshot(
     public val workspace: String,
     public val uptimeSeconds: Long,
     public val queryCount: Long,
-    /** Edge-cache files on disk (`EdgeCacheStats.entries`, issue #236). */
+    /** Live edge-cache files (`EdgeCacheStats.entries`, issues #236/#257). */
     public val indexedArtifacts: Int,
     public val rpcVersion: Int,
     public val appVersion: String,
     public val pid: Long,
     public val memoryUsedMb: Long,
-    /** Edge-cache bytes on disk (`EdgeCacheStats.bytes`, issue #236). */
+    /** Live edge-cache bytes (`EdgeCacheStats.bytes`, issues #236/#257). */
     public val indexedBytes: Long = 0,
+    /** Edge-cache files `jdx cache gc` would sweep (`EdgeCacheStats.stale`, issue #257). */
+    public val indexedStale: Int = 0,
 )
 
 /**
@@ -132,6 +134,7 @@ internal fun healthResultJson(snapshot: DaemonStatusSnapshot): String = buildStr
     append(",\"queryCount\":").append(snapshot.queryCount)
     append(",\"indexedArtifacts\":").append(snapshot.indexedArtifacts)
     append(",\"indexedBytes\":").append(snapshot.indexedBytes)
+    append(",\"indexedStale\":").append(snapshot.indexedStale)
     // Self-explanatory while the count stays 0 by design (issue #4 / #5).
     append(",\"indexMode\":").append(JsonEscape.quote(INDEX_MODE_LIVE_ROOTS_FIRST))
     append(",\"rpcVersion\":").append(snapshot.rpcVersion)
@@ -272,6 +275,7 @@ public class DaemonServer(
             pid = ProcessHandle.current().pid(),
             memoryUsedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024),
             indexedBytes = stats.bytes,
+            indexedStale = stats.stale,
         )
     }
 
@@ -445,6 +449,8 @@ public object DaemonProbe {
                 memoryUsedMb = result["memoryUsedMb"]?.jsonPrimitive?.longOrNull ?: return null,
                 // Absent from pre-#236 daemons: read as 0, never reject the handshake.
                 indexedBytes = result["indexedBytes"]?.jsonPrimitive?.longOrNull ?: 0,
+                // Absent from pre-#257 daemons: read as 0.
+                indexedStale = result["indexedStale"]?.jsonPrimitive?.intOrNull ?: 0,
             )
         } catch (_: Exception) {
             null

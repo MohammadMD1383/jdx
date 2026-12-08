@@ -301,10 +301,11 @@ class McpSessionTest {
     @Test
     fun `health reports the edge-cache stats`() {
         // Issue #236: indexedArtifacts / indexedBytes are the opt-in edge cache's size.
-        val result = session(stats = EdgeCacheStats(entries = 5, bytes = 9000)).callTool("jdx_health", buildJsonObject {})
+        val result = session(stats = EdgeCacheStats(entries = 5, bytes = 9000, stale = 3)).callTool("jdx_health", buildJsonObject {})
         val health = envelopeOf(result.text)["result"]?.jsonObject
         (health?.get("indexedArtifacts")?.jsonPrimitive?.content) shouldBe "5"
         (health?.get("indexedBytes")?.jsonPrimitive?.content) shouldBe "9000"
+        (health?.get("indexedStale")?.jsonPrimitive?.content) shouldBe "3"
         (health?.get("indexMode")?.jsonPrimitive?.content) shouldBe "live-roots-first"
     }
 
