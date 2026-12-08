@@ -573,4 +573,100 @@ class McpSessionTest {
             kotlinx.coroutines.runBlocking { server.close() }
         }
     }
+
+    // -- mappings (issue #24) ---------------------------------------------------------------
+
+    private fun tinyMappings(dir: Path): Path {
+        val file = dir.resolve("fx.tiny")
+        Files.writeString(
+            file,
+            "tiny\t2\t0\tintermediary\tnamed\nc\tdev/jdx/fixtures/Generics\tcom/named/Box\n" +
+                "\tm\t(Ljava/lang/Object;)Ljava/lang/Object;\tidentity\twrap\n",
+        )
+        return file
+    }
+
+    @Test
+    fun `show with mappings answers a named type as the jar's own card plus a mapping object`(@TempDir dir: Path) {
+        val file = tinyMappings(dir)
+        val result = session().callTool("jdx_show", args("com.named.Box", "mappings" to file.toString()))
+        result.isError shouldBe false
+        val envelope = envelopeOf(result.text)
+        envelope["ok"]?.jsonPrimitive?.booleanOrNull shouldBe true
+        envelope["command"]?.jsonPrimitive?.content shouldBe "show"
+        envelope.containsKey("mapping") shouldBe true
+        result.text shouldContain "dev.jdx.fixtures.Generics"
+        result.text shouldContain "com.named.Box"
+        result.text shouldNotContain "\n"
+        // The answer is the jar's own: the as-mapped request's bytes, plus the mapping key.
+        val plain = JdxService.dispatch(RpcRequest(RpcCommand.SHOW, "dev.jdx.fixtures.Generics"), roots())
+            .toJson("show")
+        result.text shouldContain plain.dropLast(1)
+    }
+
+    @Test
+    fun `members with mappings keeps the wire params`(@TempDir dir: Path) {
+        val file = tinyMappings(dir)
+        val result = session().callTool(
+            "jdx_members",
+            args("com.named.Box", "kind" to "method", "view" to "jvm", "mappings" to file.toString()),
+        )
+        result.isError shouldBe false
+        val expected = JdxService.dispatch(
+            RpcRequest(RpcCommand.MEMBERS, "dev.jdx.fixtures.Generics", mapOf("kind" to "method", "view" to "jvm")),
+            roots(),
+        ).toJson("members")
+        result.text shouldContain expected.dropLast(1)
+        envelopeOf(result.text).containsKey("mapping") shouldBe true
+    }
+
+    @Test
+    fun `member tools with mappings translate a member ref`(@TempDir dir: Path) {
+        val file = tinyMappings(dir)
+        // Generics#identity has no call sites in the fixture jar, so usages and callers answer
+        // exit 1 under either name (the as-typed failure stands); their translation is covered by
+        // the CLI suite over the same MappedQuery. body answers through the mapping.
+        for (tool in listOf("jdx_usages", "jdx_callers")) {
+            val result = session().callTool(tool, args("com.named.Box#wrap", "mappings" to file.toString()))
+            result.isError shouldBe true
+            envelopeOf(result.text)["error"]?.jsonObject?.get("code")?.jsonPrimitive?.content shouldBe "1"
+        }
+        for (tool in listOf("jdx_body")) {
+            val query = if (tool == "jdx_body") "com.named.Box#wrap(java.lang.Object)" else "com.named.Box#wrap"
+            val result = session().callTool(tool, args(query, "mappings" to file.toString()))
+            (tool + " " + result.text) shouldContain "\"ok\":true"
+            result.isError shouldBe false
+            val mapping = envelopeOf(result.text)["mapping"]?.jsonObject
+            (mapping != null) shouldBe true
+            mapping.toString() shouldContain "identity"
+        }
+    }
+
+    @Test
+    fun `a ref the jar answers as typed carries no mapping`(@TempDir dir: Path) {
+        val file = tinyMappings(dir)
+        val query = "dev.jdx.fixtures.Generics"
+        val result = checkParity(
+            "jdx_show", args(query, "mappings" to file.toString()), RpcRequest(RpcCommand.SHOW, query), roots(),
+        )
+        envelopeOf(result.text).containsKey("mapping") shouldBe false
+    }
+
+    @Test
+    fun `a missing mappings file fails before any query`() {
+        val result = session().callTool(
+            "jdx_show", args("com.named.Box", "mappings" to "/nonexistent/jdx-missing.tiny"),
+        )
+        result.isError shouldBe true
+        envelopeOf(result.text)["ok"]?.jsonPrimitive?.booleanOrNull shouldBe false
+    }
+
+    @Test
+    fun `tools without mappings ignore the argument`() {
+        val query = "dev.jdx.fixtures.Generics"
+        checkParity(
+            "jdx_outline", args(query, "mappings" to "/nonexistent/jdx-missing.tiny"),
+            RpcRequest(RpcCommand.OUTLINE, query), roots(),
+        ).isError shouldBe false
+    }
 }

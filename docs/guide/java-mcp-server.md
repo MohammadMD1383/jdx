@@ -136,6 +136,8 @@ The server exposes 28 typed tools, one per query. Parameters, enums, and default
 
 Kotlin binaries are read from `@Metadata`. `jdx_members` and `jdx_signature` default to the Kotlin declaration (`view` `kotlin`); `view` `jvm` is the raw JVM projection. Reading `.kt` sources needs a one-time `jdx kotlin install` on the CLI. See [Reading code](reading-code.md#kotlin).
 
+Against an obfuscated or intermediary jar (Minecraft mods), `jdx_show`, `jdx_members`, `jdx_body`, `jdx_usages`, `jdx_callers` and `jdx_calls` take a `mappings` file path, so the agent can ask in Yarn or Mojang names and get the jar's answer. See [Mappings](mappings.md#from-an-mcp-client).
+
 `jdx_diff` is the one tool that does not need a workspace: the two arguments are the artifacts. Coordinates still resolve from the local caches only.
 
 An agent that can run a shell can skip MCP and call the CLI. Paste `jdx help --agent` from the [agent cheat sheet](https://mohammadmd1383.github.io/jdx/docs/reference/cheat-sheet/). The short path for a dependency — `show`, then `outline`, then one `body` — is [Help AI coding agents understand Java dependencies](reduce-agent-tokens-java.md).

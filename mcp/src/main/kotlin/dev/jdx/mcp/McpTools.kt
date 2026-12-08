@@ -236,6 +236,46 @@ private fun withClasspathRoots(tool: McpToolDefinition): McpToolDefinition {
     return tool.copy(params = expanded)
 }
 
+/**
+ * Tools that take `mappings` (issue #24): the same ref commands as CLI
+ * `--mappings` (show, members, body, usages, callers, calls). [McpSession]
+ * answers them through `MappedQuery`; the param is never forwarded on the wire.
+ */
+public val MAPPABLE_COMMANDS: Set<RpcCommand> = setOf(
+    RpcCommand.SHOW,
+    RpcCommand.MEMBERS,
+    RpcCommand.BODY,
+    RpcCommand.USAGES,
+    RpcCommand.CALLERS,
+    RpcCommand.CALLS,
+)
+
+/**
+ * The `mappings` argument name. On [MAPPABLE_COMMANDS] it is consumed by
+ * [McpSession] and never forwarded; on `jdx_mappings` it stays the wire param
+ * naming the file to look up in.
+ */
+public const val MAPPINGS_PARAM: String = "mappings"
+
+private fun mappingsParam(): McpParam = stringParam(
+    name = MAPPINGS_PARAM,
+    description = "Path to a mapping file (Tiny v1/v2, ProGuard, SRG/TSRG) on the server's machine; " +
+        "relative paths resolve against the server's working directory. When the ref is unknown as " +
+        "typed, its other-namespace names (class and member) from the file are tried in file order. " +
+        "The answer is the jar's own, and the envelope gains a top-level mapping object naming " +
+        "the translation. A missing or unreadable file is an error before any query.",
+    examples = listOf("mappings/yarn.tiny", "/abs/path/client.txt"),
+)
+
+/** Ref tools also take `mappings` after `discover` (issue #24). */
+private fun withMappings(tool: McpToolDefinition): McpToolDefinition =
+    if (tool.command in MAPPABLE_COMMANDS) {
+        val at = tool.params.indexOfFirst { it.name == "discover" } + 1
+        tool.copy(params = tool.params.take(at) + mappingsParam() + tool.params.drop(at))
+    } else {
+        tool
+    }
+
 private fun stringParam(
     name: String,
     description: String,
@@ -1338,7 +1378,7 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
             workspaceParam(),
         ),
     ),
-).map(::withClasspathRoots)
+).map(::withClasspathRoots).map(::withMappings)
 
 /** Looks up a tool by its `jdx_<wire>` name, or returns `null`. Never throws. */
 public fun toolForName(name: String): McpToolDefinition? = ALL_MCP_TOOLS.firstOrNull { it.toolName == name }
@@ -1393,7 +1433,10 @@ private val ROOT_KEYS: Set<String> = setOf("query", "workspace", "jars", "coord"
  * declared param on any tool, so it is dropped here and the call cannot download.
  */
 public fun McpToolDefinition.requestFor(query: String, params: Map<String, String>): RpcRequest {
-    val wireParams = params.filterKeys { key -> key !in ROOT_KEYS && hasParam(key) }
+    val mapped = command in MAPPABLE_COMMANDS
+    val wireParams = params.filterKeys { key ->
+        key !in ROOT_KEYS && hasParam(key) && !(mapped && key == MAPPINGS_PARAM)
+    }
     return RpcRequest(command, query, wireParams)
 }
 
