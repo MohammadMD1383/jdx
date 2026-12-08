@@ -117,4 +117,36 @@ class SignatureCommandTest {
         run.output shouldContain "\"command\":\"signature\""
         run.output shouldContain "\"ok\":true"
     }
+
+    @Test
+    fun `mappings translates a named member ref`() {
+        val file = java.nio.file.Files.createTempFile("jdx-map", ".tiny")
+        java.nio.file.Files.writeString(
+            file,
+            "tiny\t2\t0\tintermediary\tnamed\nc\tcom/example/Point\tcom/named/Spot\n" +
+                "\tm\t()I\tgetX\tleft\n",
+        )
+        val seen = mutableListOf<String>()
+        val query: SignatureQuery = { ref, _, _ ->
+            seen += ref
+            if (ref == "com.example.Point#getX") signatureBlock()
+            else JdxService.ServiceOutcome.Failure(dev.jdx.core.render.ErrorResult.notFound(ref))
+        }
+        val original = System.out
+        val buffer = ByteArrayOutputStream()
+        System.setOut(PrintStream(buffer))
+        val exit = try {
+            SignatureCommand(query, noExit, InMemoryWorkspaceStore(), noEnv, noDiscovery)
+                .parse(listOf("--jars", "app.jar", "com.named.Spot#left", "--mappings", file.toString()))
+            0
+        } catch (e: TestExit) {
+            e.code
+        } finally {
+            System.setOut(original)
+            java.nio.file.Files.delete(file)
+        }
+        exit shouldBe 0
+        seen shouldBe listOf("com.named.Spot#left", "com.example.Point#getX")
+        buffer.toString(Charsets.UTF_8) shouldContain "mapped: com.named.Spot#left (named) -> com.example.Point#getX (intermediary)"
+    }
 }

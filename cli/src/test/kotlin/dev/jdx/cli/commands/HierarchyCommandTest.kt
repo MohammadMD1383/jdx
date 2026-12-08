@@ -174,4 +174,81 @@ class HierarchyCommandTest {
         run.output shouldContain "\"command\":\"hierarchy\""
         run.output shouldContain "\"ok\":true"
     }
+
+    private fun tinyFile(): java.nio.file.Path {
+        val file = java.nio.file.Files.createTempFile("jdx-map", ".tiny")
+        java.nio.file.Files.writeString(
+            file,
+            "tiny\t2\t0\tintermediary\tnamed\nc\tcom/example/Base\tcom/named/Root\n",
+        )
+        return file
+    }
+
+    private fun runMapped(implementors: Boolean, args: List<String>, seen: MutableList<String>): Run {
+        var opts: JdxService.HierarchyOptions? = null
+        val query: HierarchyQuery = { ref, _, options ->
+            seen += ref
+            opts = options
+            if (ref == "com.example.Base") hierarchyOutcome()
+            else JdxService.ServiceOutcome.Failure(dev.jdx.core.render.ErrorResult.notFound(ref))
+        }
+        val original = System.out
+        val buffer = ByteArrayOutputStream()
+        System.setOut(PrintStream(buffer))
+        val exit = try {
+            val argv = listOf("--jars", "app.jar") + args
+            if (implementors) {
+                ImplementorsCommand(query, noExit, InMemoryWorkspaceStore(), noEnv, noDiscovery).parse(argv)
+            } else {
+                HierarchyCommand(query, noExit, InMemoryWorkspaceStore(), noEnv, noDiscovery).parse(argv)
+            }
+            0
+        } catch (e: TestExit) {
+            e.code
+        } finally {
+            System.setOut(original)
+        }
+        return Run(buffer.toString(Charsets.UTF_8), exit, opts)
+    }
+
+    @Test
+    fun `hierarchy mappings translates a named type ref and keeps the flags`() {
+        val file = tinyFile()
+        val seen = mutableListOf<String>()
+        val run = try {
+            runMapped(false, listOf("com.named.Root", "--up", "--depth", "2", "--mappings", file.toString()), seen)
+        } finally {
+            java.nio.file.Files.delete(file)
+        }
+        run.exit shouldBe 0
+        seen shouldBe listOf("com.named.Root", "com.example.Base")
+        run.options?.up shouldBe true
+        run.options?.down shouldBe false
+        run.options?.depth shouldBe 2
+        run.output shouldContain "mapped: com.named.Root (named) -> com.example.Base (intermediary)"
+        run.output shouldContain "com.example.Child"
+    }
+
+    @Test
+    fun `implementors mappings json carries the mapping object`() {
+        val file = tinyFile()
+        val seen = mutableListOf<String>()
+        val run = try {
+            runMapped(true, listOf("com.named.Root", "--json", "--mappings", file.toString()), seen)
+        } finally {
+            java.nio.file.Files.delete(file)
+        }
+        run.exit shouldBe 0
+        seen shouldBe listOf("com.named.Root", "com.example.Base")
+        run.options?.down shouldBe true
+        run.output shouldContain "\"mapping\":"
+    }
+
+    @Test
+    fun `hierarchy mappings with a missing file fails before any query`() {
+        val seen = mutableListOf<String>()
+        val run = runMapped(false, listOf("com.named.Root", "--mappings", "/nonexistent/jdx-missing.tiny"), seen)
+        seen shouldBe emptyList()
+        (run.exit != 0) shouldBe true
+    }
 }

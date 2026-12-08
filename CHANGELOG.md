@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `--mappings FILE` now works on `jdx hierarchy`, `implementors`,
+  `signature`, `doc` and `source` too (issue #284, part of #24): the ref is
+  tried as typed, then under its other-namespace names from the file, and
+  the answer is headed by the `mapped:` line. The same five commands take
+  the `mappings` parameter over MCP (`jdx_hierarchy`, ...), on
+  `GET /v1/<command>`, on `POST /v1/batch` / `jdx batch` lines, and when
+  the CLI forwards to a running daemon. `source --around` is not translated.
+
 - NDJSON batch lines honour a `mappings` param (issue #282, part of #24): on
   `show`, `members`, `body`, `usages`, `callers` and `calls`, a line sent to
   `POST /v1/batch` or `jdx batch` with `"params":{"mappings":"FILE"}`
