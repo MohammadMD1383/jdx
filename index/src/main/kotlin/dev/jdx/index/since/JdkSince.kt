@@ -37,6 +37,10 @@ public class JdkSince(
      * [preview] is true when that first release shipped it as a preview API (issue #296);
      * [finalSince] is then the first release where it is a normal API, or null when it is
      * still preview in the running JDK.
+     * [declaredSince] and [inheritedFrom] are set when the type declares the member only from
+     * a later release but inherited it from a supertype before (issue #301): [since] is then the
+     * earliest release the member resolves on the type, [declaredSince] the release of the
+     * type's own declaration and [inheritedFrom] the supertype that declared it in [since].
      */
     public data class Hit(
         val ref: String,
@@ -45,18 +49,27 @@ public class JdkSince(
         val orEarlier: Boolean,
         val preview: Boolean = false,
         val finalSince: Int? = null,
+        val declaredSince: Int? = null,
+        val inheritedFrom: String? = null,
     ) {
         internal fun sinceText(running: Int): String = "since $since" + when {
             orEarlier -> " (or earlier)"
             !preview -> ""
             finalSince != null -> " (preview; final in $finalSince)"
             else -> " (preview; not final in JDK $running)"
-        }
+        } + if (declaredSince != null && inheritedFrom != null) " (inherited from $inheritedFrom before $declaredSince)" else ""
 
         internal fun json(): String =
             "{\"ref\":${JsonEscape.quote(ref)},\"kind\":${JsonEscape.quote(kind)}," +
                 "\"since\":$since,\"orEarlier\":$orEarlier" +
-                (if (preview) ",\"preview\":true,\"finalSince\":${finalSince ?: "null"}" else "") + "}"
+                (if (preview) ",\"preview\":true,\"finalSince\":${finalSince ?: "null"}" else "") +
+                (
+                    if (declaredSince != null && inheritedFrom != null) {
+                        ",\"declaredSince\":$declaredSince,\"inheritedFrom\":${JsonEscape.quote(inheritedFrom)}"
+                    } else {
+                        ""
+                    }
+                    ) + "}"
     }
 
     /**
@@ -120,6 +133,7 @@ public class JdkSince(
         val descriptor: String,
         val previewMarked: Boolean,
         val removalDeprecated: Boolean,
+        val isStatic: Boolean = false,
     )
 
     /** One class in one release: its preview markers, supertypes and members. */
@@ -128,6 +142,7 @@ public class JdkSince(
         val removalDeprecated: Boolean,
         val supertypes: List<String>,
         val members: List<Member>,
+        val isInterface: Boolean = false,
     )
 
     private class TypeHistory(val internal: String, val perRelease: java.util.SortedMap<Int, ClassData>)
@@ -161,6 +176,8 @@ public class JdkSince(
         val dotted = internal.replace('/', '.')
         val source = "ct.sym of JDK $runningFeature (releases ${index.minRelease}..${index.maxRelease}) + JDK $runningFeature runtime image"
 
+        val histories = mutableMapOf<String, TypeHistory?>()
+        val supHistory: (String) -> TypeHistory? = { histories.getOrPut(it) { history(index, it, publicOnly = false) } }
         val history = history(index, internal, publicOnly = true)
             ?: return fail(1, "$owner is not a type of the running JDK $runningFeature")
         val earliest = index.minRelease
@@ -170,7 +187,7 @@ public class JdkSince(
         val name = memberPart.substringBefore('(').trim()
         val params = if ('(' in memberPart) normalize(memberPart.substringAfter('(').substringBeforeLast(')')) else null
 
-        memberHits(history, name, params, earliest).takeIf { it.isNotEmpty() }?.let {
+        memberHits(history, name, params, earliest, supHistory).takeIf { it.isNotEmpty() }?.let {
             return Outcome.Found(ref, it, source, running = runningFeature)
         }
         // Not declared on the type itself: walk superclass then interfaces, breadth first,
@@ -180,13 +197,13 @@ public class JdkSince(
         while (queue.isNotEmpty()) {
             val sup = queue.removeFirst()
             if (!seen.add(sup)) continue
-            val supHistory = history(index, sup, publicOnly = false) ?: continue
-            val hits = memberHits(supHistory, name, params, earliest)
+            val declaring = supHistory(sup) ?: continue
+            val hits = memberHits(declaring, name, params, earliest, supHistory)
             if (hits.isNotEmpty()) {
                 val what = if (params != null) "$name($params)" else name
                 return Outcome.Found(ref, hits, source, Inherited(dotted, what, typeHit), runningFeature)
             }
-            queue.addAll(latest(supHistory).supertypes)
+            queue.addAll(latest(declaring).supertypes)
         }
         val what = if (params != null) "$name($params)" else name
         return fail(1, "$dotted has no public member $what in the running JDK $runningFeature (declared or inherited)")
@@ -231,7 +248,53 @@ public class JdkSince(
         return Hit(ref, kind, since, since <= earliest, preview, finalSince)
     }
 
-    private fun memberHits(history: TypeHistory, name: String, params: String?, earliest: Int): List<Hit> {
+    /**
+     * The supertype that declares [key] for [internal] in [release], following JVM member
+     * resolution (issue #301): the superclass chain first, then superinterfaces breadth first
+     * (static interface methods are not inherited). Returns the declaring type's internal name
+     * and whether the member was preview there in that release, or null.
+     */
+    private fun inheritedIn(
+        internal: String,
+        release: Int,
+        key: Triple<String, String, String>,
+        histories: (String) -> TypeHistory?,
+    ): Pair<String, Boolean>? {
+        val (kind, name, descriptor) = key
+        fun declared(data: ClassData): Member? = data.members.firstOrNull {
+            it.kind == kind && it.name == name && it.descriptor == descriptor &&
+                !(data.isInterface && kind == "method" && it.isStatic)
+        }
+        val start = histories(internal)?.perRelease?.get(release) ?: return null
+        val interfaces = ArrayDeque<String>()
+        // superclass chain
+        var cls: ClassData = start
+        interfaces.addAll(if (start.isInterface) start.supertypes else start.supertypes.drop(1))
+        while (!cls.isInterface) {
+            val sup = cls.supertypes.firstOrNull() ?: break
+            val supData = histories(sup)?.perRelease?.get(release) ?: break
+            declared(supData)?.let { return sup to (supData.previewMarked || it.previewMarked) }
+            interfaces.addAll(supData.supertypes.drop(1))
+            cls = supData
+        }
+        val seen = mutableSetOf<String>()
+        while (interfaces.isNotEmpty()) {
+            val sup = interfaces.removeFirst()
+            if (!seen.add(sup)) continue
+            val supData = histories(sup)?.perRelease?.get(release) ?: continue
+            declared(supData)?.let { return sup to (supData.previewMarked || it.previewMarked) }
+            interfaces.addAll(supData.supertypes)
+        }
+        return null
+    }
+
+    private fun memberHits(
+        history: TypeHistory,
+        name: String,
+        params: String?,
+        earliest: Int,
+        histories: (String) -> TypeHistory?,
+    ): List<Hit> {
         val dotted = history.internal.replace('/', '.')
         val latestClass = latest(history)
         // (kind, name, descriptor) -> release -> preview in that release
@@ -255,7 +318,20 @@ public class JdkSince(
             .filter { (k, _) -> params == null || (k.first == "method" && normalize(parameterText(k.third)) == params) }
             .map { (k, previewIn) ->
                 val shown = if (k.first == "method") "$dotted#${k.second}(${parameterText(k.third)})" else "$dotted#${k.second}"
-                hitFor(shown, k.first, previewIn, earliest)
+                val declared = hitFor(shown, k.first, previewIn, earliest)
+                // issue #301: an override added later; the member resolved on the type before
+                if (k.second == "<init>" || declared.orEarlier) return@map declared
+                val before = history.perRelease.keys.filter { it < declared.since }
+                val inherited = before.mapNotNull { r -> inheritedIn(history.internal, r, k, histories)?.let { r to it } }
+                if (inherited.isEmpty()) return@map declared
+                val merged = sortedMapOf<Int, Boolean>().apply {
+                    putAll(previewIn)
+                    inherited.forEach { (r, found) -> put(r, found.second) }
+                }
+                hitFor(shown, k.first, merged, earliest).copy(
+                    declaredSince = declared.since,
+                    inheritedFrom = inherited.first().second.first.replace('/', '.'),
+                )
             }
             .sortedWith(compareBy<Hit>({ it.since }, { it.ref }))
     }
@@ -390,11 +466,13 @@ public class JdkSince(
             val out = mutableListOf<Member>()
             val classMarkers = Markers()
             val supertypes = mutableListOf<String>()
+            var isInterface = false
             fun api(access: Int) = !apiOnly ||
                 (access and (Opcodes.ACC_PUBLIC or Opcodes.ACC_PROTECTED) != 0 && access and Opcodes.ACC_SYNTHETIC == 0)
             ClassReader(bytes).accept(
                 object : ClassVisitor(Opcodes.ASM9) {
                     override fun visit(version: Int, access: Int, name: String, signature: String?, superName: String?, interfaces: Array<out String>?) {
+                        isInterface = access and Opcodes.ACC_INTERFACE != 0
                         superName?.let { supertypes += it }
                         interfaces?.let { supertypes += it }
                     }
@@ -405,7 +483,7 @@ public class JdkSince(
                         return object : FieldVisitor(Opcodes.ASM9) {
                             override fun visitAnnotation(d: String, visible: Boolean): AnnotationVisitor? = markers.visit(d)
                             override fun visitEnd() {
-                                out += Member("field", name, descriptor, markers.preview, markers.removal)
+                                out += Member("field", name, descriptor, markers.preview, markers.removal, access and Opcodes.ACC_STATIC != 0)
                             }
                         }
                     }
@@ -415,14 +493,14 @@ public class JdkSince(
                         return object : MethodVisitor(Opcodes.ASM9) {
                             override fun visitAnnotation(d: String, visible: Boolean): AnnotationVisitor? = markers.visit(d)
                             override fun visitEnd() {
-                                out += Member("method", name, descriptor, markers.preview, markers.removal)
+                                out += Member("method", name, descriptor, markers.preview, markers.removal, access and Opcodes.ACC_STATIC != 0)
                             }
                         }
                     }
                 },
                 ClassReader.SKIP_CODE or ClassReader.SKIP_DEBUG or ClassReader.SKIP_FRAMES,
             )
-            return ClassData(classMarkers.preview, classMarkers.removal, supertypes, out)
+            return ClassData(classMarkers.preview, classMarkers.removal, supertypes, out, isInterface)
         }
     }
 }
