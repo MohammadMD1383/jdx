@@ -468,6 +468,7 @@ class ReferencePages(
             "manifest" to "jdx manifest Multi-Release --coord $GSON --no-jdk",
             "resources" to "jdx resources META-INF --coord $GSON --limit 5 --no-jdk",
             "diff" to "jdx diff com.google.code.gson:gson:2.11.0 $GSON --fetch",
+            "since" to "jdx since java.lang.String#isBlank",
             "batch" to "echo '{\"command\":\"show\",\"query\":\"java.util.Map\"}' | jdx batch",
         )
 
@@ -488,6 +489,7 @@ class ReferencePages(
             listOf("setup", "help").forEach { put(it, "Use with AI agents" to "docs/ai-agents/") }
             listOf("version", "upgrade", "doctor").forEach { put(it, "Installation" to "docs/installation/") }
             put("diff", "API diff for upgrades" to "docs/api-diff/")
+            put("since", "API diff for upgrades" to "docs/api-diff/#which-jdk-release-added-an-api")
             put("mappings", "Mapping files" to "docs/mappings/")
         }
 
@@ -534,7 +536,7 @@ class ReferencePages(
                 "usages", "annotated", "hierarchy", "implementors", "callers", "calls",
                 "samples", "literals", "services", "modules", "manifest", "resources",
             ),
-            "API diff" to listOf("diff"),
+            "API diff" to listOf("diff", "since"),
             "Mappings" to listOf("mappings"),
             "Environment" to listOf("version", "upgrade", "doctor", "setup", "ws", "cache", "kotlin", "help", "bench"),
             "Serving" to listOf("daemon", "mcp", "serve", "batch"),

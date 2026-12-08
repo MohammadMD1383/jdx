@@ -62,6 +62,7 @@ lexer does not download anything.
 | Command | IDE equivalent | Key flags |
 |---|---|---|
 | `jdx diff <old> <new>` | "What did this upgrade break?" | `--visibility public\|all` (default `public`: public + protected declarations; `all` = every declared member, for refactors and mod/mixin work), `--include-synthetic`, `--severity all\|suspicious\|breaking` (cumulative), `--fail-on none\|breaking\|any`, `--limit` (200), `--fetch`, `--repo`, `--json`. Each of the two specs is a jar, class directory, glob, or `group:artifact:version`. Reads bytecode only — no sources, no decompilation, no classpath. Every finding names one rule (`MEMBER_REMOVED`, `RETURN_TYPE_CHANGED`, `KOTLIN_SUSPEND_CHANGED`, …) at `breaking` / `suspicious` / `info`, and every line is a canonical ref. The full rule set is `docs/PROPOSAL.md` §7.7. |
+| `jdx since <ref>` | "Which JDK release added this?" | A JDK type (`java.lang.String`, `java.util.Map.Entry`), `Type#member` (every overload, each with its own release) or `Type#member(params)` (one overload). Reads the running JDK's `lib/ct.sym` (releases 8 to N-1 on JDK N) and its runtime image (release N): `java.lang.String#isBlank()  since 11`; `since 8 (or earlier)` is the oldest release ct.sym knows. `--json`. No classpath, no daemon, no network, nothing loaded. JDK API only for now (issue #266, part of #27). Exits 1 when the running JDK has no such type or public member, 3 on a non-qualified ref, 5 when `ct.sym` is missing or unreadable. |
 
 ```console
 $ jdx diff gson-2.11.0.jar gson-2.14.0.jar --fail-on breaking
