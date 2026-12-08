@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- `jdx since` no longer lets a later override hide that a member was
+  inherited earlier (issue #301, part of #27): `jdx since
+  java.util.ArrayList#hashCode` answered `since 11`, the release ArrayList
+  added its own override, although `ArrayList.hashCode()` resolved through
+  `AbstractList` since Java 1.2. When a declared member's release is later
+  than the type's, each earlier release is checked by JVM resolution (the
+  superclass chain, then superinterfaces; constructors and static interface
+  methods are not inherited) and the earliest release wins: `since 8 (or
+  earlier) (inherited from java.util.AbstractList before 11)`. `--json` hits
+  gain `declaredSince` and `inheritedFrom` only in that case.
+
 - `--mappings` no longer hides an empty answer behind `not found: <typed
   ref>` (issue #294): when the translated target exists but has no calls
   (or callers, or usages), e.g. `jdx calls` on a Yarn-named getter against an
