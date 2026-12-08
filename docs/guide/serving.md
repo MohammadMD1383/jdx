@@ -96,6 +96,9 @@ curl http://127.0.0.1:7070/v1/health
 
 `GET /v1/<command>?query=…&<flag>=…` exists for every query command, answers are the exact
 `--json` envelopes, and the server binds to `127.0.0.1` unless `--bind` says otherwise.
+On `show`, `members`, `body`, `usages`, `callers` and `calls`, a `mappings=FILE` parameter
+translates a ref typed in another namespace of a mapping file, like CLI `--mappings`
+(see [Mappings](mappings.md#over-http)).
 
 ## Batch: `jdx batch`
 

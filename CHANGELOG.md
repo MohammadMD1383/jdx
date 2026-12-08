@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `jdx serve` takes an optional `mappings` query parameter on
+  `GET /v1/show`, `/v1/members`, `/v1/body`, `/v1/usages`, `/v1/callers` and
+  `/v1/calls` (issue #278, part of #24): a mapping-file path on the server's
+  machine, used exactly like CLI `--mappings` and the MCP `mappings`
+  parameter — a translated hit's envelope gains the `mapping` object, and a
+  missing file is HTTP 400 before any lookup. `/v1/mappings` keeps its own
+  `mappings` parameter.
+
 - The MCP tools `jdx_show`, `jdx_members`, `jdx_body`, `jdx_usages`,
   `jdx_callers` and `jdx_calls` take an optional `mappings` parameter
   (issue #276, part of #24): a mapping-file path on the server's machine,

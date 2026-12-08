@@ -7,6 +7,7 @@ import dev.jdx.core.rpc.RPC_VERSION
 import dev.jdx.core.rpc.RpcCommand
 import dev.jdx.core.rpc.RpcRequest
 import dev.jdx.index.cache.EdgeCacheStats
+import dev.jdx.index.mappings.MappedQuery
 import dev.jdx.index.service.DaemonRoots
 import dev.jdx.index.service.JdxService
 import dev.jdx.index.service.daemonRoots
@@ -15,6 +16,7 @@ import dev.jdx.index.workspace.FileWorkspaceStore
 import dev.jdx.index.workspace.WorkspaceStore
 import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets
+import java.nio.file.Path
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
@@ -46,7 +48,11 @@ public const val DEFAULT_HTTP_PORT: Int = 7070
  *   `doctor` is refused honestly (issue #19: exit 6, HTTP 500 via
  *   [statusForExit]; it reports the server machine's environment and
  *   `DoctorService` lives in `:cli`). The message says to run `jdx doctor`
- *   in a shell. `ws` and `cache` are not routes.
+ *   in a shell. `ws` and `cache` are not routes. On the ref commands in
+ *   [HTTP_MAPPABLE_COMMANDS] a `mappings` key is a mapping-file path (issue
+ *   #24, CLI `--mappings`, MCP `mappings`): it is consumed, never forwarded,
+ *   and the query runs through `MappedQuery`, so a translated hit's envelope
+ *   gains the top-level `mapping` object.
  * - `POST /v1/batch[?workspace=…]` — NDJSON `RpcRequest` lines in (the
  *   T-040 framing, shared with `jdx batch` stdin), one envelope line per
  *   request out, never aborting the stream on a per-query failure.
@@ -201,8 +207,25 @@ public class JdxHttpServer(
                 // The command rides along so `diff`, which resolves its own two artifacts,
                 // answers over HTTP without a workspace (issue #23).
                 val outcome = when (val resolved = service.daemonRoots(effectiveWorkspace(params), query, store, command)) {
-                    is DaemonRoots.Ready ->
-                        service.dispatch(RpcRequest(command, query, params - "query" - "workspace"), resolved.roots)
+                    is DaemonRoots.Ready -> {
+                        val mappings = params[MAPPINGS_KEY]?.trim()?.takeIf { it.isNotEmpty() }
+                        if (command in HTTP_MAPPABLE_COMMANDS && mappings != null) {
+                            val wire = params - "query" - "workspace" - MAPPINGS_KEY
+                            val file = try {
+                                Path.of(mappings).toAbsolutePath()
+                            } catch (e: Exception) {
+                                return HttpAnswer(
+                                    statusForExit(3),
+                                    errorEnvelope(command.wire, query, 3, "usage error: --mappings: ${e.message}"),
+                                )
+                            }
+                            MappedQuery.run(query, file) { ref ->
+                                service.dispatch(RpcRequest(command, ref, wire), resolved.roots)
+                            }
+                        } else {
+                            service.dispatch(RpcRequest(command, query, params - "query" - "workspace"), resolved.roots)
+                        }
+                    }
                     is DaemonRoots.Failed -> resolved.outcome
                 }
                 HttpAnswer(statusForExit(outcome.exitCode), outcome.toJson(command.wire))
@@ -269,6 +292,22 @@ public class JdxHttpServer(
     private fun effectiveWorkspace(params: Map<String, String>): String =
         params["workspace"]?.trim()?.takeIf { it.isNotEmpty() } ?: workspace
 }
+
+/**
+ * Ref commands whose `GET /v1/<command>` takes a `mappings` file path (issue
+ * #24): the same set as CLI `--mappings` and the MCP `mappings` param. On
+ * `/v1/mappings` the key stays the wire param naming the file to look up in.
+ */
+public val HTTP_MAPPABLE_COMMANDS: Set<RpcCommand> = setOf(
+    RpcCommand.SHOW,
+    RpcCommand.MEMBERS,
+    RpcCommand.BODY,
+    RpcCommand.USAGES,
+    RpcCommand.CALLERS,
+    RpcCommand.CALLS,
+)
+
+private const val MAPPINGS_KEY: String = "mappings"
 
 /**
  * Maps an envelope exit code to its HTTP status (D-061 §3): the body stays the
