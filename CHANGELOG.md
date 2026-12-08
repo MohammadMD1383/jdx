@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- With `JDX_INDEX_CACHE=1`, an `.edges` file that passes its CRC but is
+  malformed inside (cut short in the body or carrying trailing bytes) is now
+  treated as a miss and rescanned (issue #255, part of #5). Before, such a
+  file could fail a query half-way through or be served and never rewritten.
+  New generative differential tests check `usages`, `callers` and `calls`
+  over seeded random call graphs cache-off, cold and warm. New
+  fault-injection tests cover damaged `.edges` and `.supers` files, a jar
+  replaced after caching, and a broken jar.
+
 ## v1.8.11 (2026-12-08)
 
 - With `JDX_INDEX_CACHE=1`, class directories passed as roots (e.g.

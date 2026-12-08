@@ -207,6 +207,14 @@ internal class EdgeCache(internal val dir: Path) {
             if (decoder.rawString() != extractorStamp) return null
             if (decoder.varlong() != key.size) return null
             if (decoder.varlong() != key.mtime) return null
+            // A CRC only proves the bytes are the ones written; a body that is
+            // structurally off (a writer bug, a hand-edited file with a fixed-up CRC)
+            // would otherwise throw half-way through decode, after some entries were
+            // already visited. Walk it once without allocating so it is a miss instead
+            // (issue #255).
+            val body = decoder.position()
+            if (!decoder.bodyIsWellFormed(ReferenceKind.entries.size)) return null
+            decoder.rewind(body)
             decoder
         } catch (_: Exception) {
             null
@@ -454,6 +462,63 @@ internal class EdgeCache(internal val dir: Path) {
             0 -> null
             1 -> rawString().also { strings.add(it) }
             else -> strings[code - 2]
+        }
+
+        fun position(): Int = pos
+
+        /** Moves back to [position] with an empty string table (the header has no table strings). */
+        fun rewind(position: Int) {
+            pos = position
+            strings.clear()
+        }
+
+        /**
+         * Walks the body exactly as [EdgeCache.decode] would, without building strings or
+         * edges: every table id in range, no null where a value is required, known
+         * statuses and kinds, and nothing left over. Leaves the position at the end.
+         */
+        fun bodyIsWellFormed(kindCount: Int): Boolean = try {
+            var tableSize = 0
+            fun str(required: Boolean): Boolean {
+                val code = varint()
+                when {
+                    code == 0 -> return !required
+                    code == 1 -> {
+                        val length = varint()
+                        if (length < 0 || pos + length > end) return false
+                        pos += length
+                        tableSize++
+                    }
+                    code < 0 || code - 2 >= tableSize -> return false
+                }
+                return true
+            }
+            val count = varint()
+            var ok = count >= 0
+            var i = 0
+            while (ok && i < count) {
+                ok = str(required = true) && when (byte().toInt()) {
+                    STATUS_UNREADABLE -> str(required = true)
+                    STATUS_READ -> {
+                        val n = varint()
+                        var good = n >= 0
+                        var j = 0
+                        while (good && j < n) {
+                            good = str(true) && str(true) && str(true) && str(true) &&
+                                str(false) && str(false) &&
+                                varint().let { it in 0 until kindCount } &&
+                                varint() >= 0 && str(false)
+                            j++
+                        }
+                        good
+                    }
+                    else -> false
+                }
+                i++
+            }
+            ok && pos == end
+        } catch (_: Exception) {
+            false
         }
     }
 

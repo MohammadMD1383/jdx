@@ -1,0 +1,229 @@
+package dev.jdx.index.service
+
+import dev.jdx.index.artifact.ArtifactTestJars
+import dev.jdx.index.asm.buildClass
+import dev.jdx.index.refs.EdgeCache
+import dev.jdx.index.service.JdxService.RootsSpec
+import dev.jdx.index.service.JdxService.ServiceOutcome
+import io.kotest.assertions.withClue
+import io.kotest.matchers.shouldBe
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.FileTime
+import java.util.zip.CRC32
+import kotlin.random.Random
+import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.Test
+import org.objectweb.asm.Opcodes
+
+/**
+ * Generative differential and fault-injection tests for the edge cache (issue #255,
+ * slice of #5). Seeded random call graphs must answer `usages`, `callers` and `calls`
+ * byte-identically cache-off, cold and warm; damaged `.edges` / `.supers` files and
+ * replaced or broken jars must fall back to the live scan with the same answer.
+ */
+@Tag("tier2")
+class EdgeCacheDifferentialTest {
+
+    private val tempDir: Path = Files.createTempDirectory("edge-cache-diff-test")
+
+    private fun roots(vararg jars: Path): RootsSpec =
+        RootsSpec(jarSpecs = jars.map { it.toString() }, includeJdk = false)
+
+    private fun <T> withCache(dir: Path, block: () -> T): T {
+        JdxService.edgeCacheOverride = EdgeCache(dir)
+        try {
+            return block()
+        } finally {
+            JdxService.edgeCacheOverride = null
+        }
+    }
+
+    private fun live(query: () -> ServiceOutcome): ServiceOutcome {
+        JdxService.edgeCacheOverride = null
+        return query()
+    }
+
+    private fun assertSame(actual: ServiceOutcome, expected: ServiceOutcome, label: String) {
+        withClue(label) {
+            actual.renderText(false) shouldBe expected.renderText(false)
+            actual shouldBe expected
+            actual.exitCode shouldBe expected.exitCode
+        }
+    }
+
+    /** A seeded random graph: classes `g.C0..`, static methods `m0..`, static int fields `f0..`. */
+    private data class Graph(val classes: Int, val methods: Int, val jar: Path)
+
+    private fun randomGraph(seed: Int): Graph {
+        val rnd = Random(seed)
+        val classes = 3 + rnd.nextInt(4)
+        val methods = 1 + rnd.nextInt(3)
+        val entries = LinkedHashMap<String, ByteArray>()
+        for (c in 0 until classes) {
+            val superName = if (c > 0 && rnd.nextInt(3) == 0) "g/C${rnd.nextInt(c)}" else "java/lang/Object"
+            entries["g/C$c.class"] = buildClass("g/C$c", superName = superName) {
+                field(Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC, "f0", "I", null, null)
+                for (m in 0 until methods) {
+                    method(Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC, "m$m", "()V", null, null) {
+                        repeat(rnd.nextInt(5)) {
+                            val target = rnd.nextInt(classes)
+                            when (rnd.nextInt(4)) {
+                                0, 1 -> invoke(Opcodes.INVOKESTATIC, "g/C$target", "m${rnd.nextInt(methods)}", "()V")
+                                2 -> fieldInsn(Opcodes.GETSTATIC, "g/C$target", "f0", "I")
+                                else -> typeInsn(Opcodes.NEW, "g/C$target")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val jar = ArtifactTestJars.craftJar(tempDir.resolve("gen-$seed.jar"), entries)
+        return Graph(classes, methods, jar)
+    }
+
+    private fun queries(g: Graph): List<Pair<String, () -> ServiceOutcome>> = buildList {
+        for (c in 0 until g.classes) {
+            add("usages g.C$c" to { JdxService.usages("g.C$c", roots(g.jar)) })
+            add("usages g.C$c#f0" to { JdxService.usages("g.C$c#f0", roots(g.jar)) })
+            for (m in 0 until g.methods) {
+                add("callers g.C$c#m$m" to { JdxService.callers("g.C$c#m$m", roots(g.jar)) })
+                add("calls g.C$c#m$m()" to { JdxService.calls("g.C$c#m$m()", roots(g.jar)) })
+            }
+        }
+    }
+
+    @Test
+    fun `generated call graphs answer identically cache-off, cold and warm`() {
+        for (seed in 1..4) {
+            val g = randomGraph(seed)
+            val qs = queries(g)
+            val expected = qs.map { (_, q) -> live(q) }
+            val dir = tempDir.resolve("edges-gen-$seed")
+            withCache(dir) {
+                // first pass: the first query is cold, the rest warm on the same file
+                qs.forEachIndexed { i, (label, q) -> assertSame(q(), expected[i], "seed $seed cold/warm $label") }
+                qs.forEachIndexed { i, (label, q) -> assertSame(q(), expected[i], "seed $seed warm $label") }
+            }
+            edgeFiles(dir).size shouldBe 1
+        }
+    }
+
+    private fun edgeFiles(dir: Path): List<Path> =
+        Files.list(dir).use { s -> s.filter { it.fileName.toString().endsWith(".edges") }.sorted().toList() }
+
+    private fun superFiles(dir: Path): List<Path> =
+        Files.list(dir).use { s -> s.filter { it.fileName.toString().endsWith(".supers") }.sorted().toList() }
+
+    /** Rewrites the 8-byte big-endian CRC32 trailer so only the structure is wrong. */
+    private fun fixCrc(bytes: ByteArray): ByteArray {
+        if (bytes.size < 8) return bytes
+        val crc = CRC32().apply { update(bytes, 0, bytes.size - 8) }.value
+        for (i in 0 until 8) bytes[bytes.size - 1 - i] = (crc ushr (8 * i)).toByte()
+        return bytes
+    }
+
+    /** Named ways to damage a cache file, from crude to CRC-preserving. */
+    private val mutations: List<Pair<String, (ByteArray) -> ByteArray>> = listOf(
+        "empty" to { _ -> ByteArray(0) },
+        "garbage" to { b -> Random(7).nextBytes(b.size) },
+        "truncated-half" to { b -> b.copyOf(b.size / 2) },
+        "truncated-trailer" to { b -> b.copyOf(b.size - 3) },
+        "bit-flip" to { b -> b.copyOf().also { it[it.size / 2] = (it[it.size / 2].toInt() xor 0x10).toByte() } },
+        "trailing-junk" to { b -> b + byteArrayOf(1, 2, 3) },
+        "trailing-junk-crc-fixed" to { b -> fixCrc(b.copyOf(b.size - 8) + byteArrayOf(1, 2, 3) + ByteArray(8)) },
+        "body-cut-crc-fixed" to { b -> fixCrc(b.copyOf(b.size - 8).copyOf((b.size - 8) * 3 / 4) + ByteArray(8)) },
+    )
+
+    @Test
+    fun `damaged edge files fall back to the live scan and are rewritten`() {
+        val jar = buildCallsCaseJar(tempDir)
+        val usagesJar = buildUsagesCaseJar(tempDir)
+        val qs: List<Pair<String, () -> ServiceOutcome>> = listOf(
+            "callers" to { JdxService.callers("c.Lib#greet", roots(jar)) },
+            "calls" to { JdxService.calls("c.App#run()", roots(jar)) },
+            "usages" to { JdxService.usages("u.Lib", roots(usagesJar)) },
+            "usages-member" to { JdxService.usages("u.Lib#greet", roots(usagesJar)) },
+        )
+        val expected = qs.map { (_, q) -> live(q) }
+        for ((name, mutate) in mutations) {
+            val dir = tempDir.resolve("edges-fault-$name")
+            withCache(dir) { qs.forEach { (_, q) -> q() } }
+            val files = edgeFiles(dir)
+            files.size shouldBe 2
+            val pristine = files.associateWith { Files.readAllBytes(it) }
+            files.forEach { Files.write(it, mutate(Files.readAllBytes(it))) }
+            withCache(dir) {
+                qs.forEachIndexed { i, (label, q) -> assertSame(q(), expected[i], "$name $label") }
+            }
+            // the fallback rewrote a good file: same bytes as the first write, warm answers still agree
+            files.forEach { f -> withClue("$name rewrite ${f.fileName}") { Files.readAllBytes(f).contentEquals(pristine[f]) shouldBe true } }
+            withCache(dir) {
+                qs.forEachIndexed { i, (label, q) -> assertSame(q(), expected[i], "$name rewarm $label") }
+            }
+        }
+    }
+
+    @Test
+    fun `damaged supertype files fall back to the live walk`() {
+        val jar = buildHierarchyCaseJar(tempDir)
+        val q = { JdxService.hierarchy("h.Iface", roots(jar)) }
+        val qBase = { JdxService.hierarchy("h.Base", roots(jar)) }
+        val expected = live(q)
+        val expectedBase = live(qBase)
+        for ((name, mutate) in mutations) {
+            val dir = tempDir.resolve("supers-fault-$name")
+            withCache(dir) { q() }
+            val files = superFiles(dir)
+            files.size shouldBe 1
+            files.forEach { Files.write(it, mutate(Files.readAllBytes(it))) }
+            withCache(dir) {
+                assertSame(q(), expected, "$name h.Iface")
+                assertSame(qBase(), expectedBase, "$name h.Base")
+            }
+        }
+    }
+
+    @Test
+    fun `a jar replaced after caching is rescanned, not served stale`() {
+        val jar = tempDir.resolve("swap/lib.jar")
+        Files.createDirectories(jar.parent)
+        val first = randomGraph(101).jar
+        val second = randomGraph(202).jar
+        Files.copy(first, jar)
+        val dir = tempDir.resolve("edges-swap")
+        val probe = { JdxService.callers("g.C0#m0", roots(jar)) }
+        val usages = { JdxService.usages("g.C1", roots(jar)) }
+        withCache(dir) { probe(); usages() }
+        val mtime = Files.getLastModifiedTime(jar).toMillis()
+        Files.copy(second, jar, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        Files.setLastModifiedTime(jar, FileTime.fromMillis(mtime + 5_000))
+        val expectedProbe = live(probe)
+        val expectedUsages = live(usages)
+        withCache(dir) {
+            assertSame(probe(), expectedProbe, "swapped callers")
+            assertSame(usages(), expectedUsages, "swapped usages")
+        }
+        // same size and mtime but different content would be served stale by design
+        // (size+mtime is the documented key); only the changed-stamp case is asserted.
+    }
+
+    @Test
+    fun `a corrupt jar answers the same with and without the cache`() {
+        val good = buildCallsCaseJar(tempDir)
+        val broken = tempDir.resolve("broken/broken.jar")
+        Files.createDirectories(broken.parent)
+        Files.write(broken, Files.readAllBytes(good).copyOf(Files.size(good).toInt() / 2))
+        val qs: List<Pair<String, () -> ServiceOutcome>> = listOf(
+            "callers-broken" to { JdxService.callers("c.Lib#greet", roots(broken)) },
+            "callers-both" to { JdxService.callers("c.Lib#greet", roots(good, broken)) },
+            "usages-both" to { JdxService.usages("c.Lib", roots(good, broken)) },
+        )
+        val expected = qs.map { (_, q) -> live(q) }
+        val dir = tempDir.resolve("edges-broken")
+        withCache(dir) {
+            qs.forEachIndexed { i, (label, q) -> assertSame(q(), expected[i], "cold $label") }
+            qs.forEachIndexed { i, (label, q) -> assertSame(q(), expected[i], "warm $label") }
+        }
+    }
+}
