@@ -51,6 +51,8 @@ class ReferenceLinksTest {
                 "docs/design/",
                 "docs/testing/",
                 "docs/kotlin-jar-api/",
+                "docs/mappings/",
+                "docs/reference/since/",
             ),
         )
     }
