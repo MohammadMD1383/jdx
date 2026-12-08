@@ -152,7 +152,7 @@ class BodyCommand(
         help = "Mapping file (Tiny, ProGuard, SRG/TSRG). When the Type#member is unknown as " +
             "typed, its other-namespace names (class and member) from the file are tried in " +
             "file order; the answer is the jar's own, headed by a 'mapped:' line naming the " +
-            "file. Runs in-process (never forwarded to the daemon).",
+            "file. A running daemon applies it server-side.",
     )
 
     private val noDaemon by option(
@@ -190,7 +190,8 @@ class BodyCommand(
                 ),
                 flagWorkspace = effectiveWorkspace(workspace),
                 roots = WarmRoots(jars = jars, coords = coord, repos = repo, fetch = fetch, noJdk = noJdk, release = release),
-                noDaemon = effectiveNoDaemon(noDaemon) || mappings != null,
+                noDaemon = effectiveNoDaemon(noDaemon),
+                mappings = mappings,
                 json = json,
                 terminate = terminate,
                 store = store,

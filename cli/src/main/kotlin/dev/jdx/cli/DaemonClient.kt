@@ -126,6 +126,13 @@ public object DaemonClient {
      * plain text; when true this adapter runs [Ansi.colorizeListing] before
      * printing so a TTY matches cold. Piped/`--no-color` callers pass false
      * and stay byte-identical to the wire. JSON is never colourised.
+     *
+     * [mappings] is the ref commands' `--mappings` file (issue #24). It rides
+     * the request as an absolute `mappings` param and the daemon runs the
+     * query through `MappedQuery` server-side. A file that is not a readable
+     * regular file stays in-process (the cold path owns that error), and a
+     * warm exit 1 also re-runs in-process: a daemon older than this change
+     * ignores the param and answers as typed, so its miss is not trusted.
      */
     public fun serveWarmIfReady(
         request: RpcRequest,
@@ -143,12 +150,21 @@ public object DaemonClient {
         brief: Boolean = false,
         warmMaxLines: Int? = null,
         color: Boolean = false,
+        mappings: String? = null,
     ): Boolean {
         val workspaceName = workspaceNameForDaemon(flagWorkspace, getenv, store)
         if (!shouldAttempt(noDaemon, json, roots, workspaceName, runtimeDir)) return false
         val socket = DaemonPaths.socketPathIn(runtimeDir!!, workspaceName!!.trim())
+        val request = if (mappings == null) {
+            request
+        } else {
+            val file = mappingFileForDaemon(mappings) ?: return false
+            request.copy(params = request.params + ("mappings" to file))
+        }
+        val mapped = mappings != null
         if (json) {
             val hit = tryWarm(request, socket, roundTrip) ?: return false
+            if (mapped && hit.exitCode == 1) return false
             printer(hit.line)
             if (hit.exitCode != 0) terminate(hit.exitCode)
             return true
@@ -161,11 +177,24 @@ public object DaemonClient {
             },
         )
         val hit = tryWarmText(textRequest, socket, roundTrip) ?: return false
+        if (mapped && hit.exitCode == 1) return false
         val answer = if (color) Ansi.colorizeListing(hit.text) else hit.text
         printer(answer)
         for (line in WarningLines.cap(hit.warningLines)) errPrinter(line)
         if (hit.exitCode != 0) terminate(hit.exitCode)
         return true
+    }
+
+    /**
+     * The absolute path a `--mappings` value is forwarded as (issue #24), or
+     * `null` — stay in-process — when it does not name a readable regular file.
+     * Never throws.
+     */
+    public fun mappingFileForDaemon(mappings: String): String? = try {
+        val path = java.nio.file.Path.of(mappings).toAbsolutePath().normalize()
+        if (java.nio.file.Files.isRegularFile(path) && java.nio.file.Files.isReadable(path)) path.toString() else null
+    } catch (_: Exception) {
+        null
     }
 
     /**

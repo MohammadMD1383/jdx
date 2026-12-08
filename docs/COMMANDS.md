@@ -12,7 +12,7 @@ and `--no-daemon` (force in-process even when the daemon is up).
 
 | Command | IDE equivalent | Key flags |
 |---|---|---|
-| `jdx show <type>` | Go to declaration | classpath flags; `--mappings FILE` resolves a type or `Type#member` typed in another namespace of a mapping file and prints a `mapped:` provenance line (in-process only, issues #264 and #270; see [Mapping files](guide/mappings.md#query-a-jar-with-names-from-another-namespace)) |
+| `jdx show <type>` | Go to declaration | classpath flags; `--mappings FILE` resolves a type or `Type#member` typed in another namespace of a mapping file and prints a `mapped:` provenance line (forwarded to a running daemon since #280, issues #264 and #270; see [Mapping files](guide/mappings.md#query-a-jar-with-names-from-another-namespace)) |
 | `jdx members <type>` | Code completion after `.` | `--declared` / `--inherited` (default), `--kind all\|method\|field\|ctor\|property`, `--access public\|protected\|package\|private\|all`, `--static` / `--instance`, `--from <supertype>`, `--grep <regex>`, `--include-synthetic`, `--limit` (50), `--with-doc`, `--brief`, `--max-lines`, `--sort kind\|name\|declaring`, `--view kotlin\|jvm`, `--mappings FILE` (as for `show`) |
 | `jdx outline <type>` | File structure (`Ctrl+F12`) | Same filters as `members --declared` (never inherited): `--kind`, `--access`, `--static` / `--instance`, `--grep`, `--include-synthetic`, `--limit`, `--with-doc`, `--brief`, `--max-lines`, `--sort`, `--view` |
 | `jdx signature <member>` | Parameter info (`Ctrl+P`) | `--include-synthetic`, `--view kotlin\|jvm`, `--limit` (50) |

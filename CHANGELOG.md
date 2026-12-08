@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `--mappings FILE` on `jdx show`, `members`, `body`, `usages`, `callers` and
+  `calls` no longer forces the query in-process (issue #280, part of #24):
+  with a daemon running for the workspace, the CLI forwards the file's
+  absolute path and the daemon translates the ref server-side, so the warm
+  answer (text and `--json`) matches the in-process one. A path that is not
+  a readable file, or a warm exit 1 (e.g. an older daemon that ignores the
+  parameter), runs in-process as before.
+
 - `jdx serve` takes an optional `mappings` query parameter on
   `GET /v1/show`, `/v1/members`, `/v1/body`, `/v1/usages`, `/v1/callers` and
   `/v1/calls` (issue #278, part of #24): a mapping-file path on the server's
