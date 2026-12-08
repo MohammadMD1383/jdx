@@ -19,6 +19,7 @@ import dev.jdx.cli.effectiveWorkspace
 import dev.jdx.core.model.AnnotationWhere
 import dev.jdx.core.model.parseAnnotationWhere
 import dev.jdx.core.render.ErrorResult
+import dev.jdx.index.mappings.MappedQuery
 import dev.jdx.index.service.JdxService
 import dev.jdx.index.workspace.FileWorkspaceStore
 import dev.jdx.index.workspace.WorkspaceStore
@@ -170,6 +171,14 @@ class UsagesCommand(
         help = "Disable ANSI colors even on a TTY (piped output is always plain).",
     ).flag()
 
+    private val mappings by option(
+        "--mappings",
+        help = "Mapping file (Tiny, ProGuard, SRG/TSRG). When the ref is unknown or unused as " +
+            "typed, its other-namespace names (class and member) from the file are tried in " +
+            "file order; the answer is the jar's own, headed by a 'mapped:' line naming the " +
+            "file. Runs in-process (never forwarded to the daemon).",
+    )
+
     private val noDaemon by option(
         "--no-daemon",
         help = "Force in-process execution: do not forward this query to the background " +
@@ -221,7 +230,7 @@ class UsagesCommand(
                     noJdk = noJdk,
                     release = release,
                 ),
-                noDaemon = effectiveNoDaemon(noDaemon),
+                noDaemon = effectiveNoDaemon(noDaemon) || mappings != null,
                 json = json,
                 terminate = terminate,
                 store = store,
@@ -245,18 +254,17 @@ class UsagesCommand(
             release = release,
         )) {
             is ReadCommandSupport.RootsOrFailure.Ready -> {
-                val outcome = query(
-                    ref,
-                    resolved.roots,
-                    JdxService.UsageOptions(
-                        kind = usageKindOf(kind.lowercase()),
-                        inArtifact = inArtifact,
-                        exclude = exclude,
-                        limit = limit,
-                        contextLines = context,
-                        where = whereClauses,
-                    ),
+                val options = JdxService.UsageOptions(
+                    kind = usageKindOf(kind.lowercase()),
+                    inArtifact = inArtifact,
+                    exclude = exclude,
+                    limit = limit,
+                    contextLines = context,
+                    where = whereClauses,
                 )
+                val outcome = mappings?.let { file ->
+                    MappedQuery.run(ref, Path.of(file)) { r -> query(r, resolved.roots, options) }
+                } ?: query(ref, resolved.roots, options)
                 ReadCommandSupport.finish(outcome, "usages", json, noColor, terminate)
             }
             is ReadCommandSupport.RootsOrFailure.Failed ->

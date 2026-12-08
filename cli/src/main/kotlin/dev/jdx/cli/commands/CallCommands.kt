@@ -15,7 +15,9 @@ import dev.jdx.cli.defaultRoundTrip
 import dev.jdx.cli.effectiveJson
 import dev.jdx.cli.effectiveNoDaemon
 import dev.jdx.cli.effectiveWorkspace
+import dev.jdx.core.render.CallDirection
 import dev.jdx.core.render.ErrorResult
+import dev.jdx.index.mappings.MappedQuery
 import dev.jdx.index.service.JdxService
 import dev.jdx.index.workspace.FileWorkspaceStore
 import dev.jdx.index.workspace.WorkspaceStore
@@ -138,6 +140,14 @@ class CallersCommand(
         help = "Disable ANSI colors even on a TTY (piped output is always plain).",
     ).flag()
 
+    private val mappings by option(
+        "--mappings",
+        help = "Mapping file (Tiny, ProGuard, SRG/TSRG). When the method ref is unknown as " +
+            "typed, its other-namespace names (class and member) from the file are tried in " +
+            "file order; the answer is the jar's own, headed by a 'mapped:' line naming the " +
+            "file. Runs in-process (never forwarded to the daemon).",
+    )
+
     private val noDaemon by option(
         "--no-daemon",
         help = "Force in-process execution: do not forward this query to the background " +
@@ -171,7 +181,7 @@ class CallersCommand(
                 ),
                 flagWorkspace = effectiveWorkspace(workspace),
                 roots = WarmRoots(jars = jars, coords = coord, repos = repo, fetch = fetch, noJdk = noJdk, release = release),
-                noDaemon = effectiveNoDaemon(noDaemon),
+                noDaemon = effectiveNoDaemon(noDaemon) || mappings != null,
                 json = json,
                 terminate = terminate,
                 store = store,
@@ -194,18 +204,16 @@ class CallersCommand(
             release = release,
         )) {
             is ReadCommandSupport.RootsOrFailure.Ready -> {
-                val outcome = query(
-                    ref,
-                    resolved.roots,
-                    JdxService.CallOptions(
-                        depth = depth,
-                        inArtifact = inArtifact,
-                        exclude = exclude,
-                        limit = limit,
-                        exact = exact,
-                    ),
-                    dev.jdx.core.render.CallDirection.CALLERS,
+                val options = JdxService.CallOptions(
+                    depth = depth,
+                    inArtifact = inArtifact,
+                    exclude = exclude,
+                    limit = limit,
+                    exact = exact,
                 )
+                val outcome = mappings?.let { file ->
+                    MappedQuery.run(ref, Path.of(file)) { r -> query(r, resolved.roots, options, CallDirection.CALLERS) }
+                } ?: query(ref, resolved.roots, options, CallDirection.CALLERS)
                 ReadCommandSupport.finish(outcome, "callers", json, noColor, terminate)
             }
             is ReadCommandSupport.RootsOrFailure.Failed ->
@@ -314,6 +322,14 @@ class CallsCommand(
         help = "Disable ANSI colors even on a TTY (piped output is always plain).",
     ).flag()
 
+    private val mappings by option(
+        "--mappings",
+        help = "Mapping file (Tiny, ProGuard, SRG/TSRG). When the method ref is unknown as " +
+            "typed, its other-namespace names (class and member) from the file are tried in " +
+            "file order; the answer is the jar's own, headed by a 'mapped:' line naming the " +
+            "file. Runs in-process (never forwarded to the daemon).",
+    )
+
     private val noDaemon by option(
         "--no-daemon",
         help = "Force in-process execution: do not forward this query to the background " +
@@ -347,7 +363,7 @@ class CallsCommand(
                 ),
                 flagWorkspace = effectiveWorkspace(workspace),
                 roots = WarmRoots(jars = jars, coords = coord, repos = repo, fetch = fetch, noJdk = noJdk, release = release),
-                noDaemon = effectiveNoDaemon(noDaemon),
+                noDaemon = effectiveNoDaemon(noDaemon) || mappings != null,
                 json = json,
                 terminate = terminate,
                 store = store,
@@ -370,18 +386,16 @@ class CallsCommand(
             release = release,
         )) {
             is ReadCommandSupport.RootsOrFailure.Ready -> {
-                val outcome = query(
-                    ref,
-                    resolved.roots,
-                    JdxService.CallOptions(
-                        depth = depth,
-                        inArtifact = inArtifact,
-                        exclude = exclude,
-                        limit = limit,
-                        externalOnly = externalOnly,
-                    ),
-                    dev.jdx.core.render.CallDirection.CALLS,
+                val options = JdxService.CallOptions(
+                    depth = depth,
+                    inArtifact = inArtifact,
+                    exclude = exclude,
+                    limit = limit,
+                    externalOnly = externalOnly,
                 )
+                val outcome = mappings?.let { file ->
+                    MappedQuery.run(ref, Path.of(file)) { r -> query(r, resolved.roots, options, CallDirection.CALLS) }
+                } ?: query(ref, resolved.roots, options, CallDirection.CALLS)
                 ReadCommandSupport.finish(outcome, "calls", json, noColor, terminate)
             }
             is ReadCommandSupport.RootsOrFailure.Failed ->

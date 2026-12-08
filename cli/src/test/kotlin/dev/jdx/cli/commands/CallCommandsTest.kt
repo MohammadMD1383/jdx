@@ -174,4 +174,71 @@ class CallCommandsTest {
         depthRun.exit shouldBe 3
         depthRun.output shouldContain "--depth must be >= 1"
     }
+
+    private fun runMapped(direction: CallDirection, args: List<String>, seen: MutableList<String>): Run {
+        val file = java.nio.file.Files.createTempFile("jdx-map", ".tiny")
+        java.nio.file.Files.writeString(
+            file,
+            "tiny\t2\t0\tintermediary\tnamed\nc\tcom/example/Lib\tcom/named/Greeter\n" +
+                "\tm\t(Ljava/lang/String;)V\tgreet\tsayHello\n",
+        )
+        var last: JdxService.CallOptions? = null
+        val query: CallGraphQuery = { ref, _, options, dir ->
+            seen += ref
+            last = options
+            dir shouldBe direction
+            if (ref == "com.example.Lib#greet") callOutcome(ref, direction)
+            else JdxService.ServiceOutcome.Failure(dev.jdx.core.render.ErrorResult.notFound(ref))
+        }
+        val original = System.out
+        val buffer = ByteArrayOutputStream()
+        System.setOut(PrintStream(buffer))
+        val all = listOf("--jars", "app.jar") + args + listOf("--mappings", file.toString())
+        val exit = try {
+            if (direction == CallDirection.CALLERS) {
+                CallersCommand(
+                    query = query,
+                    terminate = noExit,
+                    store = InMemoryWorkspaceStore(),
+                    getenv = noEnv,
+                    discover = noDiscovery,
+                ).parse(all)
+            } else {
+                CallsCommand(
+                    query = query,
+                    terminate = noExit,
+                    store = InMemoryWorkspaceStore(),
+                    getenv = noEnv,
+                    discover = noDiscovery,
+                ).parse(all)
+            }
+            0
+        } catch (e: TestExit) {
+            e.code
+        } finally {
+            System.setOut(original)
+            java.nio.file.Files.delete(file)
+        }
+        return Run(buffer.toString(Charsets.UTF_8), exit, last)
+    }
+
+    @Test
+    fun `callers mappings translates a named member ref and prints provenance`() {
+        val seen = mutableListOf<String>()
+        val run = runMapped(CallDirection.CALLERS, listOf("com.named.Greeter#sayHello", "--depth", "2"), seen)
+        run.exit shouldBe 0
+        seen shouldBe listOf("com.named.Greeter#sayHello", "com.example.Lib#greet")
+        run.options?.depth shouldBe 2
+        run.output shouldContain "mapped: com.named.Greeter#sayHello (named) -> com.example.Lib#greet (intermediary)"
+        run.output shouldContain "com.example.App#run()"
+    }
+
+    @Test
+    fun `calls mappings translates a named member ref and prints provenance`() {
+        val seen = mutableListOf<String>()
+        val run = runMapped(CallDirection.CALLS, listOf("com.named.Greeter#sayHello"), seen)
+        run.exit shouldBe 0
+        seen shouldBe listOf("com.named.Greeter#sayHello", "com.example.Lib#greet")
+        run.output shouldContain "mapped: com.named.Greeter#sayHello (named) -> com.example.Lib#greet (intermediary)"
+    }
 }

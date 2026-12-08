@@ -204,4 +204,92 @@ class UsagesCommandTest {
         run.output shouldContain "\"command\":\"usages\""
         run.output shouldContain "\"ok\":true"
     }
+
+    private fun tinyFile(): java.nio.file.Path {
+        val file = java.nio.file.Files.createTempFile("jdx-map", ".tiny")
+        java.nio.file.Files.writeString(
+            file,
+            "tiny\t2\t0\tintermediary\tnamed\nc\tcom/example/Lib\tcom/named/Greeter\n" +
+                "\tm\t(Ljava/lang/String;)V\tgreet\tsayHello\n",
+        )
+        return file
+    }
+
+    private fun runMapped(args: List<String>, seen: MutableList<String>, options: MutableList<JdxService.UsageOptions>): Run {
+        val query: UsagesQuery = { ref, _, opts ->
+            seen += ref
+            options += opts
+            if (ref == "com.example.Lib#greet") usageOutcome()
+            else JdxService.ServiceOutcome.Failure(dev.jdx.core.render.ErrorResult.notFound(ref))
+        }
+        val original = System.out
+        val buffer = ByteArrayOutputStream()
+        System.setOut(PrintStream(buffer))
+        val exit = try {
+            UsagesCommand(
+                query = query,
+                terminate = noExit,
+                store = InMemoryWorkspaceStore(),
+                getenv = noEnv,
+                discover = noDiscovery,
+            ).parse(listOf("--jars", "app.jar") + args)
+            0
+        } catch (e: TestExit) {
+            e.code
+        } finally {
+            System.setOut(original)
+        }
+        return Run(buffer.toString(Charsets.UTF_8), exit, options.lastOrNull(), seen.lastOrNull())
+    }
+
+    @Test
+    fun `mappings translates a named member ref, keeps the flags and prints provenance`() {
+        val file = tinyFile()
+        val seen = mutableListOf<String>()
+        val options = mutableListOf<JdxService.UsageOptions>()
+        val run = try {
+            runMapped(
+                listOf("com.named.Greeter#sayHello", "--kind", "call", "--limit", "7", "--mappings", file.toString()),
+                seen,
+                options,
+            )
+        } finally {
+            java.nio.file.Files.delete(file)
+        }
+        run.exit shouldBe 0
+        seen shouldBe listOf("com.named.Greeter#sayHello", "com.example.Lib#greet")
+        options.map { it.kind }.toSet() shouldBe setOf(JdxService.UsageKindFilter.CALL)
+        options.map { it.limit }.toSet() shouldBe setOf(7)
+        run.output shouldContain "mapped: com.named.Greeter#sayHello (named) -> com.example.Lib#greet (intermediary)"
+        run.output shouldContain "com.example.App#run()"
+    }
+
+    @Test
+    fun `mappings json carries the mapping object`() {
+        val file = tinyFile()
+        val run = try {
+            runMapped(
+                listOf("com.named.Greeter#sayHello", "--json", "--mappings", file.toString()),
+                mutableListOf(),
+                mutableListOf(),
+            )
+        } finally {
+            java.nio.file.Files.delete(file)
+        }
+        run.exit shouldBe 0
+        run.output shouldContain "\"command\":\"usages\""
+        run.output shouldContain "\"mapping\":"
+    }
+
+    @Test
+    fun `mappings with a missing file fails before any query`() {
+        val seen = mutableListOf<String>()
+        val run = runMapped(
+            listOf("com.named.Greeter#sayHello", "--mappings", "/nonexistent/jdx-missing.tiny"),
+            seen,
+            mutableListOf(),
+        )
+        seen shouldBe emptyList()
+        (run.exit != 0) shouldBe true
+    }
 }
