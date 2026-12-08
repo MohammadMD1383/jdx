@@ -308,7 +308,7 @@ class AdapterParityTest {
 
     @Test
     fun `parity holds over generated hostile requests`(): Unit = runBlocking {
-        readCommands.size shouldBe 25
+        readCommands.size shouldBe 26
         val session = mcpSession()
         val server = httpServer()
         server.start()

@@ -8,13 +8,20 @@ import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.multiple
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.types.int
+import dev.jdx.cli.DaemonClient
+import dev.jdx.cli.DaemonRoundTrip
+import dev.jdx.cli.WarmRoots
+import dev.jdx.cli.defaultRoundTrip
 import dev.jdx.cli.effectiveJson
+import dev.jdx.cli.effectiveNoDaemon
 import dev.jdx.cli.effectiveWorkspace
 import dev.jdx.core.render.DEFAULT_FLOW_LIMIT
 import dev.jdx.core.render.ErrorResult
 import dev.jdx.index.service.JdxService
 import dev.jdx.index.workspace.FileWorkspaceStore
 import dev.jdx.index.workspace.WorkspaceStore
+import dev.jdx.server.DaemonPaths
+import java.nio.file.Path
 import kotlin.system.exitProcess
 
 /** Query behind `flow`, injectable so command tests run without IO (issue #288). */
@@ -28,8 +35,10 @@ internal fun defaultFlowQuery(
 
 /**
  * `jdx flow <method>` (issue #288, slice of #28): dataflow-lite for one method,
- * read from bytecode. A thin adapter (D-004) over [JdxService.flow]. In-process
- * only for now: no daemon forwarding, MCP tool or `--mappings` yet.
+ * read from bytecode. A thin adapter (D-004) over [JdxService.flow]. Forwarded
+ * to a running daemon like the other read commands; the same answer is the
+ * `flow` wire command, `GET /v1/flow` and the `jdx_flow` MCP tool (issue #291).
+ * No `--mappings` yet.
  */
 class FlowCommand(
     private val query: FlowQuery = ::defaultFlowQuery,
@@ -37,6 +46,8 @@ class FlowCommand(
     private val store: WorkspaceStore = FileWorkspaceStore.system(),
     private val getenv: (String) -> String? = { name -> System.getenv(name) },
     private val discover: ProjectDiscoveryFn? = null,
+    private val daemonRuntimeDir: Path? = DaemonPaths.systemSocketDir(),
+    private val daemonRoundTrip: DaemonRoundTrip = defaultRoundTrip,
 ) : CoreCliktCommand(name = "flow") {
     override fun help(context: Context): String =
         "Dataflow-lite for one method, from bytecode: declared throws, every throw site with " +
@@ -102,12 +113,10 @@ class FlowCommand(
         help = "Disable ANSI colors even on a TTY (piped output is always plain).",
     ).flag()
 
-    // No daemon path yet: the flag is accepted so agents can pass it uniformly.
-    @Suppress("unused")
     private val noDaemon by option(
         "--no-daemon",
-        help = "Accepted for symmetry with the other query commands; flow always runs " +
-            "in-process for now (no daemon forwarding yet).",
+        help = "Force in-process execution: do not forward this query to the background " +
+            "daemon even when its socket answers (PROPOSAL.md §14.1).",
     ).flag()
 
     override fun run() {
@@ -119,6 +128,20 @@ class FlowCommand(
             ReadCommandSupport.finish(failure, "flow", json, noColor, terminate)
             return
         }
+        if (DaemonClient.serveWarmIfReady(
+                request = DaemonClient.flowRequest(ref = ref, limit = limit),
+                flagWorkspace = effectiveWorkspace(workspace),
+                roots = WarmRoots(jars = jars, coords = coord, repos = repo, fetch = fetch, noJdk = noJdk, release = release),
+                noDaemon = effectiveNoDaemon(noDaemon),
+                json = json,
+                terminate = terminate,
+                store = store,
+                getenv = getenv,
+                runtimeDir = daemonRuntimeDir,
+                roundTrip = daemonRoundTrip,
+                color = ReadCommandSupport.useColor(noColor),
+            )
+        ) return
         when (val resolved = ReadCommandSupport.resolveRoots(
             jars,
             noJdk,

@@ -1,6 +1,8 @@
 package dev.jdx.index.service
 
 import dev.jdx.core.render.ErrorResult
+import dev.jdx.core.rpc.RpcCommand
+import dev.jdx.core.rpc.RpcRequest
 import dev.jdx.index.flow.FlowFixtures
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
@@ -22,6 +24,21 @@ class FlowServiceTest {
 
     private fun report(outcome: JdxService.ServiceOutcome) =
         outcome.shouldBeInstanceOf<JdxService.ServiceOutcome.Flow>().report
+
+    @Test
+    fun `the flow wire command answers like the service`(@TempDir dir: Path) {
+        // issue #291: daemon, HTTP, batch and MCP all reach flow through dispatch
+        val roots = roots(dir)
+        val direct = JdxService.flow("fl.Flows#parse(int)", roots, JdxService.FlowOptions(limit = 1))
+        val wire = JdxService.dispatch(RpcRequest(RpcCommand.FLOW, "fl.Flows#parse(int)", mapOf("limit" to "1")), roots)
+        wire.toJson("flow") shouldBe direct.toJson("flow")
+        wire.renderText(false) shouldBe direct.renderText(false)
+        JdxService.dispatch(RpcRequest(RpcCommand.FLOW, "fl.Flows#parse(int)"), roots).toJson("flow") shouldBe
+            JdxService.flow("fl.Flows#parse(int)", roots).toJson("flow")
+        JdxService.dispatch(RpcRequest(RpcCommand.FLOW, "fl.Flows#parse(int)", mapOf("limit" to "-1")), roots)
+            .toJson("flow") shouldContain "--limit must be >= 0"
+        JdxService.dispatch(RpcRequest(RpcCommand.FLOW, "fl.Flows#overloaded"), roots).exitCode shouldBe 2
+    }
 
     @Test
     fun `text and json carry the same exits`(@TempDir dir: Path) {
