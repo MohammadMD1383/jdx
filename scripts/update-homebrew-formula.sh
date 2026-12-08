@@ -2,11 +2,15 @@
 # Rewrites Formula/jdx.rb for one jdx release (issue #289, slice of #31).
 #
 #   scripts/update-homebrew-formula.sh 1.8.12
-#   scripts/update-homebrew-formula.sh 1.8.12 --sha-macos <hex> --sha-linux <hex> --output path/jdx.rb
+#   scripts/update-homebrew-formula.sh 1.8.12 --sha256 <hex> --output path/jdx.rb
 #
-# Without --sha-* it downloads the release's published `.sha256` assets
-# (jdx-<v>-macos.tar.gz.sha256 / jdx-<v>-linux.tar.gz.sha256) from GitHub
-# Releases with curl. Run it after each release is published and land the
+# The formula installs the release's OS-neutral bundle `jdx-<v>.tar.gz` (the
+# same asset install-release.sh fetches on Linux and macOS). Homebrew's
+# `openjdk@21` is not the JDK that trained the bundled `jdx.jsa`, so the AppCDS
+# archive is skipped silently (-Xshare:auto) whichever per-OS bundle is used;
+# one URL keeps the formula `brew audit --strict` clean (no url in on_macos).
+# Without --sha256 it downloads the published `jdx-<v>.tar.gz.sha256` from
+# GitHub Releases with curl. Run it after each release is published and land the
 # result on main (release checklist step), so `brew upgrade` follows releases.
 #
 # The formula is generated from the template below: edit this script, not
@@ -18,19 +22,17 @@ set -eu
 
 repo="${JDX_RELEASE_REPO:-MohammadMD1383/jdx}"
 version=""
-sha_macos=""
-sha_linux=""
+sha=""
 output=""
 
 usage() {
-    printf 'usage: %s <version> [--sha-macos HEX --sha-linux HEX] [--output FILE]\n' "$0" >&2
+    printf 'usage: %s <version> [--sha256 HEX] [--output FILE]\n' "$0" >&2
     exit 3
 }
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --sha-macos) [ $# -ge 2 ] || usage; sha_macos="$2"; shift 2 ;;
-        --sha-linux) [ $# -ge 2 ] || usage; sha_linux="$2"; shift 2 ;;
+        --sha256) [ $# -ge 2 ] || usage; sha="$2"; shift 2 ;;
         --output) [ $# -ge 2 ] || usage; output="$2"; shift 2 ;;
         -h|--help) usage ;;
         -*) printf 'update-homebrew-formula: unknown option %s\n' "$1" >&2; usage ;;
@@ -61,15 +63,12 @@ fetch_sha() {
     printf '%s\n' "$body" | sed -n '1s/^\([0-9a-fA-F]*\).*/\1/p'
 }
 
-[ -n "$sha_macos" ] || sha_macos=$(fetch_sha "jdx-$version-macos.tar.gz")
-[ -n "$sha_linux" ] || sha_linux=$(fetch_sha "jdx-$version-linux.tar.gz")
+[ -n "$sha" ] || sha=$(fetch_sha "jdx-$version.tar.gz")
 
-for sha in "$sha_macos" "$sha_linux"; do
-    if [ "${#sha}" -ne 64 ] || [ -n "$(printf '%s' "$sha" | tr -d '0-9a-f')" ]; then
-        printf 'update-homebrew-formula: "%s" is not a lowercase sha256\n' "$sha" >&2
-        exit 5
-    fi
-done
+if [ "${#sha}" -ne 64 ] || [ -n "$(printf '%s' "$sha" | tr -d '0-9a-f')" ]; then
+    printf 'update-homebrew-formula: "%s" is not a lowercase sha256\n' "$sha" >&2
+    exit 5
+fi
 
 tmp="$output.tmp.$$"
 cat > "$tmp" <<FORMULA
@@ -80,17 +79,9 @@ cat > "$tmp" <<FORMULA
 class Jdx < Formula
   desc "IDE for AI agents as a CLI: query JVM jars, classes and members"
   homepage "https://mohammadmd1383.github.io/jdx/"
+  url "$base/jdx-$version.tar.gz"
+  sha256 "$sha"
   license "Apache-2.0"
-
-  on_macos do
-    url "$base/jdx-$version-macos.tar.gz"
-    sha256 "$sha_macos"
-  end
-
-  on_linux do
-    url "$base/jdx-$version-linux.tar.gz"
-    sha256 "$sha_linux"
-  end
 
   depends_on "openjdk@21"
 

@@ -36,8 +36,8 @@ The same settings are available as environment variables: `JDX_VERSION`, `JDX_IN
 
 ### Homebrew (macOS and Linux)
 
-The jdx repository is its own Homebrew tap. The formula installs the same per-OS release
-bundle into Homebrew's prefix and pins it to Homebrew's `openjdk@21`, so you do not need a
+The jdx repository is its own Homebrew tap. The formula installs the release bundle that
+`install-release.sh` uses into Homebrew's prefix and pins it to Homebrew's `openjdk@21`, so you do not need a
 JDK of your own:
 
 ```bash
