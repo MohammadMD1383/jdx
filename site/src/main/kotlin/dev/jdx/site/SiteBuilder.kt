@@ -360,6 +360,8 @@ class SiteBuilder(private val options: SiteOptions, private val runner: JdxRunne
             "docs/design/",
             "docs/testing/",
             "docs/kotlin-jar-api/",
+            "docs/mappings/",
+            "docs/reference/since/",
         )
 
         /** Letter / digit / `_` / `-` continue an identifier past a machine-path match. */

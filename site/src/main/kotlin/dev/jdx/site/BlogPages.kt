@@ -36,6 +36,8 @@ object BlogPages {
         /** Meta description override; null means the first paragraph. */
         val description: String?,
         val body: String,
+        /** `<title>` override for search results; null means the H1 plus ` · jdx`. */
+        val headTitle: String? = null,
     ) {
         val path: String get() = "blog/$slug/"
     }
@@ -182,6 +184,7 @@ object BlogPages {
         val draft = Page(
             path = post.path,
             title = post.title,
+            headTitle = post.source.headTitle ?: "${post.title} · jdx",
             description = post.description,
             bodyHtml = html,
             kind = PageKind.PRODUCT,
@@ -286,7 +289,11 @@ object BlogPages {
             keys["date"] ?: throw SiteBuildException("$sourcePath: front matter needs `date: YYYY-MM-DD`"),
             sourcePath,
         )
-        return BlogSource(sourcePath, slug, date, keys["description"], match.groupValues[2])
+        val headTitle = keys["headTitle"]
+        if (headTitle != null && headTitle.length > HEAD_TITLE_MAX) {
+            throw SiteBuildException("$sourcePath: headTitle is ${headTitle.length} characters; keep it at most $HEAD_TITLE_MAX")
+        }
+        return BlogSource(sourcePath, slug, date, keys["description"], match.groupValues[2], headTitle)
     }
 
     private fun parseFrontMatter(header: String, sourcePath: String): Map<String, String> {
@@ -332,5 +339,8 @@ object BlogPages {
     private val FRONT_MATTER = Regex("""\A---\r?\n(.*?)\r?\n---\r?\n(.*)\z""", setOf(RegexOption.DOT_MATCHES_ALL))
     private val SLUG = Regex("[a-z0-9]+(?:-[a-z0-9]+)*")
     private val ISO_DATE = Regex("""\d{4}-\d{2}-\d{2}""")
-    private val ALLOWED_KEYS = setOf("date", "description")
+    private val ALLOWED_KEYS = setOf("date", "description", "headTitle")
+
+    /** Longest `headTitle` a search result shows without cutting it. */
+    const val HEAD_TITLE_MAX: Int = 60
 }

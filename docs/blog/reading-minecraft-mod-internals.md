@@ -1,5 +1,7 @@
 ---
 date: 2026-11-25
+headTitle: Inspect Minecraft mod jars from the terminal · jdx blog
+description: Inspect Minecraft mod jars in the terminal: classes, callers, mixin targets. jdx does not remap; pass the Loom jar with --jars, diff in one mapping namespace.
 ---
 
 # Reading Minecraft mod internals with jdx
