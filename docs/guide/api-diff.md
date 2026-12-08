@@ -60,3 +60,21 @@ In GitHub Actions:
 ## Minecraft and mod jars
 
 `diff` does not remap. Both sides must already use the same names. A Yarn jar against a Mojmap jar, or an intermediary jar against a named jar, looks like nearly every member was removed and re-added. Pass the Loom-mapped jars yourself. The two arguments are the jars; `members`, `signature`, and `body` are the commands that take `--jars`. The walkthrough is [See what changed between two Minecraft or mod versions](minecraft-version-diff.md).
+
+## Which JDK release added an API
+
+`diff` compares two jars. To ask when a JDK type or member first appeared, use
+`jdx since` ([issue #266](https://github.com/MohammadMD1383/jdx/issues/266)). It reads
+the running JDK's own `lib/ct.sym`, the per-release signature data `javac --release`
+uses, plus the runtime image for the running release. Nothing is downloaded or loaded.
+
+```bash
+jdx since java.lang.String#isBlank               # java.lang.String#isBlank()  since 11
+jdx since java.util.List#of                       # every overload, each with its release
+jdx since 'java.lang.String#indexOf(int, int, int)'  # one overload: since 21
+jdx since java.util.SequencedCollection --json
+```
+
+`since 8 (or earlier)` means the oldest release the running JDK's `ct.sym` covers. Only
+JDK types are answered for now; library jars are a follow-up on
+[issue #27](https://github.com/MohammadMD1383/jdx/issues/27).

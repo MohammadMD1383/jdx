@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- New `jdx since <ref>` (issue #266, part of #27): which JDK release
+  introduced a type or member, e.g. `jdx since java.lang.String#isBlank` →
+  `since 11`. A member name lists every overload with its own release; a
+  parameter list picks one. The data is the running JDK's own `lib/ct.sym`
+  (releases 8 to N-1 on JDK N) plus its runtime image for release N, read
+  with ASM, never loaded; no network. `since 8 (or earlier)` marks the oldest
+  release ct.sym covers. `--json` gives `results[] {ref, kind, since,
+  orEarlier}` and `source`. Exits 1 when the JDK has no such type or public
+  member, 5 when `ct.sym` is missing. CLI only for now (no MCP tool yet).
+
 - `jdx show` and `jdx members` take `--mappings FILE` (issue #264, part of
   #24). A type typed in another namespace of a Tiny, ProGuard or SRG/TSRG
   file is found in the jar you pass. For example, `net.minecraft.entity.Entity`

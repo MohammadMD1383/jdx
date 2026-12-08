@@ -1,0 +1,59 @@
+package dev.jdx.cli.commands
+
+import com.github.ajalt.clikt.core.parse
+import dev.jdx.index.since.JdkSince
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldStartWith
+import java.io.ByteArrayOutputStream
+import java.io.PrintStream
+import java.nio.file.Path
+import org.junit.jupiter.api.Test
+
+/** In-process tests for `jdx since` (issue #266): output and exit codes, on the test JVM's own ct.sym. */
+class SinceCommandTest {
+
+    private data class Run(val output: String, val exit: Int)
+
+    private class Terminate(val code: Int) : RuntimeException()
+
+    private fun run(vararg args: String, since: JdkSince = JdkSince()): Run {
+        var exit = 0
+        val buf = ByteArrayOutputStream()
+        val previous = System.out
+        System.setOut(PrintStream(buf))
+        try {
+            SinceCommand(since = since, terminate = { code ->
+                exit = code
+                throw Terminate(code)
+            }).parse(args.toList())
+        } catch (_: Terminate) {
+            // expected
+        } finally {
+            System.setOut(previous)
+        }
+        return Run(buf.toString().trimEnd(), exit)
+    }
+
+    @Test
+    fun `text answer names the release and the source`() {
+        val r = run("java.lang.String#isBlank")
+        r.exit shouldBe 0
+        r.output shouldStartWith "java.lang.String#isBlank()  since 11\nsource: ct.sym of JDK "
+    }
+
+    @Test
+    fun `json answer is an envelope`() {
+        val r = run("java.lang.String", "--json")
+        r.exit shouldBe 0
+        r.output shouldContain "\"command\":\"since\""
+        r.output shouldContain "{\"ref\":\"java.lang.String\",\"kind\":\"class\",\"since\":8,\"orEarlier\":true}"
+    }
+
+    @Test
+    fun `exit codes`() {
+        run("java.lang.String#nope").exit shouldBe 1
+        run("String").exit shouldBe 3
+        run("java.lang.String", since = JdkSince(ctSym = Path.of("/nonexistent/ct.sym"))).exit shouldBe 5
+    }
+}
