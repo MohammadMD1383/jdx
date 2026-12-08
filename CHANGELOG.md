@@ -10,6 +10,8 @@
   envelope and gains the `mapping` object). A real answer from a later
   candidate still wins. Same on MCP, HTTP, batch lines and the daemon.
 
+## v1.8.13 (2026-12-08)
+
 - New `jdx flow <method>` (issue #288, first slice of #28 dataflow-lite):
   for one method, read from bytecode only, it lists the declared `throws`,
   every `throw` site with the type that reaches it (`new`, a caught
