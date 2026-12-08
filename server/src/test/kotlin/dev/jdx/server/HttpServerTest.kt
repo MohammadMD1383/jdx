@@ -19,9 +19,12 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.fail
+import org.junit.jupiter.api.io.TempDir
 
 /**
  * Tier 2: the HTTP server answers over real TCP on an ephemeral port (T-044).
@@ -310,5 +313,111 @@ class HttpServerTest {
         } finally {
             server.stop()
         }
+    }
+
+    // -- mappings on the ref endpoints (issue #278, part of #24) ----------------------------
+
+    private fun tinyMappings(dir: Path): Path {
+        val file = dir.resolve("fx.tiny")
+        Files.writeString(
+            file,
+            "tiny\t2\t0\tintermediary\tnamed\nc\tdev/jdx/fixtures/Generics\tcom/named/Box\n" +
+                "\tm\t(Ljava/lang/Object;)Ljava/lang/Object;\tidentity\twrap\n",
+        )
+        return file
+    }
+
+    @Test
+    fun `show with mappings answers the jar's own card plus a mapping object`(@TempDir dir: Path) {
+        val file = tinyMappings(dir)
+        val server = httpServer()
+        server.start()
+        try {
+            val response = get(server, "/show?query=${enc("com.named.Box")}&mappings=${enc(file.toString())}")
+            response.statusCode() shouldBe 200
+            val body = response.body()
+            body shouldContain "\"mapping\":"
+            body shouldContain "com.named.Box"
+            body shouldNotContain "\n"
+            val plain = JdxService.dispatch(RpcRequest(RpcCommand.SHOW, "dev.jdx.fixtures.Generics"), fixtureRoots())
+                .toJson("show")
+            body shouldContain plain.dropLast(1)
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `members with mappings keeps the other params and never forwards mappings`(@TempDir dir: Path) {
+        val file = tinyMappings(dir)
+        val server = httpServer()
+        server.start()
+        try {
+            val response = get(
+                server,
+                "/members?query=${enc("com.named.Box")}&kind=method&limit=3&mappings=${enc(file.toString())}",
+            )
+            response.statusCode() shouldBe 200
+            val expected = JdxService.dispatch(
+                RpcRequest(RpcCommand.MEMBERS, "dev.jdx.fixtures.Generics", mapOf("kind" to "method", "limit" to "3")),
+                fixtureRoots(),
+            ).toJson("members")
+            response.body() shouldContain expected.dropLast(1)
+            response.body() shouldContain "\"mapping\":"
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `body with mappings translates a member ref`(@TempDir dir: Path) {
+        val file = tinyMappings(dir)
+        val server = httpServer()
+        server.start()
+        try {
+            val query = "com.named.Box#wrap(java.lang.Object)"
+            val response = get(server, "/body?query=${enc(query)}&mappings=${enc(file.toString())}")
+            response.statusCode() shouldBe 200
+            response.body() shouldContain "\"ok\":true"
+            response.body() shouldContain "identity"
+            response.body() shouldContain "\"mapping\":"
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `a ref the jar answers as typed is byte-identical without a mapping`(@TempDir dir: Path) {
+        val file = tinyMappings(dir)
+        val server = httpServer()
+        server.start()
+        try {
+            val query = "dev.jdx.fixtures.Generics"
+            val response = get(server, "/show?query=${enc(query)}&mappings=${enc(file.toString())}")
+            response.statusCode() shouldBe 200
+            response.body() shouldBe JdxService.dispatch(RpcRequest(RpcCommand.SHOW, query), fixtureRoots()).toJson("show")
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `a missing mappings file is a 400 before any query`() {
+        val server = httpServer()
+        server.start()
+        try {
+            val response = get(server, "/show?query=${enc("com.named.Box")}&mappings=${enc("/nonexistent/jdx-missing.tiny")}")
+            response.statusCode() shouldBe 400
+            response.body() shouldContain "\"ok\":false"
+            response.body() shouldContain "\"code\":3"
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `the ref endpoints that take mappings match the cli and mcp set`() {
+        HTTP_MAPPABLE_COMMANDS.map { it.wire }.toSet() shouldBe
+            setOf("show", "members", "body", "usages", "callers", "calls")
     }
 }

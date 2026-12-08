@@ -204,6 +204,16 @@ The MCP tools `jdx_show`, `jdx_members`, `jdx_body`, `jdx_usages`, `jdx_callers`
 
 The rule is the same as on the CLI. When the jar answers a translated name, the envelope gains the top-level `mapping` object; a ref the jar has as typed answers byte-identical to the call without `mappings`. The path is read on the server's machine and a relative one resolves against the server's working directory, so pass an absolute path. A missing file is error code 3 and an unreadable one code 5, before any lookup. Other tools ignore the parameter, and `jdx_mappings` keeps its own `mappings` parameter.
 
+### Over HTTP
+
+`jdx serve` takes the same file as a `mappings` query parameter on `GET /v1/show`, `/v1/members`, `/v1/body`, `/v1/usages`, `/v1/callers` and `/v1/calls` ([#278](https://github.com/MohammadMD1383/jdx/issues/278)):
+
+```bash
+curl 'http://127.0.0.1:7070/v1/body?query=net.minecraft.entity.Entity%23tick&mappings=/home/me/mappings.tiny'
+```
+
+The rule is the same as for the CLI and MCP. A translated hit's envelope gains the top-level `mapping` object, and a ref the jar has as typed answers byte-identical to the request without `mappings`. The path is read on the server's machine and a relative one resolves against the server's working directory. A missing file is exit 3 (HTTP 400) and an unreadable one exit 5 (HTTP 502), before any lookup. Remember to URL-encode `#` as `%23`. `/v1/mappings` keeps its own `mappings` parameter, and `POST /v1/batch` lines do not translate yet.
+
 ## What it does not do yet
 
-Refs are translated only on `show`, `members`, `body`, `usages`, `callers` and `calls` (CLI and MCP). Names in the output, the other commands, HTTP parameters, and daemon forwarding still answer in the jar's own names. Until those land, pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). The remaining work is tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).
+Refs are translated only on `show`, `members`, `body`, `usages`, `callers` and `calls` (CLI, MCP and `GET` over HTTP). Names in the output, the other commands, `POST /v1/batch` lines, and daemon forwarding still answer in the jar's own names. Until those land, pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). The remaining work is tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).
