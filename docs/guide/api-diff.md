@@ -100,8 +100,21 @@ inherited: java.lang.Thread$Builder$OfVirtual (since 19 (preview; final in 21)) 
 java.lang.Thread$Builder#unstarted(java.lang.Runnable)  since 19 (preview; final in 21)
 ```
 
+A type can also add an override of a member it already inherited. The answer is then the
+earliest release in which the member resolves on that type, declared **or** inherited, because
+code compiled against a newer JDK that calls it runs there
+([issue #301](https://github.com/MohammadMD1383/jdx/issues/301)). The override's own release
+is kept in the note:
+
+```text
+$ jdx since java.util.ArrayList#hashCode
+java.util.ArrayList#hashCode()  since 8 (or earlier) (inherited from java.util.AbstractList before 11)
+```
+
 With `--json`, a preview hit gains `"preview": true` and `"finalSince"` (null while still
 preview), and an inherited answer gains an `inheritedBy` object (`type`, `since`,
-`orEarlier`, `preview`, `finalSince`). Other hits keep exactly the v1.8.12 fields. Only
+`orEarlier`, `preview`, `finalSince`). A hit inherited before the type declared it gains
+`"declaredSince"` (the override's release) and `"inheritedFrom"` (the supertype that declared
+it in the reported release). Other hits keep exactly the v1.8.12 fields. Only
 JDK types are answered for now; library jars are a follow-up on
 [issue #27](https://github.com/MohammadMD1383/jdx/issues/27).

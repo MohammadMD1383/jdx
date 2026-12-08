@@ -987,6 +987,31 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
         ),
     ),
     McpToolDefinition(
+        command = RpcCommand.FLOW,
+        title = "Trace one method's dataflow",
+        description = paragraph(
+            """
+            Returns dataflow-lite for one method, read from its bytecode: the declared throws, one row
+            per throw site with the thrown type and what reaches it, one row per value return with
+            every producer that can reach it (null, const, new T, param name, this, field Owner#f,
+            call Owner#m(...), caught T, lambda Iface, concat, computed opcode, unknown; joined with |
+            when paths merge), then the try/catch regions (any is finally or synchronized). Rows carry
+            File.java:line when the class kept debug info. limit caps the exit rows (default 50).
+            Use it for "where does this return value come from" and "what can this method throw".
+            Use jdx_calls for what the method calls and jdx_body for its source. One method only,
+            traced through locals, dup and checkcast: no inter-procedural reasoning, no aliasing, no
+            branch feasibility. An ambiguous name is error code 2 and lists every overload; a type,
+            field or static initialiser is error code 3. Parses with ASM and never loads or executes
+            classes.
+            """,
+        ),
+        params = listOf(
+            queryParam(MEMBER_QUERY, examples = MEMBER_EXAMPLES),
+            workspaceParam(),
+            limitParam(dev.jdx.core.render.DEFAULT_FLOW_LIMIT),
+        ),
+    ),
+    McpToolDefinition(
         command = RpcCommand.SAMPLES,
         title = "Show ranked real call sites",
         description = paragraph(

@@ -61,6 +61,15 @@ class SinceCommandTest {
     }
 
     @Test
+    fun `override added later answers the inherited release`() {
+        val r = run("java.util.ArrayList#hashCode")
+        r.exit shouldBe 0
+        r.output shouldStartWith "java.util.ArrayList#hashCode()  since 8 (or earlier) (inherited from java.util.AbstractList before 11)\n"
+        run("java.util.ArrayList#hashCode", "--json").output shouldContain
+            "\"since\":8,\"orEarlier\":true,\"declaredSince\":11,\"inheritedFrom\":\"java.util.AbstractList\"}"
+    }
+
+    @Test
     fun `exit codes`() {
         run("java.lang.String#nope").exit shouldBe 1
         run("String").exit shouldBe 3

@@ -127,7 +127,7 @@ The server exposes 28 typed tools, one per query. Parameters, enums, and default
 |---|---|---|
 | Read a type or member | `jdx_show`, `jdx_outline`, `jdx_members`, `jdx_signature`, `jdx_doc`, `jdx_body`, `jdx_source` | `show`, `outline`, `members`, `signature`, `doc`, `body`, `source` |
 | Find a name | `jdx_search`, `jdx_resolve`, `jdx_ls`, `jdx_tree` | `search`, `resolve`, `ls`, `tree` |
-| Usages and calls | `jdx_usages`, `jdx_annotated`, `jdx_hierarchy`, `jdx_implementors`, `jdx_callers`, `jdx_calls`, `jdx_samples` | `usages`, `annotated`, `hierarchy`, `implementors`, `callers`, `calls`, `samples` |
+| Usages and calls | `jdx_usages`, `jdx_annotated`, `jdx_hierarchy`, `jdx_implementors`, `jdx_callers`, `jdx_calls`, `jdx_flow`, `jdx_samples` | `usages`, `annotated`, `hierarchy`, `implementors`, `callers`, `calls`, `flow`, `samples` |
 | Inside the jar | `jdx_literals`, `jdx_services`, `jdx_modules`, `jdx_manifest`, `jdx_resources` | `literals`, `services`, `modules`, `manifest`, `resources` |
 | Compare two artifacts | `jdx_diff` | `diff` |
 | The server itself | `jdx_version`, `jdx_health` | `version`; liveness is `jdx_health` |

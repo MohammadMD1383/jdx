@@ -272,7 +272,7 @@ class RpcProtocolTest {
         RpcCommand.entries.map { it.wire } shouldBe listOf(
             "show", "members", "outline", "body", "source", "signature", "doc",
             "search", "resolve", "ls", "tree", "usages", "annotated", "hierarchy", "implementors",
-            "callers", "calls", "samples", "literals", "services", "modules", "manifest",
+            "callers", "calls", "flow", "samples", "literals", "services", "modules", "manifest",
             "resources",
             "diff", "mappings", "version", "doctor", "health",
         )

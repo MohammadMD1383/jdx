@@ -81,6 +81,36 @@ class JdkSinceTest {
     }
 
     @Test
+    fun `override added later keeps the earlier inherited release`() {
+        // issue #301: ArrayList declares hashCode only since 11; it inherited AbstractList's before
+        val out = found("java.util.ArrayList#hashCode")
+        val hit = out.hits.single()
+        assertEquals(
+            JdkSince.Hit(
+                "java.util.ArrayList#hashCode()", "method", 8, orEarlier = true,
+                declaredSince = 11, inheritedFrom = "java.util.AbstractList",
+            ),
+            hit,
+        )
+        assertEquals(null, out.inherited)
+        assertTrue(out.renderText().startsWith(
+            "java.util.ArrayList#hashCode()  since 8 (or earlier) (inherited from java.util.AbstractList before 11)\n",
+        ), out.renderText())
+        assertTrue(
+            "{\"ref\":\"java.util.ArrayList#hashCode()\",\"kind\":\"method\",\"since\":8,\"orEarlier\":true," +
+                "\"declaredSince\":11,\"inheritedFrom\":\"java.util.AbstractList\"}" in out.toJson(),
+            out.toJson(),
+        )
+        assertEquals(8, found("java.util.ArrayList#equals(java.lang.Object)").hits.single().since)
+        // a member that is really new keeps its own release and no inherited fields
+        val isBlank = found("java.lang.String#isBlank").hits.single()
+        assertEquals(null, isBlank.declaredSince)
+        assertEquals(null, isBlank.inheritedFrom)
+        // constructors are never inherited
+        assertTrue(found("java.util.ArrayList#<init>").hits.all { it.inheritedFrom == null })
+    }
+
+    @Test
     fun `preview first releases are flagged with the final release`() {
         // issue #296: ct.sym PreviewFeature annotation (14+)
         val record = found("java.lang.Record").hits.single()

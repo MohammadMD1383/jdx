@@ -619,6 +619,13 @@ public object DaemonClient {
         },
     )
 
+    /** `flow <method>` on the wire (issue #291): only `limit`. */
+    public fun flowRequest(ref: String, limit: Int = dev.jdx.core.render.DEFAULT_FLOW_LIMIT): RpcRequest = RpcRequest(
+        command = RpcCommand.FLOW,
+        query = ref,
+        params = mapOf("limit" to limit.toString()),
+    )
+
     public fun samplesRequest(
         ref: String,
         limit: Int = 3,

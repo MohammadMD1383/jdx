@@ -75,6 +75,11 @@ public enum class RpcCommand(public val wire: String, public val requiresQuery: 
     IMPLEMENTORS("implementors", true),
     CALLERS("callers", true),
     CALLS("calls", true),
+    /**
+     * Dataflow-lite for one method (issue #288, wire in #291): declared throws,
+     * throw sites, value returns with their producers and try/catch regions.
+     */
+    FLOW("flow", true),
     SAMPLES("samples", true),
     /**
      * String-constant search across bytecode roots (issue #86): `LDC` loads

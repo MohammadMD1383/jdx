@@ -67,6 +67,7 @@ class FlowCommandTest {
                 store = InMemoryWorkspaceStore(),
                 getenv = noEnv,
                 discover = noDiscovery,
+                daemonRuntimeDir = null,
             ).parse(listOf("--jars", "app.jar") + args)
             0
         } catch (e: TestExit) {
@@ -104,6 +105,16 @@ class FlowCommandTest {
         run.exit shouldBe 0
         run.output shouldContain "\"command\":\"flow\""
         run.output shouldContain "\"exits\":[{\"kind\":\"throw\""
+    }
+
+    @Test
+    fun `the daemon request carries the ref and limit`() {
+        // issue #291: flow is forwarded to a running daemon like the other read commands
+        val request = dev.jdx.cli.DaemonClient.flowRequest("com.example.Parser#parse", limit = 7)
+        request.command shouldBe dev.jdx.core.rpc.RpcCommand.FLOW
+        request.query shouldBe "com.example.Parser#parse"
+        request.params shouldBe mapOf("limit" to "7")
+        dev.jdx.cli.DaemonClient.flowRequest("a.B#c").params shouldBe mapOf("limit" to "50")
     }
 
     @Test

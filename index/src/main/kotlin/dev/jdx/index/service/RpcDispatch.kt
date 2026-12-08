@@ -12,6 +12,7 @@ import dev.jdx.core.render.DEFAULT_CALLS_DEPTH
 import dev.jdx.core.render.DEFAULT_CALLS_LIMIT
 import dev.jdx.core.render.DEFAULT_DIFF_LIMIT
 import dev.jdx.core.render.DEFAULT_DOC_MAX_LINES
+import dev.jdx.core.render.DEFAULT_FLOW_LIMIT
 import dev.jdx.core.render.DEFAULT_HIERARCHY_LIMIT
 import dev.jdx.core.render.DEFAULT_MEMBER_LIMIT
 import dev.jdx.core.render.DEFAULT_LITERALS_LIMIT
@@ -45,6 +46,7 @@ import dev.jdx.index.service.JdxService.ArtifactSpec
 import dev.jdx.index.service.JdxService.BodyOptions
 import dev.jdx.index.service.JdxService.CallOptions
 import dev.jdx.index.service.JdxService.DiffOptions
+import dev.jdx.index.service.JdxService.FlowOptions
 import dev.jdx.index.service.JdxService.DocOptions
 import dev.jdx.index.service.JdxService.HierarchyOptions
 import dev.jdx.index.service.JdxService.KindFilter
@@ -118,6 +120,7 @@ import java.nio.file.Paths
  * - `implementors`: `direct`, `depth`, `in`, `exclude`, `limit`.
  * - `callers`: `depth`, `in`, `exclude`, `limit`, `exact`.
  * - `calls`: `depth`, `in`, `exclude`, `externalOnly`, `limit`.
+ * - `flow`: `limit` (exit rows, issue #291).
  * - `samples`: `limit`, `in`, `exclude`, `preferSources`, `maxLines`.
  * - `literals`: `regex`, `ignoreCase`, `in`, `exclude`, `limit` (issue #86).
  * - `services`: optional query (empty = every registration), `regex`,
@@ -293,6 +296,10 @@ public fun JdxService.dispatch(request: RpcRequest, roots: RootsSpec): ServiceOu
                 limit = scope.int("limit", DEFAULT_CALLS_LIMIT) ?: return scope.failure(),
                 externalOnly = scope.bool("externalOnly"),
             ),
+        )
+        RpcCommand.FLOW -> flow(
+            scope.query, roots,
+            FlowOptions(limit = scope.int("limit", DEFAULT_FLOW_LIMIT) ?: return scope.failure()),
         )
         RpcCommand.SAMPLES -> samples(
             scope.query, roots,

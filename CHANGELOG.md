@@ -5,6 +5,24 @@
 - Homebrew install docs add `brew trust mohammadmd1383/jdx` (issue #305):
   Homebrew 7 refuses to load a formula from an untrusted third-party tap, so
   `brew install mohammadmd1383/jdx/jdx` failed right after `brew tap`.
+- `jdx flow` is on the wire (issue #291, follow-up to #288): MCP tool
+  `jdx_flow` (query, workspace, jars/coord/discover, limit), `GET /v1/flow`
+  on `jdx serve`, `flow` lines in `POST /v1/batch` and `jdx batch`, and the
+  `flow` RPC command, so a running daemon now answers `jdx flow` warm
+  (`--no-daemon` forces in-process, as on the other read commands). Same
+  answer, text and `--json`, cold, warm, over MCP and over HTTP.
+  `--mappings` on `flow` is still open (issue #308).
+
+- `jdx since` no longer lets a later override hide that a member was
+  inherited earlier (issue #301, part of #27): `jdx since
+  java.util.ArrayList#hashCode` answered `since 11`, the release ArrayList
+  added its own override, although `ArrayList.hashCode()` resolved through
+  `AbstractList` since Java 1.2. When a declared member's release is later
+  than the type's, each earlier release is checked by JVM resolution (the
+  superclass chain, then superinterfaces; constructors and static interface
+  methods are not inherited) and the earliest release wins: `since 8 (or
+  earlier) (inherited from java.util.AbstractList before 11)`. `--json` hits
+  gain `declaredSince` and `inheritedFrom` only in that case.
 
 - `--mappings` no longer hides an empty answer behind `not found: <typed
   ref>` (issue #294): when the translated target exists but has no calls
