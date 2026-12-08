@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- `jdx since` finds members a type inherits (issue #295, part of #27): when
+  the type does not declare the member, its superclasses and interfaces are
+  searched breadth first, as the JVM resolves it, and the answer names the
+  declaring type under an `inherited:` line with the queried type's own
+  release, e.g. `jdx since 'java.lang.Thread$Builder$OfVirtual#unstarted'`
+  answers `java.lang.Thread$Builder#unstarted(java.lang.Runnable)`. `--json`
+  gains an `inheritedBy` object on such answers. Before, this was exit 1.
+
+- `jdx since` flags APIs that first shipped as a preview (issue #296, part of
+  #27): `java.lang.Record  since 14 (preview; final in 16)`,
+  `java.lang.Thread#ofVirtual()  since 19 (preview; final in 21)`, and
+  `(preview; not final in JDK N)` while still preview. Read from ct.sym's
+  preview markers (JDK 14+), the runtime image's `@PreviewFeature`, and the
+  `@Deprecated(forRemoval=true)` marking JDK 13 used for text-block methods
+  such as `String#formatted`. `--json` hits gain `"preview":true` and
+  `"finalSince"` only when preview; other hits are unchanged.
+
 ## v1.8.13 (2026-12-08)
 
 - New `jdx flow <method>` (issue #288, first slice of #28 dataflow-lite):
