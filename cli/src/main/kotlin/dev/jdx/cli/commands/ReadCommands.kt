@@ -17,6 +17,7 @@ import dev.jdx.cli.effectiveJson
 import dev.jdx.cli.effectiveNoDaemon
 import dev.jdx.cli.effectiveWorkspace
 import dev.jdx.core.render.ErrorResult
+import dev.jdx.index.mappings.MappedQuery
 import dev.jdx.index.service.JdxService
 import dev.jdx.index.workspace.FileWorkspaceStore
 import dev.jdx.index.workspace.WorkspaceStore
@@ -184,6 +185,14 @@ class MembersCommand(
         help = "Disable ANSI colors even on a TTY (piped output is always plain).",
     ).flag()
 
+    private val mappings by option(
+        "--mappings",
+        help = "Mapping file (Tiny, ProGuard, SRG/TSRG). When the type is unknown as typed, " +
+            "its other-namespace names from the file are tried in file order; the answer is " +
+            "the jar's own, headed by a 'mapped:' line naming the file. Runs in-process " +
+            "(never forwarded to the daemon).",
+    )
+
     private val noDaemon by option(
         "--no-daemon",
         help = "Force in-process execution: do not forward this query to the background " +
@@ -226,7 +235,7 @@ class MembersCommand(
                 ),
                 flagWorkspace = effectiveWorkspace(workspace),
                 roots = WarmRoots(jars = jars, coords = coord, repos = repo, fetch = fetch, noJdk = noJdk, release = release),
-                noDaemon = effectiveNoDaemon(noDaemon),
+                noDaemon = effectiveNoDaemon(noDaemon) || mappings != null,
                 json = json,
                 terminate = terminate,
                 store = store,
@@ -265,14 +274,8 @@ class MembersCommand(
             release = release,
         )) {
             is ReadCommandSupport.RootsOrFailure.Ready -> {
-                val outcome = query(
-                    ref,
-                    resolved.roots,
-                    filters,
-                    declared,
-                    includeSynthetic,
-                    limit,
-                )
+                val run = { r: String -> query(r, resolved.roots, filters, declared, includeSynthetic, limit) }
+                val outcome = mappings?.let { file -> MappedQuery.run(ref, Path.of(file), run) } ?: run(ref)
                 ReadCommandSupport.finish(outcome, "members", json, noColor, terminate, maxLines, brief)
             }
             is ReadCommandSupport.RootsOrFailure.Failed ->

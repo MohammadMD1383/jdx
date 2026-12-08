@@ -1,0 +1,92 @@
+package dev.jdx.index.mappings
+
+import dev.jdx.core.render.ErrorResult
+import dev.jdx.index.service.JdxService.ServiceOutcome
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldStartWith
+import io.kotest.matchers.types.shouldBeInstanceOf
+import java.nio.file.Files
+import java.nio.file.Path
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+
+class MappedQueryTest {
+
+    @TempDir
+    lateinit var dir: Path
+
+    private fun tiny(): Path = dir.resolve("m.tiny").also {
+        Files.writeString(
+            it,
+            "tiny\t2\t0\tofficial\tintermediary\tnamed\n" +
+                "c\ta\tnet/minecraft/class_1297\tnet/minecraft/entity/Entity\n",
+        )
+    }
+
+    private fun fail(ref: String, code: Int) = ServiceOutcome.Failure(
+        when (code) {
+            1 -> ErrorResult.notFound(ref)
+            2 -> ErrorResult.ambiguous(ref, listOf("a.Entity", "b.Entity"))
+            else -> ErrorResult.generic(ref, code, "usage error: $ref")
+        },
+    )
+
+    /** A jar in the intermediary namespace: only `net.minecraft.class_1297` exists. */
+    private fun intermediaryJar(seen: MutableList<String>): (String) -> ServiceOutcome = { ref ->
+        seen += ref
+        if (ref == "net.minecraft.class_1297") ServiceOutcome.Mappings(
+            dev.jdx.core.mappings.MappingLookup.lookup(
+                dev.jdx.core.mappings.MappingReader.parse(Files.readString(dir.resolve("m.tiny")))
+                    .let { (it as dev.jdx.core.mappings.MappingParseResult.Ok).table },
+                "m.tiny", ref, null, null, 50,
+            ).first!!,
+        ) else fail(ref, 1)
+    }
+
+    @Test
+    fun `named ref against an intermediary jar is translated, with provenance`() {
+        val seen = mutableListOf<String>()
+        val out = MappedQuery.run("net.minecraft.entity.Entity", tiny(), intermediaryJar(seen))
+        out.shouldBeInstanceOf<ServiceOutcome.Mapped>()
+        out.exitCode shouldBe 0
+        seen shouldBe listOf("net.minecraft.entity.Entity", "a", "net.minecraft.class_1297")
+        out.renderText() shouldStartWith
+            "mapped: net.minecraft.entity.Entity (named) -> net.minecraft.class_1297 (intermediary) via m.tiny (tiny v2)\n"
+        val json = out.toJson("show")
+        json shouldContain "\"query\":\"net.minecraft.class_1297\""
+        json shouldContain ",\"mapping\":{\"file\":\"m.tiny\",\"format\":\"tiny v2\","
+        json.endsWith("}}}") shouldBe true
+    }
+
+    @Test
+    fun `a ref the jar knows as typed is not translated`() {
+        val seen = mutableListOf<String>()
+        val out = MappedQuery.run("net.minecraft.class_1297", tiny(), intermediaryJar(seen))
+        out.shouldBeInstanceOf<ServiceOutcome.Mappings>()
+        seen shouldBe listOf("net.minecraft.class_1297")
+    }
+
+    @Test
+    fun `no candidate answers - the as-typed failure stands`() {
+        val out = MappedQuery.run("com.example.Nope", tiny()) { fail(it, 1) }
+        out.exitCode shouldBe 1
+        out.renderText() shouldContain "com.example.Nope"
+    }
+
+    @Test
+    fun `ambiguity and usage errors are not retried`() {
+        val seen = mutableListOf<String>()
+        MappedQuery.run("Entity", tiny()) { seen += it; fail(it, 2) }.exitCode shouldBe 2
+        seen shouldBe listOf("Entity")
+    }
+
+    @Test
+    fun `missing and unrecognised mapping files fail before any query`() {
+        var queried = false
+        MappedQuery.run("x.Y", dir.resolve("nope.tiny")) { queried = true; fail(it, 1) }.exitCode shouldBe 3
+        val junk = dir.resolve("junk.txt").also { Files.writeString(it, "hello\n") }
+        MappedQuery.run("x.Y", junk) { queried = true; fail(it, 1) }.exitCode shouldBe 5
+        queried shouldBe false
+    }
+}

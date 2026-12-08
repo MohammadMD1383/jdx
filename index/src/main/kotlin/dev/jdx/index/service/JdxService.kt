@@ -485,6 +485,25 @@ public object JdxService {
             override fun toJson(command: String): String = listing.toJson(command)
         }
 
+        /**
+         * [inner] answered a ref translated through a mapping file (`--mappings`,
+         * issue #264, part of #24): the answer is the jar's own, headed by one
+         * `mapped:` provenance line; `--json` gains a top-level `mapping` object.
+         */
+        public data class Mapped(
+            public val inner: ServiceOutcome,
+            public val mapping: dev.jdx.core.mappings.RefMapping,
+        ) : ServiceOutcome {
+            override val exitCode: Int get() = inner.exitCode
+            override fun renderText(color: Boolean): String = mapping.renderText() + "\n" + inner.renderText(color)
+            override fun renderBriefText(color: Boolean): String =
+                mapping.renderText() + "\n" + inner.renderBriefText(color)
+            override fun toJson(command: String): String {
+                val json = inner.toJson(command)
+                return json.dropLast(1) + ",\"mapping\":" + mapping.toJson() + "}"
+            }
+        }
+
         public data class Failure(public val error: ErrorResult) : ServiceOutcome {
             override val exitCode: Int = error.exitCode
             override fun renderText(color: Boolean): String = error.renderText()

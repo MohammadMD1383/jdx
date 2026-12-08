@@ -187,6 +187,30 @@ class ReadCommandsTest {
     }
 
     @Test
+    fun `show --mappings translates a named ref and prints provenance`() {
+        val file = java.nio.file.Files.createTempFile("jdx-map", ".tiny")
+        java.nio.file.Files.writeString(file, "tiny\t2\t0\tintermediary\tnamed\nc\tcom/example/Point\tcom/named/Location\n")
+        val seen = mutableListOf<String>()
+        val output = captureStdout {
+            ShowCommand(
+                query = { ref, _ ->
+                    seen += ref
+                    if (ref == "com.example.Point") pointCard()
+                    else JdxService.ServiceOutcome.Failure(ErrorResult.notFound(ref))
+                },
+                terminate = noExit,
+                discover = noDiscovery,
+                store = emptyStore(),
+                getenv = noEnv,
+            ).parse(listOf("com.named.Location", "--mappings", file.toString()))
+        }
+        seen shouldBe listOf("com.named.Location", "com.example.Point")
+        output shouldContain "mapped: com.named.Location (named) -> com.example.Point (intermediary) via ${file.fileName} (tiny v2)"
+        output shouldContain "class com.example.Point"
+        java.nio.file.Files.delete(file)
+    }
+
+    @Test
     fun `show --json after the subcommand prints the envelope`() {
         val output = captureStdout {
             ShowCommand(query = { _, _ -> pointCard() }, terminate = noExit, discover = noDiscovery, store = emptyStore(), getenv = noEnv)
