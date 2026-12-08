@@ -34,6 +34,21 @@ Installer options (pass them after `bash -s --`):
 The same settings are available as environment variables: `JDX_VERSION`, `JDX_INSTALL_DIR`,
 `JDX_BIN_DIR`, `JDX_TARBALL`.
 
+### Homebrew (macOS and Linux)
+
+The jdx repository is its own Homebrew tap. The formula installs the release bundle that
+`install-release.sh` uses into Homebrew's prefix and pins it to Homebrew's `openjdk@21`, so you do not need a
+JDK of your own:
+
+```bash
+brew tap mohammadmd1383/jdx https://github.com/MohammadMD1383/jdx
+brew install mohammadmd1383/jdx/jdx
+```
+
+Upgrade with `brew upgrade jdx`. The formula is bumped on `main` after each release is
+published. `jdx upgrade` does not touch a Homebrew install; it tells you to run
+`brew upgrade jdx` instead.
+
 ### Windows
 
 ```powershell
@@ -107,7 +122,7 @@ Reference: [Print the jdx version](https://mohammadmd1383.github.io/jdx/docs/ref
 
 ## Upgrade
 
-Release installs update themselves:
+Release installs update themselves (Homebrew installs: `brew upgrade jdx`):
 
 ```bash
 jdx upgrade --check     # is there a newer release?

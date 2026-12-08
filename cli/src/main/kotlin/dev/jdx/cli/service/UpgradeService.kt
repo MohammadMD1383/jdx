@@ -31,6 +31,8 @@ class UpgradeService(
     private val installRoot: Path? = detectInstallRoot(),
     private val fetcher: MavenFetch.Fetcher = MavenFetch.httpFetcher(),
     private val processRunner: ProcessRunner = RealProcessRunner,
+    /** Where the running fat jar lives; a Homebrew Cellar path gets a `brew upgrade` hint (issue #289). */
+    private val codeLocation: Path? = detectCodeLocation(),
 ) {
 
     /** What `jdx upgrade` was asked to do. */
@@ -76,6 +78,11 @@ class UpgradeService(
         }
         if (comparison >= 0) {
             return UpgradeOutcome.UpToDate(currentVersion, latest)
+        }
+        if (installRoot == null && isHomebrewInstall(codeLocation)) {
+            return UpgradeOutcome.NotReleaseInstall(
+                "this jdx was installed by Homebrew — run 'brew upgrade jdx' (jdx upgrade never touches a Homebrew install)",
+            )
         }
         val root = installRoot
             ?: return UpgradeOutcome.NotReleaseInstall(
@@ -260,6 +267,21 @@ class UpgradeService(
         }
 
         /** The install root of a release install, or null (source builds, tests, IDE runs). */
+        /** The running fat jar's path, or `null` when the JVM does not say (tests, IDE runs). */
+        fun detectCodeLocation(): Path? = try {
+            UpgradeService::class.java.protectionDomain?.codeSource?.location?.toURI()?.let { Path.of(it) }
+        } catch (_: Exception) {
+            null
+        }
+
+        /**
+         * Whether [code] sits in a Homebrew keg (`…/Cellar/jdx/<version>/libexec/libs/…`,
+         * issue #289): the formula installs the release tarball there, without the
+         * `.jdx-release` marker, and Homebrew owns its upgrades.
+         */
+        internal fun isHomebrewInstall(code: Path?): Boolean =
+            code != null && code.toString().replace('\\', '/').contains("/Cellar/jdx/")
+
         fun detectInstallRoot(): Path? {
             return try {
                 val code = UpgradeService::class.java.protectionDomain?.codeSource?.location?.toURI()
