@@ -107,6 +107,10 @@ curl -fsSL https://raw.githubusercontent.com/MohammadMD1383/jdx/main/install-rel
 
 # Windows (PowerShell)
 irm https://raw.githubusercontent.com/MohammadMD1383/jdx/main/install-release.ps1 | iex
+
+# Homebrew (macOS / Linux): this repo is the tap
+brew tap mohammadmd1383/jdx https://github.com/MohammadMD1383/jdx
+brew install mohammadmd1383/jdx/jdx
 ```
 
 Linux/macOS installs per-user into `~/.local/share/jdx` and links `~/.local/bin/jdx`.

@@ -264,4 +264,29 @@ class UpgradeServiceTest {
         (outcome is UpgradeService.UpgradeOutcome.Failed) shouldBe true
         (fetcher.requested.isEmpty()) shouldBe true
     }
+    @Test
+    fun `a Homebrew install is pointed at brew upgrade (issue 289)`() {
+        val service = UpgradeService(
+            currentVersion = "v1.0.0",
+            installRoot = null,
+            fetcher = FakeFetcher(
+                mapOf("https://api.github.com/repos/o/n/releases/latest" to apiLatest("v1.1.0")),
+            ),
+            codeLocation = java.nio.file.Path.of("/opt/homebrew/Cellar/jdx/1.0.0/libexec/libs/jdx-1.0.0-all.jar"),
+        )
+
+        val outcome = service.run(UpgradeService.UpgradeRequest(repo = "o/n"))
+
+        val refused = outcome as UpgradeService.UpgradeOutcome.NotReleaseInstall
+        refused.reason shouldContain "brew upgrade jdx"
+        exitCodeFor(outcome) shouldBe 3
+    }
+
+    @Test
+    fun `Homebrew detection reads the Cellar keg path only`() {
+        UpgradeService.isHomebrewInstall(java.nio.file.Path.of("/home/linuxbrew/.linuxbrew/Cellar/jdx/2.0.0/libexec/libs/x.jar")) shouldBe true
+        UpgradeService.isHomebrewInstall(java.nio.file.Path.of("/home/u/.local/share/jdx/libs/x.jar")) shouldBe false
+        UpgradeService.isHomebrewInstall(java.nio.file.Path.of("/opt/homebrew/Cellar/other/1/libs/x.jar")) shouldBe false
+        UpgradeService.isHomebrewInstall(null) shouldBe false
+    }
 }
