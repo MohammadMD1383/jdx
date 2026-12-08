@@ -196,6 +196,40 @@ costs more than the scan does.
 - With the daemon or `jdx mcp`, set the variable in the environment that starts the
   server.
 
+#### Minecraft-scale numbers
+
+Measured with jdx 1.8.11 on the vanilla Minecraft 1.21.1 client jar (8,269 classes,
+26.8 MB, obfuscated; the public `client.jar` from Mojang's version manifest), JDK 21,
+on a shared 8-core Linux box under load, so read them as an order of magnitude
+([issue #263](https://github.com/MohammadMD1383/jdx/issues/263)):
+
+| `jdx bench --include-usages` (median of 3) | with JDK | `--no-jdk` | target |
+|---|---|---|---|
+| `load` | 708 ms | 771 ms | ≤ 8000 ms |
+| `show` | 246 ms | 123 ms | ≤ 250 ms |
+| `members` | 243 ms | 130 ms | ≤ 250 ms |
+| `search` | 3285 ms | 394 ms | ≤ 250 ms |
+| `hierarchy` | 5292 ms | 1371 ms | ≤ 250 ms |
+| `usages-cold` (live scan) | 6787 ms | 1376 ms | ≤ 3000 ms |
+| `usages` (warm edge cache) | 3224 ms | 845 ms | ≤ 150 ms |
+
+CLI wall time, `jdx usages 'java.util.List#of' --jars client.jar --no-daemon` (JDK on
+the classpath, 833 usages):
+
+| `JDX_INDEX_CACHE` | wall |
+|---|---|
+| off | 5.9 s |
+| `1`, cold (writes the cache) | 7.9 s |
+| `1`, warm | 1.5–1.6 s |
+
+`callers 'java.util.List#of' --depth 2` took 30.7 s off and 23.7 s warm: the call tree,
+not the scan, dominates. Output was byte-identical with the cache off and warm for both
+commands. The edge files were 6.5 MB for the client jar and 29 MB for the JDK.
+
+So the edge cache cuts a Minecraft-scale `usages` by roughly 4×, but the warm
+`usages`, `search` and `hierarchy` rows are still over the §15 targets; the JDK's
+edges are most of the cost.
+
 This is the first slice of
 [persistent index acceleration](https://github.com/MohammadMD1383/jdx/issues/5)
 ([issue #225](https://github.com/MohammadMD1383/jdx/issues/225)). Indexed lookups that

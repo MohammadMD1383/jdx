@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Docs: `docs/guide/serving.md` now lists measured Minecraft-scale numbers
+  (issue #263, part of #5): `jdx bench --include-usages` on the vanilla 1.21.1
+  client jar (8,269 classes) with and without the JDK, and `usages` /
+  `callers` wall times with `JDX_INDEX_CACHE` off, cold and warm (warm
+  `usages` about 4× faster, still over the §15 targets).
+
 - `jdx mappings` (and MCP `jdx_mappings`, `GET /v1/mappings`) now reads the
   Forge/MCP formats too (issue #261, part of #24): SRG (`PK:` / `CL:` /
   `FD:` / `MD:` rows, including XSRG typed fields) and TSRG v1 with
