@@ -41,6 +41,12 @@ public data class UsageHit(
     public val line: Int? = null,
     public val snippet: SampleSnippet? = null,
     public val annotation: String? = null,
+    /**
+     * For `usages --kind throw --sites` (issue #313): the producer(s) the
+     * flow analyzer traced to this `athrow` (`new X`, `caught X`, `param e`,
+     * `call …`), so a row says how it was attributed.
+     */
+    public val via: String? = null,
 ) {
     /** `File.java:42` when both [file] and [line] are known; otherwise `null`. */
     public fun location(): String? =
@@ -51,6 +57,7 @@ public data class UsageHit(
         append("  ").append(kind).append(" ").append(fromRef)
         location()?.let { append("  ").append(it) }
         annotation?.let { append("  ").append(it) }
+        via?.let { append("  via ").append(it) }
     }
 
     /**
@@ -64,6 +71,7 @@ public data class UsageHit(
             append("  ").append(kind).append(" ").append(fromRef)
             location()?.let { append("  ").append(it) }
             annotation?.let { append("  ").append(it) }
+            via?.let { append("  via ").append(it) }
             append(" -> ").append(suffix)
         }
     }
@@ -93,6 +101,7 @@ public data class UsageHit(
         if (line != null) append(",\"line\":").append(line)
         snippet?.let { append(",\"snippet\":").append(it.toJson(maxSnippetLines)) }
         if (annotation != null) append(",\"annotation\":").append(JsonEscape.quote(annotation))
+        if (via != null) append(",\"via\":").append(JsonEscape.quote(via))
         append("}")
     }
 }

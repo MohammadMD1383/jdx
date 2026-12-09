@@ -505,6 +505,7 @@ public object DaemonClient {
         limit: Int = 50,
         context: Int = 0,
         where: List<String> = emptyList(),
+        sites: Boolean = false,
     ): RpcRequest = RpcRequest(
         command = RpcCommand.USAGES,
         query = ref,
@@ -517,6 +518,7 @@ public object DaemonClient {
             // Repeatable --where arrives comma-joined on the wire (same shape
             // as --repo); key=value clauses never contain commas.
             if (where.isNotEmpty()) put("where", where.joinToString(","))
+            if (sites) put("sites", "true")
         },
     )
 

@@ -3045,6 +3045,14 @@ public object JdxService {
          * means no value filter.
          */
         public val where: List<AnnotationWhere> = emptyList(),
+        /**
+         * `--sites` (issue #313): with [UsageKindFilter.THROW], list the real
+         * `athrow` sites whose traced producer is statically the queried type
+         * (flow analyzer, one method at a time) instead of `throws`
+         * declarations. Opt-in: it runs the analyzer on every method holding
+         * an `athrow` in the scanned (`--in`/`--exclude`) artifacts.
+         */
+        public val sites: Boolean = false,
     )
 
     /**
@@ -3075,6 +3083,14 @@ public object JdxService {
                 rawRef,
                 "usage error: --where requires --kind annotation " +
                     "(annotation value predicates; issue #26)",
+            )
+        }
+        if (options.sites && options.kind != UsageKindFilter.THROW) {
+            return failure(
+                3,
+                rawRef,
+                "usage error: --sites requires --kind throw " +
+                    "(athrow sites traced by the flow analyzer; issue #313)",
             )
         }
         when (options.kind) {
@@ -3297,6 +3313,7 @@ public object JdxService {
             val edgeKinds: Set<ReferenceKind>
             var newOnly = false
             var wantThrows = false
+            var wantSites = false
             var wantAnnotations = false
             when (options.kind) {
                 UsageKindFilter.ALL -> {
@@ -3314,7 +3331,9 @@ public object JdxService {
                 }
                 UsageKindFilter.THROW -> {
                     edgeKinds = emptySet()
-                    wantThrows = isTypeQuery
+                    // Issue #313: --sites swaps throws declarations for athrow sites.
+                    wantThrows = isTypeQuery && !options.sites
+                    wantSites = isTypeQuery && options.sites
                 }
                 UsageKindFilter.ANNOTATION -> {
                     edgeKinds = emptySet()
@@ -3357,7 +3376,7 @@ public object JdxService {
                     open,
                     edgeCache,
                     needEdges = edgeKinds.isNotEmpty(),
-                    needBytes = wantThrows || wantAnnotations,
+                    needBytes = wantThrows || wantAnnotations || wantSites,
                     include = { fromBinary ->
                         // T-012 reports the JDK module as the artifact (e.g.
                         // `java.base`) — per entry, since one `jrt:/` root spans
@@ -3415,6 +3434,11 @@ public object JdxService {
                             whereFiltered,
                         )
                         for (hit in metaHits) pending.add(PendingUsage(hit = hit))
+                        if (wantSites) {
+                            for (hit in throwSiteHits(bytes, fromBinary, label, binary)) {
+                                pending.add(PendingUsage(hit = hit, fromClass = fromBinary, rootIndex = rootIndex))
+                            }
+                        }
                     }
                 }
             }
@@ -6518,6 +6542,38 @@ public object JdxService {
      * One usages row plus the provenance needed to attach a `--context`
      * snippet after `--limit` truncation (issue #10).
      */
+    /**
+     * `usages --kind throw --sites` rows for one class (issue #313): one row
+     * per `athrow` whose traced producer is statically typed [binary]. A
+     * call-result producer is attributed by its declared return type and the
+     * row says so; `unknown` producers are never attributed (no guessing —
+     * `jdx flow <method>` shows them).
+     */
+    private fun throwSiteHits(bytes: ByteArray, owner: String, label: String, binary: String): List<UsageHit> {
+        val hits = mutableListOf<UsageHit>()
+        for (method in dev.jdx.index.flow.FlowAnalyzer.throwSites(bytes)) {
+            for (exit in method.throws) {
+                val matched = exit.values.filter { it.type == binary && it.kind != "unknown" }
+                if (matched.isEmpty()) continue
+                val via = matched.joinToString(" | ") { value ->
+                    if (value.kind == "call") "${value.text()} (declared return type)" else value.text()
+                }
+                hits.add(
+                    UsageHit(
+                        fromRef = canonicalFromRef(owner, method.name, method.descriptor),
+                        artifact = label,
+                        kind = "throw",
+                        targetRef = binary,
+                        file = method.file,
+                        line = exit.line,
+                        via = via,
+                    ),
+                )
+            }
+        }
+        return hits
+    }
+
     private data class PendingUsage(
         val hit: UsageHit,
         val fromClass: String? = null,

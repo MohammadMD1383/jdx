@@ -18,7 +18,7 @@ Narrow by edge kind with `--kind`:
 | `read` / `write` | field reads and writes |
 | `new` | constructor call sites |
 | `ref` | any other reference (casts, `instanceof`, class literals, signatures) |
-| `throw` | methods declaring the type in `throws` (declaration-level, not `ATHROW` throw sites) |
+| `throw` | methods declaring the type in `throws` (declaration-level); add `--sites` for the real `athrow` sites |
 | `annotation` | classes and members carrying the annotation |
 
 With `--kind annotation`, filter by element values via `--where key=value` (repeatable,
@@ -178,7 +178,7 @@ $ jdx resources META-INF/MANIFEST.MF --cat --coord com.google.code.gson:gson:2.1
   `calls` stays bytecode-exact — an invoke instruction names one owner, so callees are not
   expanded to the override set.
 - Usages found in source directories are textual (`ref` kind only).
-- `usages --kind throw` reads `throws` declarations, not `ATHROW` sites (throw-site attribution needs data-flow analysis and is deferred to future work).
+- `usages --kind throw` reads `throws` declarations. `usages X --kind throw --sites` lists the real `athrow` sites instead, built on the `jdx flow` analyzer: each row is `File.java:line` with `via` naming the producer (`new X`, `caught X`, a parameter, a `checkcast`). A call result is attributed by its declared return type and says so; an `unknown` producer is never attributed (look at it with `jdx flow <method>`). It analyzes every method that holds an `athrow`, so it is opt-in; narrow big roots with `--in`.
 
 Open limitations are tracked in [GitHub Issues](https://github.com/MohammadMD1383/jdx/issues).
 
