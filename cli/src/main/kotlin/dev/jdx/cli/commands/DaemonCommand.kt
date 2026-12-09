@@ -528,9 +528,10 @@ class DaemonStatusCommand(
 ) : CoreCliktCommand(name = "status") {
     override fun help(context: Context): String =
         "Report the daemon for a workspace: uptime, memory, indexed artifacts, query count. " +
-            "indexed artifacts stays 0 while graph queries are live-roots-first " +
-            "(no persistent index yet — see GitHub issue #5); the row and --json " +
-            "indexMode field say so explicitly. Exits 1 when no daemon is running."
+            "indexed artifacts is the opt-in edge cache (JDX_INDEX_CACHE=1): its live " +
+            "file count and size, plus an N stale note (run jdx cache gc); 0 when the " +
+            "cache is off or empty. Queries still read live roots (indexMode " +
+            "live-roots-first in --json; issue #5). Exits 1 when no daemon is running."
 
     private val workspace by option("--workspace", help = "Workspace the daemon serves.").default("default")
 

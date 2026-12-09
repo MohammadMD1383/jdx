@@ -227,4 +227,13 @@ class DaemonCommandTest {
         java.nio.file.Files.exists(socket) shouldBe false
         java.nio.file.Files.exists(pidFile) shouldBe false
     }
+
+    @Test
+    fun `status help describes the edge cache count, not a permanent zero`() {
+        // Issue #311: since 1.8.10 indexed artifacts counts the JDX_INDEX_CACHE edge cache.
+        val help = DaemonStatusCommand(env = env()).getFormattedHelp().orEmpty().replace(Regex("\\s+"), " ")
+        help shouldContain "JDX_INDEX_CACHE=1"
+        help shouldContain "jdx cache gc"
+        (help.contains("stays 0") || help.contains("no persistent index yet")) shouldBe false
+    }
 }
