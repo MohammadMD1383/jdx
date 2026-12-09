@@ -10,6 +10,10 @@
   answer comes from the server's JDK; the `jdx since` CLI still answers
   in-process from the JDK that runs it.
 
+- Homebrew install docs add `brew trust mohammadmd1383/jdx` (issue #305):
+  Homebrew 7 refuses to load a formula from an untrusted third-party tap, so
+  `brew install mohammadmd1383/jdx/jdx` failed right after `brew tap`.
+
 - `jdx flow` is on the wire (issue #291, follow-up to #288): MCP tool
   `jdx_flow` (query, workspace, jars/coord/discover, limit), `GET /v1/flow`
   on `jdx serve`, `flow` lines in `POST /v1/batch` and `jdx batch`, and the

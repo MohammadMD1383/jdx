@@ -42,8 +42,13 @@ JDK of your own:
 
 ```bash
 brew tap mohammadmd1383/jdx https://github.com/MohammadMD1383/jdx
+brew trust mohammadmd1383/jdx   # Homebrew 7+ only loads trusted third-party taps
 brew install mohammadmd1383/jdx/jdx
 ```
+
+Homebrew 7 and later refuse to load a formula from a tap you have not trusted
+(`Refusing to load formula ... from untrusted tap`); `brew trust mohammadmd1383/jdx` fixes that.
+On older Homebrew the `brew trust` command does not exist, so skip that line.
 
 Upgrade with `brew upgrade jdx`. The formula is bumped on `main` after each release is
 published. `jdx upgrade` does not touch a Homebrew install; it tells you to run
