@@ -108,7 +108,7 @@ Bytecode is parsed with ASM. Inspected classes are never loaded, so no static in
 
 ## Using it from an AI agent
 
-`jdx mcp` is the stdio server: 28 typed tools, one per query, so the agent does not quote `#` and `(`. `jdx setup` writes that server into the agent you name. The server itself never downloads; prime a missing coordinate with the CLI `--fetch` first.
+`jdx mcp` is the stdio server: 30 typed tools, one per query, so the agent does not quote `#` and `(`. `jdx setup` writes that server into the agent you name. The server itself never downloads; prime a missing coordinate with the CLI `--fetch` first.
 
 ```bash
 jdx setup --agent claude-code --scope project

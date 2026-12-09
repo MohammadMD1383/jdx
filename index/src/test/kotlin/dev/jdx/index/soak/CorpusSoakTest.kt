@@ -427,6 +427,7 @@ private fun warningCodesOf(outcome: ServiceOutcome): List<WarningCode> = when (o
     is ServiceOutcome.ResourceCheck -> outcome.report.warnings.map { it.code }
     is ServiceOutcome.Diff -> outcome.report.warnings.map { it.code }
     is ServiceOutcome.Mappings -> outcome.listing.warnings.map { it.code }
+    is ServiceOutcome.Since -> emptyList()
     is ServiceOutcome.Flow -> outcome.report.warnings.map { it.code }
     is ServiceOutcome.Mapped -> warningCodesOf(outcome.inner)
     is ServiceOutcome.Failure -> emptyList()
@@ -628,6 +629,8 @@ private fun entitiesOf(outcome: ServiceOutcome): List<String> = when (outcome) {
     is ServiceOutcome.Mappings -> buildList {
         for (warning in outcome.listing.warnings) add(warning.code.name)
     }
+    // `since` reads the JDK's ct.sym; every hit's ref is in both renderings.
+    is ServiceOutcome.Since -> outcome.found.hits.map { it.ref }
     is ServiceOutcome.Mapped -> entitiesOf(outcome.inner)
     is ServiceOutcome.Failure -> outcome.error.candidates
 }

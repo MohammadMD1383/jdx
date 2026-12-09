@@ -152,6 +152,22 @@ class HttpServerTest {
     }
 
     @Test
+    fun `since answers over GET without a stored workspace`() {
+        // Issue #310: since reads the JDK's ct.sym; no workspace or classpath is read.
+        val server = httpServer(workspace = "no-such-workspace")
+        server.start()
+        try {
+            val response = get(server, "/since?query=${enc("java.lang.String#isBlank")}")
+            response.statusCode() shouldBe 200
+            response.body() shouldContain "\"command\":\"since\""
+            response.body() shouldContain "\"ok\":true"
+            response.body() shouldContain "\"since\":11"
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
     fun `health answers the daemon-shaped envelope`() {
         val server = httpServer()
         server.start()

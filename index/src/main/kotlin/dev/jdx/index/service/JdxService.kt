@@ -486,7 +486,6 @@ public object JdxService {
             override fun toJson(command: String): String = report.toJson(command)
         }
 
-        /** A machine-legible failure — exit 1..6, never a guess, never a trace. */
         /** A mapping-file name lookup (`mappings`, issue #227) — exit 0, or 1 when nothing matched. */
         public data class Mappings(public val listing: MappingListing) : ServiceOutcome {
             override val exitCode: Int = listing.exitCode
@@ -513,6 +512,17 @@ public object JdxService {
             }
         }
 
+        /**
+         * A JDK release-origin answer (`since`, issue #310): exit 0. Text and JSON are the
+         * CLI's own `jdx since` rendering, so every adapter answers byte-identically.
+         */
+        public data class Since(public val found: dev.jdx.index.since.JdkSince.Outcome.Found) : ServiceOutcome {
+            override val exitCode: Int = 0
+            override fun renderText(color: Boolean): String = found.renderText()
+            override fun toJson(command: String): String = found.toJson()
+        }
+
+        /** A machine-legible failure — exit 1..6, never a guess, never a trace. */
         public data class Failure(public val error: ErrorResult) : ServiceOutcome {
             override val exitCode: Int = error.exitCode
             override fun renderText(color: Boolean): String = error.renderText()

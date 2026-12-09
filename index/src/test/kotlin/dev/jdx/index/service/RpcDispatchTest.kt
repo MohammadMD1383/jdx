@@ -807,7 +807,10 @@ class RpcDispatchTest {
             RpcRequest(command, query, params)
         }) { request ->
             val outcome = JdxService.dispatch(request, noRoots)
-            (outcome.exitCode in 3..5) shouldBe true
+            // `since` reads the JDK's ct.sym, never the roots (issue #310), so a hostile ref
+            // is a real lookup: exit 1 (not found) or 3 (malformed), and 0 if it names a JDK type.
+            val allowed = if (request.command == RpcCommand.SINCE) setOf(0, 1, 3, 5) else (3..5).toSet()
+            (outcome.exitCode in allowed) shouldBe true
             val line = outcome.toJson(request.command.wire)
             line shouldNotContain "\n"
             line shouldNotContain "\r"

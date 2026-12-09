@@ -195,10 +195,10 @@ class BatchCommand(
                         val report = doctorService.probe()
                         report.toJson() to exitCodeFor(report)
                     }
-                    // `diff` and `mappings` read only their own inputs (issue #241): like
-                    // `JdxService.daemonRoots` on MCP/HTTP/daemon, they get empty roots even
-                    // when the batch's roots did not resolve.
-                    RpcCommand.DIFF, RpcCommand.MAPPINGS -> {
+                    // `diff`, `mappings` and `since` read only their own inputs (issues #241,
+                    // #310): like `JdxService.daemonRoots` on MCP/HTTP/daemon, they get empty
+                    // roots even when the batch's roots did not resolve.
+                    RpcCommand.DIFF, RpcCommand.MAPPINGS, RpcCommand.SINCE -> {
                         val outcome = dispatch(request, JdxService.RootsSpec())
                         outcome.toJson(request.command.wire) to outcome.exitCode
                     }
