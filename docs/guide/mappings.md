@@ -214,9 +214,19 @@ jdx implementors net.minecraft.entity.Entity --jars minecraft-intermediary.jar -
 
 The subtypes, supertypes and signatures in the answer are still the jar's own names. `source --around` is not translated.
 
+### Dataflow: `flow`
+
+`jdx flow` takes `--mappings FILE` too ([#308](https://github.com/MohammadMD1383/jdx/issues/308)). The method ref is tried as typed, then under its other-namespace names, and `--limit` applies to the translated query:
+
+```bash
+jdx flow 'net.minecraft.entity.Entity#tick' --jars minecraft-intermediary.jar --mappings mappings.tiny
+```
+
+The producers in the answer (`call Owner#m(...)`, `field Owner#f`, `new T`) and the thrown types stay in the jar's own names. The same file works as the `mappings` parameter of MCP `jdx_flow`, `GET /v1/flow` and `flow` batch lines.
+
 ### From an MCP client
 
-The MCP tools `jdx_show`, `jdx_members`, `jdx_body`, `jdx_usages`, `jdx_callers`, `jdx_calls`, `jdx_hierarchy`, `jdx_implementors`, `jdx_signature`, `jdx_doc` and `jdx_source` take the same file in an optional `mappings` parameter ([#276](https://github.com/MohammadMD1383/jdx/issues/276)):
+The MCP tools `jdx_show`, `jdx_members`, `jdx_body`, `jdx_usages`, `jdx_callers`, `jdx_calls`, `jdx_hierarchy`, `jdx_implementors`, `jdx_signature`, `jdx_doc`, `jdx_source` and `jdx_flow` take the same file in an optional `mappings` parameter ([#276](https://github.com/MohammadMD1383/jdx/issues/276)):
 
 ```json
 {"name": "jdx_body", "arguments": {"query": "net.minecraft.entity.Entity#tick", "jars": "/home/me/minecraft-intermediary.jar", "mappings": "/home/me/mappings.tiny"}}
@@ -226,7 +236,7 @@ The rule is the same as on the CLI. When the jar answers a translated name, the 
 
 ### Over HTTP
 
-`jdx serve` takes the same file as a `mappings` query parameter on `GET /v1/show`, `/v1/members`, `/v1/body`, `/v1/usages`, `/v1/callers`, `/v1/calls`, `/v1/hierarchy`, `/v1/implementors`, `/v1/signature`, `/v1/doc` and `/v1/source` ([#278](https://github.com/MohammadMD1383/jdx/issues/278)):
+`jdx serve` takes the same file as a `mappings` query parameter on `GET /v1/show`, `/v1/members`, `/v1/body`, `/v1/usages`, `/v1/callers`, `/v1/calls`, `/v1/hierarchy`, `/v1/implementors`, `/v1/signature`, `/v1/doc`, `/v1/source` and `/v1/flow` ([#278](https://github.com/MohammadMD1383/jdx/issues/278)):
 
 ```bash
 curl 'http://127.0.0.1:7070/v1/body?query=net.minecraft.entity.Entity%23tick&mappings=/home/me/mappings.tiny'
@@ -243,8 +253,8 @@ echo '{"command":"show","query":"net.minecraft.entity.Entity","params":{"mapping
   | jdx batch --jars /home/me/minecraft-intermediary.jar
 ```
 
-Each line follows the same rule as `GET`: on `show`, `members`, `body`, `usages`, `callers`, `calls`, `hierarchy`, `implementors`, `signature`, `doc` and `source` the entry is consumed, the ref is tried as typed first, and a translated hit's envelope gains the `mapping` object. Lines can name different files or none. A missing or unreadable file fails only its own line (exit 3 or 5), never the stream. On `jdx batch` a relative path resolves against your working directory, and on `POST /v1/batch` against the server's. A `mappings` line keeps its own `mappings` parameter.
+Each line follows the same rule as `GET`: on `show`, `members`, `body`, `usages`, `callers`, `calls`, `hierarchy`, `implementors`, `signature`, `doc`, `source` and `flow` the entry is consumed, the ref is tried as typed first, and a translated hit's envelope gains the `mapping` object. Lines can name different files or none. A missing or unreadable file fails only its own line (exit 3 or 5), never the stream. On `jdx batch` a relative path resolves against your working directory, and on `POST /v1/batch` against the server's. A `mappings` line keeps its own `mappings` parameter.
 
 ## What it does not do yet
 
-Refs are translated only on `show`, `members`, `body`, `usages`, `callers`, `calls`, `hierarchy`, `implementors`, `signature`, `doc` and `source` (CLI, MCP, `GET` over HTTP, and `POST /v1/batch` / `jdx batch` lines). Refs are also translated when the CLI forwards to a running daemon. Names in the output, and the other commands (`outline`, `samples`, `annotated`, ...), still answer in the jar's own names. Until those land, pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). The remaining work is tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).
+Refs are translated only on `show`, `members`, `body`, `usages`, `callers`, `calls`, `hierarchy`, `implementors`, `signature`, `doc`, `source` and `flow` (CLI, MCP, `GET` over HTTP, and `POST /v1/batch` / `jdx batch` lines). Refs are also translated when the CLI forwards to a running daemon. Names in the output, and the other commands (`outline`, `samples`, `annotated`, ...), still answer in the jar's own names. Until those land, pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). The remaining work is tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).

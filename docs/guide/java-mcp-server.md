@@ -137,7 +137,7 @@ The server exposes 30 typed tools, one per query. Parameters, enums, and default
 
 Kotlin binaries are read from `@Metadata`. `jdx_members` and `jdx_signature` default to the Kotlin declaration (`view` `kotlin`); `view` `jvm` is the raw JVM projection. Reading `.kt` sources needs a one-time `jdx kotlin install` on the CLI. See [Reading code](reading-code.md#kotlin).
 
-Against an obfuscated or intermediary jar (Minecraft mods), `jdx_show`, `jdx_members`, `jdx_body`, `jdx_usages`, `jdx_callers`, `jdx_calls`, `jdx_hierarchy`, `jdx_implementors`, `jdx_signature`, `jdx_doc` and `jdx_source` take a `mappings` file path, so the agent can ask in Yarn or Mojang names and get the jar's answer. See [Mappings](mappings.md#from-an-mcp-client).
+Against an obfuscated or intermediary jar (Minecraft mods), `jdx_show`, `jdx_members`, `jdx_body`, `jdx_usages`, `jdx_callers`, `jdx_calls`, `jdx_hierarchy`, `jdx_implementors`, `jdx_signature`, `jdx_doc`, `jdx_source` and `jdx_flow` take a `mappings` file path, so the agent can ask in Yarn or Mojang names and get the jar's answer. See [Mappings](mappings.md#from-an-mcp-client).
 
 `jdx_diff`, `jdx_mappings` and `jdx_since` do not need a workspace: the arguments are the artifacts, the mapping file, or the server JDK's own API history. Coordinates still resolve from the local caches only.
 

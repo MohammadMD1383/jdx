@@ -104,7 +104,7 @@ class McpToolsTest {
             RpcCommand.SHOW, RpcCommand.MEMBERS, RpcCommand.BODY,
             RpcCommand.USAGES, RpcCommand.CALLERS, RpcCommand.CALLS,
             RpcCommand.HIERARCHY, RpcCommand.IMPLEMENTORS, RpcCommand.SIGNATURE,
-            RpcCommand.DOC, RpcCommand.SOURCE,
+            RpcCommand.DOC, RpcCommand.SOURCE, RpcCommand.FLOW,
         )
         MAPPABLE_COMMANDS shouldBe mappable
         for (tool in ALL_MCP_TOOLS) {

@@ -38,7 +38,9 @@ internal fun defaultFlowQuery(
  * read from bytecode. A thin adapter (D-004) over [JdxService.flow]. Forwarded
  * to a running daemon like the other read commands; the same answer is the
  * `flow` wire command, `GET /v1/flow` and the `jdx_flow` MCP tool (issue #291).
- * No `--mappings` yet.
+ * `--mappings` translates the typed method ref (issue #308); the producers in
+ * the answer (`call Owner#m`, `field Owner#f`, thrown types) stay in the jar's
+ * namespace.
  */
 class FlowCommand(
     private val query: FlowQuery = ::defaultFlowQuery,
@@ -113,6 +115,14 @@ class FlowCommand(
         help = "Disable ANSI colors even on a TTY (piped output is always plain).",
     ).flag()
 
+    private val mappings by option(
+        "--mappings",
+        help = "Mapping file (Tiny, ProGuard, SRG/TSRG). When the method ref is unknown as typed, " +
+            "its other-namespace names (class and member) from the file are tried in file order; " +
+            "the answer is the jar's own (producers and thrown types stay in the jar's namespace), " +
+            "headed by a 'mapped:' line naming the file. A running daemon applies it server-side.",
+    )
+
     private val noDaemon by option(
         "--no-daemon",
         help = "Force in-process execution: do not forward this query to the background " +
@@ -133,6 +143,7 @@ class FlowCommand(
                 flagWorkspace = effectiveWorkspace(workspace),
                 roots = WarmRoots(jars = jars, coords = coord, repos = repo, fetch = fetch, noJdk = noJdk, release = release),
                 noDaemon = effectiveNoDaemon(noDaemon),
+                mappings = mappings,
                 json = json,
                 terminate = terminate,
                 store = store,
@@ -155,7 +166,9 @@ class FlowCommand(
             release = release,
         )) {
             is ReadCommandSupport.RootsOrFailure.Ready -> {
-                val outcome = query(ref, resolved.roots, JdxService.FlowOptions(limit = limit))
+                val outcome = ReadCommandSupport.mapped(ref, mappings) { r ->
+                    query(r, resolved.roots, JdxService.FlowOptions(limit = limit))
+                }
                 ReadCommandSupport.finish(outcome, "flow", json, noColor, terminate)
             }
             is ReadCommandSupport.RootsOrFailure.Failed ->

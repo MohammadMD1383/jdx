@@ -403,6 +403,24 @@ class HttpServerTest {
     }
 
     @Test
+    fun `flow with mappings translates a method ref (issue 308)`(@TempDir dir: Path) {
+        val file = tinyMappings(dir)
+        val server = httpServer()
+        server.start()
+        try {
+            val query = "com.named.Box#wrap(java.lang.Object)"
+            val response = get(server, "/flow?query=${enc(query)}&mappings=${enc(file.toString())}&limit=5")
+            response.statusCode() shouldBe 200
+            response.body() shouldContain "\"ok\":true"
+            response.body() shouldContain "\"command\":\"flow\""
+            response.body() shouldContain "identity"
+            response.body() shouldContain "\"mapping\":"
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
     fun `a ref the jar answers as typed is byte-identical without a mapping`(@TempDir dir: Path) {
         val file = tinyMappings(dir)
         val server = httpServer()
@@ -459,7 +477,7 @@ class HttpServerTest {
         HTTP_MAPPABLE_COMMANDS.map { it.wire }.toSet() shouldBe
             setOf(
                 "show", "members", "body", "usages", "callers", "calls",
-                "hierarchy", "implementors", "signature", "doc", "source",
+                "hierarchy", "implementors", "signature", "doc", "source", "flow",
             )
     }
 }

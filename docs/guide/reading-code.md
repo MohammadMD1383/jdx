@@ -86,8 +86,10 @@ This is dataflow-lite: values are traced inside the one method through locals, `
 `checkcast`, with no inter-procedural reasoning, no aliasing and no check of which branches
 can run. A name that matches several overloads exits 2 with every candidate. The same
 answer comes from a running daemon, MCP `jdx_flow`, `GET /v1/flow` and `flow` lines in
-`jdx batch` ([issue #291](https://github.com/MohammadMD1383/jdx/issues/291)); `--mappings`
-is not supported on `flow` yet.
+`jdx batch` ([issue #291](https://github.com/MohammadMD1383/jdx/issues/291)). With
+`--mappings FILE` a method named in another namespace (Yarn, Mojang, MCP) is translated to the
+jar's name first ([issue #308](https://github.com/MohammadMD1383/jdx/issues/308), see
+[Mapping files](mappings.md)); the values and thrown types in the answer stay in the jar's names.
 
 ## A whole file, sliced: `source`
 

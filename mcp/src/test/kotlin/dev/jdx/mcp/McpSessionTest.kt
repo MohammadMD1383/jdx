@@ -646,14 +646,14 @@ class McpSessionTest {
         val file = tinyMappings(dir)
         // Generics#identity has no call sites in the fixture jar, so usages and callers answer
         // exit 1 under either name (the as-typed failure stands); their translation is covered by
-        // the CLI suite over the same MappedQuery. body answers through the mapping.
+        // the CLI suite over the same MappedQuery. body and flow (issue #308) answer through the mapping.
         for (tool in listOf("jdx_usages", "jdx_callers")) {
             val result = session().callTool(tool, args("com.named.Box#wrap", "mappings" to file.toString()))
             result.isError shouldBe true
             envelopeOf(result.text)["error"]?.jsonObject?.get("code")?.jsonPrimitive?.content shouldBe "1"
         }
-        for (tool in listOf("jdx_body")) {
-            val query = if (tool == "jdx_body") "com.named.Box#wrap(java.lang.Object)" else "com.named.Box#wrap"
+        for (tool in listOf("jdx_body", "jdx_flow")) {
+            val query = if (tool == "jdx_body" || tool == "jdx_flow") "com.named.Box#wrap(java.lang.Object)" else "com.named.Box#wrap"
             val result = session().callTool(tool, args(query, "mappings" to file.toString()))
             (tool + " " + result.text) shouldContain "\"ok\":true"
             result.isError shouldBe false

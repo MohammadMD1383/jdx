@@ -240,7 +240,7 @@ private fun withClasspathRoots(tool: McpToolDefinition): McpToolDefinition {
 /**
  * Tools that take `mappings` (issue #24): the same ref commands as CLI
  * `--mappings` (show, members, body, usages, callers, calls, hierarchy,
- * implementors, signature, doc, source). [McpSession]
+ * implementors, signature, doc, source, flow). [McpSession]
  * answers them through `MappedQuery`; the param is never forwarded on the wire.
  */
 public val MAPPABLE_COMMANDS: Set<RpcCommand> = setOf(
@@ -255,6 +255,7 @@ public val MAPPABLE_COMMANDS: Set<RpcCommand> = setOf(
     RpcCommand.SIGNATURE,
     RpcCommand.DOC,
     RpcCommand.SOURCE,
+    RpcCommand.FLOW,
 )
 
 /**
