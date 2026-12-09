@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `jdx flow` takes `--mappings FILE` (issue #308, slice of #24): a method
+  ref named in another namespace (Yarn, Mojang, SRG/TSRG) is tried as typed,
+  then under its other-namespace names, and the answer is headed by the
+  `mapped:` line (`mapping` object in `--json`). Same on MCP `jdx_flow`
+  (`mappings` param), `GET /v1/flow?mappings=`, `flow` batch lines and a
+  running daemon. Producers (`call Owner#m`, `field Owner#f`) and thrown
+  types stay in the jar's namespace.
+
 - `jdx daemon status --help` no longer says `indexed artifacts` stays 0 with
   no persistent index (issue #311): since 1.8.10 the row counts the opt-in
   edge cache (`JDX_INDEX_CACHE=1`), with size and stale files. The help now

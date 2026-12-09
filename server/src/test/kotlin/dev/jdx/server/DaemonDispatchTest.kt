@@ -226,4 +226,30 @@ class DaemonDispatchTest {
             server.stop()
         }
     }
+
+    @Test
+    fun `flow with a mappings param answers like the cold MappedQuery (issue 308)`() {
+        val file = tempDir.resolve("flow-mappings.tiny").toFile()
+        file.writeText(
+            "tiny\t2\t0\tintermediary\tnamed\nc\tdev/jdx/fixtures/Generics\tcom/named/Box\n" +
+                "\tm\t(Ljava/lang/Object;)Ljava/lang/Object;\tidentity\twrap\n",
+        )
+        val server = dispatchServer()
+        server.start()
+        try {
+            val roots = fixtureRoots()
+            val query = "com.named.Box#wrap(java.lang.Object)"
+            val request = req(RpcCommand.FLOW, query, "limit" to "5", "mappings" to file.absolutePath)
+            val line = DaemonProbe.roundTrip(socket(), request)!!
+            val inner = request.copy(params = request.params - "mappings")
+            val cold = MappedQuery.run(query, file.toPath()) { ref ->
+                JdxService.dispatch(inner.copy(query = ref), roots)
+            }
+            line shouldBe cold.toJson("flow")
+            line shouldContain "\"ok\":true"
+            line shouldContain "\"mapping\":"
+        } finally {
+            server.stop()
+        }
+    }
 }

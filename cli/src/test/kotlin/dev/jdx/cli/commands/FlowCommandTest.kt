@@ -129,4 +129,70 @@ class FlowCommandTest {
         run.exit shouldBe 2
         run.output shouldContain "com.example.Parser#parse(int)"
     }
+
+    private fun mappedRun(args: List<String>, seen: MutableList<String>): Run {
+        val file = java.nio.file.Files.createTempFile("jdx-map", ".tiny")
+        java.nio.file.Files.writeString(
+            file,
+            "tiny\t2\t0\tintermediary\tnamed\nc\tcom/example/Parser\tcom/named/Reader\n" +
+                "\tm\t(Ljava/lang/String;)Ljava/lang/String;\tparse\tread\n",
+        )
+        var opts: JdxService.FlowOptions? = null
+        val query: FlowQuery = { ref, _, options ->
+            seen += ref
+            opts = options
+            if (ref.startsWith("com.example.Parser#parse")) report()
+            else JdxService.ServiceOutcome.Failure(ErrorResult.notFound(ref))
+        }
+        val original = System.out
+        val buffer = ByteArrayOutputStream()
+        System.setOut(PrintStream(buffer))
+        val exit = try {
+            FlowCommand(
+                query = query,
+                terminate = noExit,
+                store = InMemoryWorkspaceStore(),
+                getenv = noEnv,
+                discover = noDiscovery,
+                daemonRuntimeDir = null,
+            ).parse(listOf("--jars", "app.jar") + args + listOf("--mappings", file.toString()))
+            0
+        } catch (e: TestExit) {
+            e.code
+        } finally {
+            System.setOut(original)
+            java.nio.file.Files.delete(file)
+        }
+        return Run(buffer.toString(Charsets.UTF_8), exit, seen.lastOrNull(), opts)
+    }
+
+    @Test
+    fun `mappings translates a named method ref and keeps the limit`() {
+        val seen = mutableListOf<String>()
+        val run = mappedRun(listOf("com.named.Reader#read", "--limit", "7"), seen)
+        run.exit shouldBe 0
+        seen.first() shouldBe "com.named.Reader#read"
+        seen.last() shouldBe "com.example.Parser#parse"
+        run.options?.limit shouldBe 7
+        run.output shouldContain "mapped: com.named.Reader#read (named) -> com.example.Parser#parse (intermediary)"
+        run.output shouldContain "java.lang.IllegalArgumentException"
+    }
+
+    @Test
+    fun `mappings json carries the mapping object and jar-namespace producers`() {
+        val seen = mutableListOf<String>()
+        val run = mappedRun(listOf("com.named.Reader#read", "--json"), seen)
+        run.exit shouldBe 0
+        run.output shouldContain "\"command\":\"flow\""
+        run.output shouldContain "\"mapping\""
+        run.output shouldContain "com.example.Parser#parse"
+    }
+
+    @Test
+    fun `mappings with a ref the jar knows as typed runs it once unmapped`() {
+        val seen = mutableListOf<String>()
+        val run = mappedRun(listOf("com.example.Parser#parse"), seen)
+        run.exit shouldBe 0
+        seen shouldBe listOf("com.example.Parser#parse")
+    }
 }
