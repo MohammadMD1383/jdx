@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `jdx daemon status --help` no longer says `indexed artifacts` stays 0 with
+  no persistent index (issue #311): since 1.8.10 the row counts the opt-in
+  edge cache (`JDX_INDEX_CACHE=1`), with size and stale files. The help now
+  says so; queries still read live roots.
+
 ## v1.8.14 (2026-12-09)
 
 - `jdx since` is on the wire (issue #310, part of #27): MCP tool
