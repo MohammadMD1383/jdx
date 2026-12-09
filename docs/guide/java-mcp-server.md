@@ -121,7 +121,7 @@ $ jdx members com.google.gson.Gson --declared --kind method --grep toJson --coor
 
 ## Tool categories
 
-The server exposes 28 typed tools, one per query. Parameters, enums, and defaults are generated from `jdx mcp` on the [MCP tools](https://mohammadmd1383.github.io/jdx/docs/reference/mcp-tools/) page. Every tool is read-only. Bytecode is parsed with ASM, and inspected classes are never loaded.
+The server exposes 30 typed tools, one per query. Parameters, enums, and defaults are generated from `jdx mcp` on the [MCP tools](https://mohammadmd1383.github.io/jdx/docs/reference/mcp-tools/) page. Every tool is read-only. Bytecode is parsed with ASM, and inspected classes are never loaded.
 
 | Category | Tools | CLI |
 |---|---|---|
@@ -130,6 +130,7 @@ The server exposes 28 typed tools, one per query. Parameters, enums, and default
 | Usages and calls | `jdx_usages`, `jdx_annotated`, `jdx_hierarchy`, `jdx_implementors`, `jdx_callers`, `jdx_calls`, `jdx_flow`, `jdx_samples` | `usages`, `annotated`, `hierarchy`, `implementors`, `callers`, `calls`, `flow`, `samples` |
 | Inside the jar | `jdx_literals`, `jdx_services`, `jdx_modules`, `jdx_manifest`, `jdx_resources` | `literals`, `services`, `modules`, `manifest`, `resources` |
 | Compare two artifacts | `jdx_diff` | `diff` |
+| JDK API history | `jdx_since` | `since` |
 | The server itself | `jdx_version`, `jdx_health` | `version`; liveness is `jdx_health` |
 
 `jdx_doctor` is registered and always returns error code 6. It would describe the server's machine, not the client's. Run `jdx doctor` in a shell. The daemon and `GET /v1/doctor` refuse the same call (exit 6; HTTP 500). There is no workspace or cache tool on the v1 wire ([issue #19](https://github.com/MohammadMD1383/jdx/issues/19)).
@@ -138,7 +139,7 @@ Kotlin binaries are read from `@Metadata`. `jdx_members` and `jdx_signature` def
 
 Against an obfuscated or intermediary jar (Minecraft mods), `jdx_show`, `jdx_members`, `jdx_body`, `jdx_usages`, `jdx_callers`, `jdx_calls`, `jdx_hierarchy`, `jdx_implementors`, `jdx_signature`, `jdx_doc` and `jdx_source` take a `mappings` file path, so the agent can ask in Yarn or Mojang names and get the jar's answer. See [Mappings](mappings.md#from-an-mcp-client).
 
-`jdx_diff` is the one tool that does not need a workspace: the two arguments are the artifacts. Coordinates still resolve from the local caches only.
+`jdx_diff`, `jdx_mappings` and `jdx_since` do not need a workspace: the arguments are the artifacts, the mapping file, or the server JDK's own API history. Coordinates still resolve from the local caches only.
 
 An agent that can run a shell can skip MCP and call the CLI. Paste `jdx help --agent` from the [agent cheat sheet](https://mohammadmd1383.github.io/jdx/docs/reference/cheat-sheet/). The short path for a dependency — `show`, then `outline`, then one `body` — is [Help AI coding agents understand Java dependencies](reduce-agent-tokens-java.md).
 

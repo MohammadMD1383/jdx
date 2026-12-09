@@ -118,3 +118,10 @@ preview), and an inherited answer gains an `inheritedBy` object (`type`, `since`
 it in the reported release). Other hits keep exactly the v1.8.12 fields. Only
 JDK types are answered for now; library jars are a follow-up on
 [issue #27](https://github.com/MohammadMD1383/jdx/issues/27).
+
+The same answer is on the wire ([issue #310](https://github.com/MohammadMD1383/jdx/issues/310)):
+the MCP tool `jdx_since`, `GET /v1/since?query=java.lang.String%23isBlank` on `jdx serve`, and
+`since` lines in `POST /v1/batch` and `jdx batch`. It needs no workspace or classpath. Over MCP
+and HTTP the answer comes from the server's JDK, so its newest release is the server's JDK
+release. `jdx since` itself always answers in-process from the JDK that runs it; it is not
+forwarded to a daemon.

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `jdx since` is on the wire (issue #310, part of #27): MCP tool
+  `jdx_since` (query, workspace), `GET /v1/since` on `jdx serve`, `since`
+  lines in `POST /v1/batch` and `jdx batch`, and the `since` RPC command.
+  Same text and `--json` as `jdx since`. Like `diff` and `mappings`, it reads
+  no classpath, so it answers with no stored workspace. Over MCP and HTTP the
+  answer comes from the server's JDK; the `jdx since` CLI still answers
+  in-process from the JDK that runs it.
+
 - `jdx flow` is on the wire (issue #291, follow-up to #288): MCP tool
   `jdx_flow` (query, workspace, jars/coord/discover, limit), `GET /v1/flow`
   on `jdx serve`, `flow` lines in `POST /v1/batch` and `jdx batch`, and the

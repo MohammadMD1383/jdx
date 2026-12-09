@@ -71,7 +71,7 @@ class McpToolsTest {
 
     @Test
     fun `classpath tools take optional jars coord and discover`() {
-        val bare = setOf(RpcCommand.DIFF, RpcCommand.MAPPINGS, RpcCommand.VERSION, RpcCommand.DOCTOR, RpcCommand.HEALTH)
+        val bare = setOf(RpcCommand.DIFF, RpcCommand.MAPPINGS, RpcCommand.SINCE, RpcCommand.VERSION, RpcCommand.DOCTOR, RpcCommand.HEALTH)
         for (tool in ALL_MCP_TOOLS) {
             val names = tool.params.map { it.name }
             if (tool.command in bare) {

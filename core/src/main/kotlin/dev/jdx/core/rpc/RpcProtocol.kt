@@ -116,6 +116,11 @@ public enum class RpcCommand(public val wire: String, public val requiresQuery: 
      * file only, never a classpath.
      */
     MAPPINGS("mappings", true),
+    /**
+     * Which JDK release introduced a type or member (issue #266, wire in #310): read from the
+     * answering process's JDK `lib/ct.sym` and runtime image. Reads no classpath.
+     */
+    SINCE("since", true),
 
     /** Build identity — answered without touching an index. */
     VERSION("version", false),

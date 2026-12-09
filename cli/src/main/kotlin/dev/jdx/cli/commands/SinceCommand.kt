@@ -12,7 +12,8 @@ import kotlin.system.exitProcess
 /**
  * `jdx since <ref>` (issue #266, slice of #27): which JDK release introduced a
  * type or member, read from the running JDK's `lib/ct.sym` plus its runtime
- * image. In-process only: no classpath, no daemon, no network.
+ * image. In-process only: no classpath, no daemon, no network. The same answer is
+ * the `since` wire command (MCP `jdx_since`, `GET /v1/since`, batch lines; issue #310).
  */
 class SinceCommand(
     private val since: JdkSince = JdkSince(),

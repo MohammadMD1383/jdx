@@ -222,6 +222,7 @@ private fun discoverParam(): McpParam = McpParam(
 private val NO_EXPLICIT_ROOTS: Set<RpcCommand> = setOf(
     RpcCommand.DIFF,
     RpcCommand.MAPPINGS,
+    RpcCommand.SINCE,
     RpcCommand.VERSION,
     RpcCommand.DOCTOR,
     RpcCommand.HEALTH,
@@ -1344,6 +1345,33 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
                     "An unknown namespace is code 3.",
             ),
             limitParam(DEFAULT_MAPPINGS_LIMIT),
+        ),
+    ),
+    McpToolDefinition(
+        command = RpcCommand.SINCE,
+        title = "Find the JDK release that introduced an API",
+        description = paragraph(
+            """
+            Returns the JDK release that introduced a JDK type or member, for example
+            java.lang.String#isBlank since 11. query is a fully qualified type, Type#member for every
+            overload, or Type#member(params) for one. Reads the server JDK's lib/ct.sym (releases 8 and
+            up) and its runtime image, so the newest release it knows is the server's JDK. since 8 (or
+            earlier) means the oldest release ct.sym knows. A preview-first API reads since 19
+            (preview; final in 21). A member the type does not declare is answered on the supertype
+            that declares it, and a member overridden only in a later release answers the earlier
+            release it was inherited in. Use jdx_signature or jdx_doc for what the API is. JDK only:
+            library jars have no release history here. No such
+            type or member is code 1; a malformed ref is code 3; a missing ct.sym is code 5. Reads no
+            classpath, no workspace and no network.
+            """,
+        ),
+        params = listOf(
+            queryParam(
+                description = "A fully qualified JDK type, 'Type#member' (every overload) or " +
+                    "'Type#member(params)'.",
+                examples = listOf("java.lang.String#isBlank", "java.util.List#of(java.lang.Object)", "java.lang.Record"),
+            ),
+            workspaceParam(),
         ),
     ),
     McpToolDefinition(

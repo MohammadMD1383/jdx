@@ -337,6 +337,27 @@ class McpSessionTest {
     }
 
     @Test
+    fun `since answers from the JDK without a workspace`() {
+        // Issue #310: jdx_since reads the server JDK's ct.sym, so a missing workspace is not code 4.
+        val result = session(workspace = "no-such-workspace").callTool(
+            "jdx_since",
+            buildJsonObject { put("query", "java.lang.String#isBlank") },
+        )
+        result.isError shouldBe false
+        result.text shouldBe JdxService.dispatch(
+            RpcRequest(RpcCommand.SINCE, "java.lang.String#isBlank"),
+            JdxService.RootsSpec(),
+        ).toJson("since")
+        result.text shouldContain "\"since\":11"
+        val unknown = session(workspace = "no-such-workspace").callTool(
+            "jdx_since",
+            buildJsonObject { put("query", "java.lang.NoSuchTypeAnywhere") },
+        )
+        unknown.isError shouldBe true
+        unknown.text shouldContain "\"code\":1"
+    }
+
+    @Test
     fun `health reports workspace and query count`() {
         val session = session()
         session.callTool("jdx_version", buildJsonObject {})

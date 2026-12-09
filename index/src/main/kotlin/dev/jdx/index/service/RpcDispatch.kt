@@ -37,6 +37,7 @@ import dev.jdx.core.rpc.RpcCommand
 import dev.jdx.core.rpc.RpcRequest
 import dev.jdx.decompile.DecompilerId
 import dev.jdx.index.mappings.MappingService
+import dev.jdx.index.since.JdkSince
 import dev.jdx.sources.KotlinMode
 import dev.jdx.index.cache.CacheService
 import dev.jdx.index.maven.MavenCoords
@@ -121,6 +122,7 @@ import java.nio.file.Paths
  * - `callers`: `depth`, `in`, `exclude`, `limit`, `exact`.
  * - `calls`: `depth`, `in`, `exclude`, `externalOnly`, `limit`.
  * - `flow`: `limit` (exit rows, issue #291).
+ * - `since`: no params; reads this process's JDK `ct.sym`, never `roots` (issue #310).
  * - `samples`: `limit`, `in`, `exclude`, `preferSources`, `maxLines`.
  * - `literals`: `regex`, `ignoreCase`, `in`, `exclude`, `limit` (issue #86).
  * - `services`: optional query (empty = every registration), `regex`,
@@ -151,6 +153,15 @@ import java.nio.file.Paths
  * plain (no ANSI); the CLI adapter re-colorizes locally on a TTY (issue #17).
  * Piped warm stays byte-identical to piped cold.
  */
+/**
+ * Wire commands that read no classpath (`diff`, `mappings`, `since`): the daemon, HTTP, MCP
+ * and `jdx batch` hand them empty roots, so they answer with no stored workspace.
+ */
+public val ROOTLESS_COMMANDS: Set<RpcCommand> = setOf(RpcCommand.DIFF, RpcCommand.MAPPINGS, RpcCommand.SINCE)
+
+/** One [JdkSince] per process so its ct.sym index is read once, not per request (issue #310). */
+private val sharedJdkSince: JdkSince by lazy { JdkSince() }
+
 public fun JdxService.dispatch(request: RpcRequest, roots: RootsSpec): ServiceOutcome {
     val scope = ParamScope(request.query, request.command.wire, request.params)
     return when (request.command) {
@@ -400,6 +411,11 @@ public fun JdxService.dispatch(request: RpcRequest, roots: RootsSpec): ServiceOu
             is MappingService.Outcome.Found -> ServiceOutcome.Mappings(outcome.listing)
             is MappingService.Outcome.Failure -> ServiceOutcome.Failure(outcome.error)
         }
+        // Reads this process's JDK ct.sym only; `roots` is not used (see daemonRoots, issue #310).
+        RpcCommand.SINCE -> when (val outcome = sharedJdkSince.query(scope.query)) {
+            is JdkSince.Outcome.Found -> ServiceOutcome.Since(outcome)
+            is JdkSince.Outcome.Failure -> ServiceOutcome.Failure(outcome.error)
+        }
         RpcCommand.VERSION, RpcCommand.DOCTOR, RpcCommand.HEALTH ->
             ServiceOutcome.Failure(
                 ErrorResult.generic(
@@ -543,8 +559,9 @@ public fun JdxService.daemonRoots(
     command: RpcCommand? = null,
     explicit: ExplicitRoots = ExplicitRoots(),
 ): DaemonRoots {
-    // `diff` names its own artifacts and `mappings` reads one mapping file: neither needs a classpath.
-    if (command == RpcCommand.DIFF || command == RpcCommand.MAPPINGS) return DaemonRoots.Ready(RootsSpec())
+    // `diff` names its own artifacts, `mappings` reads one mapping file and `since` reads the
+    // JDK's ct.sym (issue #310): none of them needs a classpath.
+    if (command in ROOTLESS_COMMANDS) return DaemonRoots.Ready(RootsSpec())
     val explicitJars = explicit.jars.map { it.trim() }.filter { it.isNotEmpty() }
     val explicitCoords = explicit.coords.map { it.trim() }.filter { it.isNotEmpty() }
     for (text in explicitCoords) {
