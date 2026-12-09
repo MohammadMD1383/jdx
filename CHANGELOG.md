@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.8.14 (2026-12-09)
+
 - `jdx since` is on the wire (issue #310, part of #27): MCP tool
   `jdx_since` (query, workspace), `GET /v1/since` on `jdx serve`, `since`
   lines in `POST /v1/batch` and `jdx batch`, and the `since` RPC command.
