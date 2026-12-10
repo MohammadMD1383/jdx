@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.8.15 (2026-12-10)
+
 - `jdx flow` takes `--mappings FILE` (issue #308, slice of #24): a method
   ref named in another namespace (Yarn, Mojang, SRG/TSRG) is tried as typed,
   then under its other-namespace names, and the answer is headed by the
