@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `jdx since` reports when the running JDK deprecated an API and when it marked
+  it for removal (issue #324, slice of #27), read from the `@Deprecated` /
+  `forRemoval` data already in `ct.sym`:
+  `java.util.Observable  since 8 (or earlier) (deprecated in 9)`,
+  `java.lang.Integer#<init>(int)  since 8 (or earlier) (deprecated in 9, for removal in 16)`.
+  The release is the first of the unbroken deprecated run that ends at the
+  running JDK. `--json` hits gain `deprecatedSince`, `forRemoval` and
+  `removalSince` only when deprecated, so other output is unchanged. The same
+  answer reaches MCP `jdx_since`, `GET /v1/since` and batch `since` lines.
+
 ## v1.8.15 (2026-12-10)
 
 - `jdx flow` takes `--mappings FILE` (issue #308, slice of #24): a method

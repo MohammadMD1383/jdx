@@ -147,6 +147,49 @@ class JdkSinceTest {
     }
 
     @Test
+    fun `deprecated in and for removal in are reported`() {
+        val observable = found("java.util.Observable").hits.single()
+        assertEquals(9, observable.deprecatedSince)
+        assertEquals(false, observable.forRemoval)
+        assertTrue(found("java.util.Observable").renderText().startsWith("java.util.Observable  since 8 (or earlier) (deprecated in 9)"))
+
+        val runFinalization = found("java.lang.Runtime#runFinalization()").hits.single()
+        assertEquals(18, runFinalization.deprecatedSince)
+        assertEquals(true, runFinalization.forRemoval)
+        assertEquals(18, runFinalization.removalSince)
+        assertTrue("since 8 (or earlier) (deprecated for removal in 18)" in found("java.lang.Runtime#runFinalization()").renderText())
+
+        val boxing = found("java.lang.Integer#<init>(int)").hits.single()
+        assertEquals(9, boxing.deprecatedSince)
+        assertEquals(16, boxing.removalSince)
+        assertTrue("(deprecated in 9, for removal in 16)" in found("java.lang.Integer#<init>(int)").renderText())
+    }
+
+    @Test
+    fun `deprecated before the oldest ct sym release reads or earlier`() {
+        val hit = found("java.lang.Thread#stop()").hits.single()
+        assertEquals(8, hit.deprecatedSince)
+        assertTrue("(deprecated in 8 or earlier, for removal in 18)" in found("java.lang.Thread#stop()").renderText(), found("java.lang.Thread#stop()").renderText())
+    }
+
+    @Test
+    fun `non deprecated hits are unchanged`() {
+        val hit = found("java.lang.String#isBlank").hits.single()
+        assertEquals(null, hit.deprecatedSince)
+        assertEquals(false, hit.forRemoval)
+        assertTrue("deprecated" !in found("java.lang.String#isBlank").renderText())
+        assertTrue("deprecatedSince" !in found("java.lang.String#isBlank").toJson())
+    }
+
+    @Test
+    fun `deprecation in json`() {
+        val json = found("java.lang.Integer#<init>(int)").toJson()
+        assertTrue("\"deprecatedSince\":9,\"forRemoval\":true,\"removalSince\":16" in json, json)
+        val observable = found("java.util.Observable").toJson()
+        assertTrue("\"deprecatedSince\":9,\"forRemoval\":false,\"removalSince\":null" in observable, observable)
+    }
+
+    @Test
     fun `exit codes`() {
         assertEquals(1, since.query("java.lang.NoSuchTypeHere").exitCode)
         assertEquals(1, since.query("java.lang.String#noSuchMember").exitCode)

@@ -51,13 +51,29 @@ public class JdkSince(
         val finalSince: Int? = null,
         val declaredSince: Int? = null,
         val inheritedFrom: String? = null,
+        val deprecatedSince: Int? = null,
+        val forRemoval: Boolean = false,
+        val removalSince: Int? = null,
     ) {
         internal fun sinceText(running: Int): String = "since $since" + when {
             orEarlier -> " (or earlier)"
             !preview -> ""
             finalSince != null -> " (preview; final in $finalSince)"
             else -> " (preview; not final in JDK $running)"
-        } + if (declaredSince != null && inheritedFrom != null) " (inherited from $inheritedFrom before $declaredSince)" else ""
+        } + (if (declaredSince != null && inheritedFrom != null) " (inherited from $inheritedFrom before $declaredSince)" else "") +
+            deprecatedText()
+
+        /** Issue #27 follow-up: `(deprecated in 9)`, `(deprecated for removal in 18)`. */
+        private fun deprecatedText(): String {
+            val n = deprecatedSince ?: return ""
+            fun at(r: Int) = "in $r" + if (r <= since && orEarlier) " or earlier" else ""
+            val removal = removalSince?.takeIf { forRemoval }
+            return when {
+                removal == null -> " (deprecated ${at(n)})"
+                removal == n -> " (deprecated for removal ${at(n)})"
+                else -> " (deprecated ${at(n)}, for removal ${at(removal)})"
+            }
+        }
 
         internal fun json(): String =
             "{\"ref\":${JsonEscape.quote(ref)},\"kind\":${JsonEscape.quote(kind)}," +
@@ -69,7 +85,8 @@ public class JdkSince(
                     } else {
                         ""
                     }
-                    ) + "}"
+                    ) +
+                (if (deprecatedSince != null) ",\"deprecatedSince\":$deprecatedSince,\"forRemoval\":$forRemoval,\"removalSince\":${removalSince ?: "null"}" else "") + "}"
     }
 
     /**
@@ -134,6 +151,7 @@ public class JdkSince(
         val previewMarked: Boolean,
         val removalDeprecated: Boolean,
         val isStatic: Boolean = false,
+        val deprecated: Boolean = false,
     )
 
     /** One class in one release: its preview markers, supertypes and members. */
@@ -143,6 +161,7 @@ public class JdkSince(
         val supertypes: List<String>,
         val members: List<Member>,
         val isInterface: Boolean = false,
+        val deprecated: Boolean = false,
     )
 
     private class TypeHistory(val internal: String, val perRelease: java.util.SortedMap<Int, ClassData>)
@@ -238,7 +257,31 @@ public class JdkSince(
         val dotted = history.internal.replace('/', '.')
         val latest = latest(history)
         val previewIn = history.perRelease.mapValues { (release, d) -> classPreviewIn(release, d, latest) }
-        return hitFor(dotted, "class", previewIn, earliest)
+        return withDeprecation(
+            hitFor(dotted, "class", previewIn, earliest),
+            history.perRelease.mapValues { it.value.deprecated },
+            history.perRelease.mapValues { it.value.removalDeprecated },
+        )
+    }
+
+    /**
+     * Deprecated-in (issue #27 follow-up): the first release of the unbroken run of releases,
+     * ending at the running one, in which the symbol is `@Deprecated`. Nothing when the running
+     * JDK does not deprecate it (an API deprecated and later un-deprecated is not reported).
+     */
+    private fun withDeprecation(hit: Hit, deprecatedIn: Map<Int, Boolean>, removalIn: Map<Int, Boolean>): Hit {
+        val first = lastRun(deprecatedIn) ?: return hit
+        val removal = lastRun(removalIn)
+        return hit.copy(deprecatedSince = first, forRemoval = removal != null, removalSince = removal)
+    }
+
+    /** First release of the unbroken `true` run that ends at the latest release, or null. */
+    private fun lastRun(flags: Map<Int, Boolean>): Int? {
+        val releases = flags.keys.sorted()
+        if (releases.isEmpty() || flags[releases.last()] != true) return null
+        var first = releases.last()
+        for (r in releases.reversed()) if (flags[r] == true) first = r else break
+        return first
     }
 
     private fun hitFor(ref: String, kind: String, previewIn: Map<Int, Boolean>, earliest: Int): Hit {
@@ -299,6 +342,8 @@ public class JdkSince(
         val latestClass = latest(history)
         // (kind, name, descriptor) -> release -> preview in that release
         val seen = linkedMapOf<Triple<String, String, String>, MutableMap<Int, Boolean>>()
+        val deprecatedIn = mutableMapOf<Triple<String, String, String>, MutableMap<Int, Boolean>>()
+        val removalIn = mutableMapOf<Triple<String, String, String>, MutableMap<Int, Boolean>>()
         val latestMember = mutableMapOf<Triple<String, String, String>, Member>()
         for ((_, data) in history.perRelease) {
             for (m in data.members) if (m.name == name) latestMember[Triple(m.kind, m.name, m.descriptor)] = m
@@ -312,28 +357,41 @@ public class JdkSince(
                 val preview = classPreview || m.previewMarked ||
                     (release in LEGACY_PREVIEW_RELEASES && m.removalDeprecated && !last.removalDeprecated)
                 seen.getOrPut(key) { sortedMapOf() }[release] = preview
+                deprecatedIn.getOrPut(key) { sortedMapOf() }[release] = m.deprecated
+                removalIn.getOrPut(key) { sortedMapOf() }[release] = m.removalDeprecated
             }
         }
         return seen
             .filter { (k, _) -> params == null || (k.first == "method" && normalize(parameterText(k.third)) == params) }
             .map { (k, previewIn) ->
-                val shown = if (k.first == "method") "$dotted#${k.second}(${parameterText(k.third)})" else "$dotted#${k.second}"
-                val declared = hitFor(shown, k.first, previewIn, earliest)
-                // issue #301: an override added later; the member resolved on the type before
-                if (k.second == "<init>" || declared.orEarlier) return@map declared
-                val before = history.perRelease.keys.filter { it < declared.since }
-                val inherited = before.mapNotNull { r -> inheritedIn(history.internal, r, k, histories)?.let { r to it } }
-                if (inherited.isEmpty()) return@map declared
-                val merged = sortedMapOf<Int, Boolean>().apply {
-                    putAll(previewIn)
-                    inherited.forEach { (r, found) -> put(r, found.second) }
-                }
-                hitFor(shown, k.first, merged, earliest).copy(
-                    declaredSince = declared.since,
-                    inheritedFrom = inherited.first().second.first.replace('/', '.'),
-                )
+                withDeprecation(sinceHit(history, dotted, k, previewIn, earliest, histories), deprecatedIn.getValue(k), removalIn.getValue(k))
             }
             .sortedWith(compareBy<Hit>({ it.since }, { it.ref }))
+    }
+
+    private fun sinceHit(
+        history: TypeHistory,
+        dotted: String,
+        k: Triple<String, String, String>,
+        previewIn: Map<Int, Boolean>,
+        earliest: Int,
+        histories: (String) -> TypeHistory?,
+    ): Hit {
+        val shown = if (k.first == "method") "$dotted#${k.second}(${parameterText(k.third)})" else "$dotted#${k.second}"
+        val declared = hitFor(shown, k.first, previewIn, earliest)
+        // issue #301: an override added later; the member resolved on the type before
+        if (k.second == "<init>" || declared.orEarlier) return declared
+        val before = history.perRelease.keys.filter { it < declared.since }
+        val inherited = before.mapNotNull { r -> inheritedIn(history.internal, r, k, histories)?.let { r to it } }
+        if (inherited.isEmpty()) return declared
+        val merged = sortedMapOf<Int, Boolean>().apply {
+            putAll(previewIn)
+            inherited.forEach { (r, found) -> put(r, found.second) }
+        }
+        return hitFor(shown, k.first, merged, earliest).copy(
+            declaredSince = declared.since,
+            inheritedFrom = inherited.first().second.first.replace('/', '.'),
+        )
     }
 
     /** `java.util.Map.Entry` → `java/util/Map$Entry` as well as `java/util/Map/Entry`. */
@@ -446,10 +504,12 @@ public class JdkSince(
         private class Markers {
             var preview = false
             var removal = false
+            var deprecated = false
 
             fun visit(descriptor: String): AnnotationVisitor? {
                 if (isPreviewAnnotation(descriptor)) preview = true
                 if (descriptor != "Ljava/lang/Deprecated;") return null
+                deprecated = true
                 return object : AnnotationVisitor(Opcodes.ASM9) {
                     override fun visit(name: String?, value: Any?) {
                         if (name == "forRemoval" && value == true) removal = true
@@ -467,12 +527,14 @@ public class JdkSince(
             val classMarkers = Markers()
             val supertypes = mutableListOf<String>()
             var isInterface = false
+            var classDeprecated = false
             fun api(access: Int) = !apiOnly ||
                 (access and (Opcodes.ACC_PUBLIC or Opcodes.ACC_PROTECTED) != 0 && access and Opcodes.ACC_SYNTHETIC == 0)
             ClassReader(bytes).accept(
                 object : ClassVisitor(Opcodes.ASM9) {
                     override fun visit(version: Int, access: Int, name: String, signature: String?, superName: String?, interfaces: Array<out String>?) {
                         isInterface = access and Opcodes.ACC_INTERFACE != 0
+                        classDeprecated = access and Opcodes.ACC_DEPRECATED != 0
                         superName?.let { supertypes += it }
                         interfaces?.let { supertypes += it }
                     }
@@ -483,7 +545,10 @@ public class JdkSince(
                         return object : FieldVisitor(Opcodes.ASM9) {
                             override fun visitAnnotation(d: String, visible: Boolean): AnnotationVisitor? = markers.visit(d)
                             override fun visitEnd() {
-                                out += Member("field", name, descriptor, markers.preview, markers.removal, access and Opcodes.ACC_STATIC != 0)
+                                out += Member(
+                                    "field", name, descriptor, markers.preview, markers.removal, access and Opcodes.ACC_STATIC != 0,
+                                    markers.deprecated || access and Opcodes.ACC_DEPRECATED != 0,
+                                )
                             }
                         }
                     }
@@ -493,14 +558,17 @@ public class JdkSince(
                         return object : MethodVisitor(Opcodes.ASM9) {
                             override fun visitAnnotation(d: String, visible: Boolean): AnnotationVisitor? = markers.visit(d)
                             override fun visitEnd() {
-                                out += Member("method", name, descriptor, markers.preview, markers.removal, access and Opcodes.ACC_STATIC != 0)
+                                out += Member(
+                                    "method", name, descriptor, markers.preview, markers.removal, access and Opcodes.ACC_STATIC != 0,
+                                    markers.deprecated || access and Opcodes.ACC_DEPRECATED != 0,
+                                )
                             }
                         }
                     }
                 },
                 ClassReader.SKIP_CODE or ClassReader.SKIP_DEBUG or ClassReader.SKIP_FRAMES,
             )
-            return ClassData(classMarkers.preview, classMarkers.removal, supertypes, out, isInterface)
+            return ClassData(classMarkers.preview, classMarkers.removal, supertypes, out, isInterface, classDeprecated || classMarkers.deprecated)
         }
     }
 }
