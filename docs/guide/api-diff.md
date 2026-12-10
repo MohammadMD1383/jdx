@@ -111,6 +111,28 @@ $ jdx since java.util.ArrayList#hashCode
 java.util.ArrayList#hashCode()  since 8 (or earlier) (inherited from java.util.AbstractList before 11)
 ```
 
+When the running JDK deprecates the API, the answer adds the release that deprecated it: the
+first release of the unbroken `@Deprecated` run that ends at the running JDK, and, for
+`forRemoval = true`, the release that marked it for removal
+([issue #324](https://github.com/MohammadMD1383/jdx/issues/324)). A release before the
+oldest one `ct.sym` covers reads `in 8 or earlier`:
+
+```text
+$ jdx since java.util.Observable
+java.util.Observable  since 8 (or earlier) (deprecated in 9)
+$ jdx since 'java.lang.Runtime#runFinalization()'
+java.lang.Runtime#runFinalization()  since 8 (or earlier) (deprecated for removal in 18)
+$ jdx since 'java.lang.Integer#<init>(int)'
+java.lang.Integer#<init>(int)  since 8 (or earlier) (deprecated in 9, for removal in 16)
+$ jdx since 'java.lang.Thread#stop()'
+java.lang.Thread#stop()  since 8 (or earlier) (deprecated in 8 or earlier, for removal in 18)
+```
+
+With `--json`, a deprecated hit gains `"deprecatedSince"`, `"forRemoval"` and
+`"removalSince"` (null unless marked for removal). APIs already removed from the running JDK
+are not answered yet (removed-in stays open on
+[issue #27](https://github.com/MohammadMD1383/jdx/issues/27)).
+
 With `--json`, a preview hit gains `"preview": true` and `"finalSince"` (null while still
 preview), and an inherited answer gains an `inheritedBy` object (`type`, `since`,
 `orEarlier`, `preview`, `finalSince`). A hit inherited before the type declared it gains
