@@ -764,7 +764,8 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
             Use it for find-usages across every edge kind. Use jdx_callers for the incoming call tree
             only, jdx_calls for what a method calls, jdx_samples for a few ranked snippets, and
             jdx_annotated to start from an annotation or a recipe alias. kind throw is methods that
-            declare the type in throws, not ATHROW sites. kind impl and kind override are rejected
+            declare the type in throws; add sites=true for the real athrow sites traced by the flow
+            analyzer (each row says via which producer). kind impl and kind override are rejected
             (error code 3); use jdx_hierarchy and jdx_implementors. Source-directory hits are textual
             whole-word mentions and show up only as ref.
             where requires kind annotation. An ambiguous short name is error code 2 and lists every
@@ -777,7 +778,7 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
             workspaceParam(),
             enumParam(
                 name = "kind",
-                description = "Reference edge to keep. throw is throws declarations, not ATHROW sites. " +
+                description = "Reference edge to keep. throw is throws declarations (athrow sites with sites=true). " +
                     "annotation lists classes and members carrying the annotation; where applies only then. " +
                     "impl and override are not usages: they error (code 3) and name jdx_hierarchy and " +
                     "jdx_implementors. all (default) keeps every supported kind.",
@@ -802,6 +803,12 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
                     "are filled from AnnotationDefault for matching only. The same filter inline is " +
                     "query '@Type(k=v)' with kind annotation.",
                 examples = listOf("forRemoval=true"),
+            ),
+            flagParam(
+                "sites",
+                "With kind=throw: list athrow sites whose traced producer is the type (new, caught, " +
+                    "param, checkcast; a call result by declared return type, marked so) instead of " +
+                    "throws declarations. Unknown producers are not attributed. Opt-in; narrow with in.",
             ),
         ),
     ),

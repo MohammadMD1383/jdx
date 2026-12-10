@@ -10,6 +10,17 @@
   running daemon. Producers (`call Owner#m`, `field Owner#f`) and thrown
   types stay in the jar's namespace.
 
+- `jdx usages X --kind throw --sites` lists the real `athrow` sites of an
+  exception type (issue #313, follow-up to #28). It is built on the
+  `jdx flow` analyzer: one `File.java:line` row per throw whose traced
+  producer is statically `X`, with `via new X`, `caught X`, `param …` or
+  `checkcast …`. A call result is attributed by its declared return type
+  and marked `(declared return type)`; `unknown` producers are never
+  attributed. Opt-in, because it analyzes every method that holds an
+  `athrow` (narrow with `--in`); plain `--kind throw` still reads `throws`
+  declarations. On the wire as `sites` on MCP `jdx_usages`,
+  `GET /v1/usages?sites=true`, batch lines and the daemon.
+
 - `jdx daemon status --help` no longer says `indexed artifacts` stays 0 with
   no persistent index (issue #311): since 1.8.10 the row counts the opt-in
   edge cache (`JDX_INDEX_CACHE=1`), with size and stale files. The help now

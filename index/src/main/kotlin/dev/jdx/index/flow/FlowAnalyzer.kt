@@ -79,6 +79,37 @@ public object FlowAnalyzer {
         return MethodFlow(node, method).run()
     }
 
+    /** The `throw` exits of one method, for `usages --kind throw --sites` (issue #313). */
+    public data class MethodThrows(
+        public val name: String,
+        public val descriptor: String,
+        public val file: String?,
+        public val throws: List<FlowExit>,
+    )
+
+    /**
+     * Every method of [classBytes] that contains an `athrow`, with its `throw`
+     * exits traced like [analyze] (issue #313). Methods without an `athrow`
+     * are skipped before the analyzer runs, so the cost is paid only where a
+     * throw site exists. A malformed class yields an empty list.
+     */
+    public fun throwSites(classBytes: ByteArray): List<MethodThrows> {
+        val node = ClassNode()
+        try {
+            ClassReader(classBytes).accept(node, ClassReader.SKIP_FRAMES)
+        } catch (e: RuntimeException) {
+            return emptyList()
+        }
+        val out = mutableListOf<MethodThrows>()
+        for (method in node.methods) {
+            if (method.instructions.none { it.opcode == Opcodes.ATHROW }) continue
+            val result = MethodFlow(node, method).run()
+            val throws = result.exits.filter { it.kind == "throw" }
+            if (throws.isNotEmpty()) out.add(MethodThrows(method.name, method.desc, result.file, throws))
+        }
+        return out
+    }
+
     /** Synthetic producers ASM's initial/handler frames carry (they have no instruction). */
     private class ParamMarker(val local: Int, val type: Type?) : LabelNode()
 

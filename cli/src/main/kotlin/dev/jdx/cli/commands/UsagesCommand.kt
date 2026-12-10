@@ -53,7 +53,7 @@ class UsagesCommand(
             "line (source dirs, ref kind). " +
             "--kind narrows to call|read|write|ref|new|throw|annotation (default: all); " +
             "new shows constructor <init> call sites, throw shows methods declaring " +
-            "the type in throws (declaration-level, not ATHROW throw sites), " +
+            "the type in throws (declaration-level; add --sites for traced athrow sites), " +
             "annotation shows annotated classes and members; " +
             "--where key=value (repeatable, requires --kind annotation) filters by " +
             "annotation element values (issue #26 — e.g. --where forRemoval=true); " +
@@ -75,13 +75,22 @@ class UsagesCommand(
     private val kind by option(
         "--kind",
         help = "Edge kind: call, read, write, ref, new, throw, annotation or all (default all). " +
-            "throw = throws declarations, not ATHROW sites. " +
+            "throw = throws declarations (athrow sites with --sites). " +
             "impl|override land with hierarchy (jdx hierarchy, jdx implementors).",
     ).choice(
         "all", "call", "read", "write", "ref",
         "impl", "override", "new", "throw", "annotation",
         ignoreCase = true,
     ).default("all")
+
+    private val sites by option(
+        "--sites",
+        help = "With --kind throw: list athrow sites instead of throws declarations (issue #313). " +
+            "Each row is one throw whose producer the flow analyzer traced to the type " +
+            "(new, caught, param, checkcast; a call result by its declared return type, marked so). " +
+            "Unknown producers are not attributed (see jdx flow). Opt-in: it analyzes every " +
+            "method holding an athrow, so narrow with --in/--exclude on big roots.",
+    ).flag()
 
     private val where by option(
         "--where",
@@ -219,6 +228,7 @@ class UsagesCommand(
                     limit = limit,
                     context = context,
                     where = where,
+                    sites = sites,
                 ),
                 flagWorkspace = effectiveWorkspace(workspace),
                 roots = WarmRoots(
@@ -262,6 +272,7 @@ class UsagesCommand(
                     limit = limit,
                     contextLines = context,
                     where = whereClauses,
+                    sites = sites,
                 )
                 val outcome = mappings?.let { file ->
                     MappedQuery.run(ref, Path.of(file)) { r -> query(r, resolved.roots, options) }

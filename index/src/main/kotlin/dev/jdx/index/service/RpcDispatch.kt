@@ -252,6 +252,7 @@ public fun JdxService.dispatch(request: RpcRequest, roots: RootsSpec): ServiceOu
                 limit = scope.int("limit", DEFAULT_USAGES_LIMIT) ?: return scope.failure(),
                 contextLines = scope.int("context", 0) ?: return scope.failure(),
                 where = scope.annotationWhere() ?: return scope.failure(),
+                sites = scope.bool("sites"),
             ),
         )
         RpcCommand.ANNOTATED -> annotated(
