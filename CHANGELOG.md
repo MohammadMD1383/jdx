@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.8.16 (2026-12-11)
+
 - `jdx since` covers the rest of issue #27. `--history JAR` (repeat it, oldest
   version first, or name a directory of jars) answers for a library: the first
   listed version with the type or member, labelled from the file name, plus the
