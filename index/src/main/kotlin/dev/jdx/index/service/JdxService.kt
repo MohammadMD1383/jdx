@@ -298,6 +298,12 @@ public object JdxService {
          * projection (`--view jvm`, T-037).
          */
         public val view: MemberView = MemberView.KOTLIN,
+        /**
+         * JDK release per row (`--since`, issue #27): each row whose member is a
+         * public JDK API gains its release label from the running JDK's ct.sym;
+         * other rows (library types) are unchanged.
+         */
+        public val since: Boolean = false,
     ) {
         public companion object {
             /** The §7.1 default: `public` + `protected` only. */
@@ -517,6 +523,13 @@ public object JdxService {
          * CLI's own `jdx since` rendering, so every adapter answers byte-identically.
          */
         public data class Since(public val found: dev.jdx.index.since.JdkSince.Outcome.Found) : ServiceOutcome {
+            override val exitCode: Int = 0
+            override fun renderText(color: Boolean): String = found.renderText()
+            override fun toJson(command: String): String = found.toJson()
+        }
+
+        /** `since --history` (issue #27): a library symbol's version across listed jars. */
+        public data class LibrarySince(public val found: dev.jdx.index.since.JarSince.Outcome.Found) : ServiceOutcome {
             override val exitCode: Int = 0
             override fun renderText(color: Boolean): String = found.renderText()
             override fun toJson(command: String): String = found.toJson()
@@ -1549,7 +1562,7 @@ public object JdxService {
             } else {
                 merged
             }
-            return ServiceOutcome.MemberList(enriched)
+            return ServiceOutcome.MemberList(if (filters.since) withSinceLabels(enriched) else enriched)
         } finally {
             opened.forEach { it.root.close() }
         }
@@ -7810,6 +7823,25 @@ public object JdxService {
             sourceCache.values.forEach { runCatching { it?.close() } }
             runCatching { ktParser.close() }
         }
+    }
+
+    /** Shared ct.sym reader for `members --since` (issue #27); its type histories are cached. */
+    private val listingSince: dev.jdx.index.since.JdkSince by lazy { dev.jdx.index.since.JdkSince() }
+
+    /**
+     * `--since` (issue #27): each row whose member is a public JDK API gains its
+     * release label from the running JDK's ct.sym. Rows that are not JDK APIs
+     * (library types, non-public members) are unchanged; a ct.sym that cannot be
+     * read leaves the whole listing unchanged.
+     */
+    private fun withSinceLabels(listing: MemberListing): MemberListing = try {
+        listing.copy(
+            groups = listing.groups.map { group ->
+                group.copy(rows = group.rows.map { row -> listingSince.label(row.canonicalRef)?.let { row.copy(since = it) } ?: row })
+            },
+        )
+    } catch (e: Exception) {
+        listing
     }
 
     // -- body execution (T-022) ----------------------------------------------------

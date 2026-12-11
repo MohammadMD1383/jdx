@@ -51,12 +51,18 @@ public data class MemberRow(
      * off or no doc exists, so pre-flag goldens stay byte-identical.
      */
     public val doc: String? = null,
+    /**
+     * JDK release label (`members --since`, issue #27): `11`, `8 (or earlier)`,
+     * `9 (deprecated in 17)`; `null` when the flag is off or the member is not a
+     * JDK API, so output without the flag stays byte-identical.
+     */
+    public val since: String? = null,
 ) {
-    /** The text line: `  method public int getX()` plus ` — doc` when present. */
-    public fun textLine(): String = if (doc == null) {
-        "  ${kind.word} $signature"
-    } else {
-        "  ${kind.word} $signature — $doc"
+    /** The text line: `  method public int getX()` plus `  [since 11]` and ` — doc` when present. */
+    public fun textLine(): String = buildString {
+        append("  ").append(kind.word).append(' ').append(signature)
+        if (since != null) append("  [since ").append(since).append(']')
+        if (doc != null) append(" — ").append(doc)
     }
 
     /** The brief line (`--brief`, T-047): the signature, never the ` — doc` suffix. */
@@ -70,6 +76,7 @@ public data class MemberRow(
         append(",\"signature\":").append(JsonEscape.quote(signature))
         append(",\"depth\":").append(depth)
         if (doc != null) append(",\"doc\":").append(JsonEscape.quote(doc))
+        if (since != null) append(",\"since\":").append(JsonEscape.quote(since))
         if (overriddenTypes.isNotEmpty()) {
             append(",\"overridden\":")
             append(overriddenTypes.map { JsonEscape.quote(it.binaryName) }.joinToString(",", "[", "]"))

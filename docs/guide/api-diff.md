@@ -129,17 +129,92 @@ java.lang.Thread#stop()  since 8 (or earlier) (deprecated in 8 or earlier, for r
 ```
 
 With `--json`, a deprecated hit gains `"deprecatedSince"`, `"forRemoval"` and
-`"removalSince"` (null unless marked for removal). APIs already removed from the running JDK
-are not answered yet (removed-in stays open on
-[issue #27](https://github.com/MohammadMD1383/jdx/issues/27)).
+`"removalSince"` (null unless marked for removal).
+
+An API the running JDK no longer has is still answered from `ct.sym`, with the first release
+that dropped it ([issue #27](https://github.com/MohammadMD1383/jdx/issues/27)). A member that
+moved up to a supertype still resolves on the type, so it does not count as removed:
+
+```text
+$ jdx since java.lang.Compiler
+java.lang.Compiler  since 8 (or earlier) (deprecated for removal in 9) (removed in 21)
+$ jdx since java.lang.Runtime#runFinalizersOnExit
+java.lang.Runtime#runFinalizersOnExit(boolean)  since 8 (or earlier) (deprecated in 8 or earlier, for removal in 9) (removed in 11)
+```
+
+With `--json` a removed hit gains `"removedIn"`. An API removed before the oldest release
+the running JDK's `ct.sym` covers (8 on JDK 21) is not known at all.
 
 With `--json`, a preview hit gains `"preview": true` and `"finalSince"` (null while still
 preview), and an inherited answer gains an `inheritedBy` object (`type`, `since`,
 `orEarlier`, `preview`, `finalSince`). A hit inherited before the type declared it gains
 `"declaredSince"` (the override's release) and `"inheritedFrom"` (the supertype that declared
-it in the reported release). Other hits keep exactly the v1.8.12 fields. Only
-JDK types are answered for now; library jars are a follow-up on
-[issue #27](https://github.com/MohammadMD1383/jdx/issues/27).
+it in the reported release). Other hits keep exactly the v1.8.12 fields.
+
+### The JDK release next to every member
+
+`jdx members --since` and `jdx outline --since` put the release on each row, so one call
+answers "which of these can I use on Java 11?"
+([issue #27](https://github.com/MohammadMD1383/jdx/issues/27)):
+
+```text
+$ jdx members java.util.Optional --declared --since --grep '^(get|or|stream|isEmpty|orElseThrow)$'
+members of java.util.Optional
+methods declared on java.util.Optional:
+  method public <X extends java.lang.Throwable> T orElseThrow(java.util.function.Supplier<? extends X> exceptionSupplier) throws X  [since 8 (or earlier)]
+  method public T get()  [since 8 (or earlier)]
+  method public T orElseThrow()  [since 10]
+  method public boolean isEmpty()  [since 11]
+  method public java.util.Optional<T> or(java.util.function.Supplier<? extends java.util.Optional<? extends T>> supplier)  [since 9]
+  method public java.util.stream.Stream<T> stream()  [since 9]
+source: java.base (jrt)
+```
+
+The label is the one `jdx since` prints for that exact overload, deprecations included
+(`[since 8 (or earlier) (deprecated in 19)]` on `Thread#getId`). With `--json` each such row
+gains `"since"`. Rows whose member is not a JDK API (a library type, or a member `ct.sym`
+does not list) get no label, and without the flag the output is unchanged. The MCP tools
+`jdx_members` and `jdx_outline` take `since: true`.
+
+## Which library version added an API
+
+A library has no `ct.sym`, so jdx compares the versions of its jar that you give it.
+`--history` takes one jar per version, oldest first, or a directory whose `*.jar` files
+are read in version order (`1.9` before `1.10`). Each version is labelled with the version in
+its file name, so `gson-2.8.6.jar` is `2.8.6`
+([issue #27](https://github.com/MohammadMD1383/jdx/issues/27)):
+
+```text
+$ ls gson/
+gson-2.10.1.jar  gson-2.11.0.jar  gson-2.8.0.jar  gson-2.8.5.jar  gson-2.8.6.jar  gson-2.8.9.jar
+$ jdx since com.google.gson.JsonParser#parseString --history gson
+com.google.gson.JsonParser#parseString(java.lang.String)  since 2.8.6
+source: 6 versions (2.8.0 .. 2.11.0) from gson-2.8.0.jar .. gson-2.11.0.jar
+$ jdx since 'com.google.gson.JsonParser#<init>' --history gson
+com.google.gson.JsonParser#<init>()  since 2.8.0 (or earlier) (deprecated in 2.8.6)
+source: 6 versions (2.8.0 .. 2.11.0) from gson-2.8.0.jar .. gson-2.11.0.jar
+$ jdx since com.google.gson.ToNumberPolicy --history gson
+com.google.gson.ToNumberPolicy  since 2.8.9
+source: 6 versions (2.8.0 .. 2.11.0) from gson-2.8.0.jar .. gson-2.11.0.jar
+```
+
+What the answer means:
+
+- `since` is the first **listed** version that has the symbol. Versions you skip are not
+  known, so `since 2.10.1` with no 2.10.0 jar means "in 2.10.1, maybe in 2.10.0".
+  `(or earlier)` means the oldest jar already has it.
+- `deprecated in` is the first listed version that marks it `@Deprecated` (Java's or
+  Kotlin's), and `removed in` is the version after the last one that has it, when the newest
+  jar no longer does.
+- Only public and protected declarations on the type itself count. Inherited members are not
+  walked, unlike the JDK answer, so ask the declaring type.
+- jdx downloads nothing. Fetch the versions you care about first, for example from your
+  Gradle or Maven cache.
+
+`--json` gives each hit `since`, `orEarlier`, `deprecatedIn` and `removedIn` as version labels,
+plus the `versions` it read. On the wire (MCP `jdx_since`, `GET /v1/since`, batch lines) the
+same answer takes a `history` parameter: the jar paths joined by the platform path separator
+(`:` on Linux and macOS, `;` on Windows), read by the server.
 
 The same answer is on the wire ([issue #310](https://github.com/MohammadMD1383/jdx/issues/310)):
 the MCP tool `jdx_since`, `GET /v1/since?query=java.lang.String%23isBlank` on `jdx serve`, and

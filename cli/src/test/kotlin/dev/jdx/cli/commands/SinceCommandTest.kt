@@ -9,6 +9,7 @@ import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.nio.file.Path
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 
 /** In-process tests for `jdx since` (issue #266): output and exit codes, on the test JVM's own ct.sym. */
 class SinceCommandTest {
@@ -74,5 +75,32 @@ class SinceCommandTest {
         run("java.lang.String#nope").exit shouldBe 1
         run("String").exit shouldBe 3
         run("java.lang.String", since = JdkSince(ctSym = Path.of("/nonexistent/ct.sym"))).exit shouldBe 5
+    }
+
+    /** Two versions of a tiny library: 1.0 is empty, 2.0 holds this test class (issue #27). */
+    private fun libraryVersions(dir: Path): List<Path> {
+        val self = this::class.java
+        val entry = self.name.replace('.', '/') + ".class"
+        val bytes = self.classLoader.getResourceAsStream(entry)!!.use { it.readBytes() }
+        fun jar(name: String, withClass: Boolean): Path = dir.resolve(name).also { p ->
+            java.util.zip.ZipOutputStream(java.nio.file.Files.newOutputStream(p)).use { z ->
+                z.putNextEntry(java.util.zip.ZipEntry(if (withClass) entry else "META-INF/MANIFEST.MF"))
+                z.write(if (withClass) bytes else "Manifest-Version: 1.0\n".toByteArray())
+                z.closeEntry()
+            }
+        }
+        return listOf(jar("tiny-1.0.jar", false), jar("tiny-2.0.jar", true))
+    }
+
+    @Test
+    fun `history answers for a library from the listed jars`(@TempDir dir: Path) {
+        val (v1, v2) = libraryVersions(dir)
+        val r = run("dev.jdx.cli.commands.SinceCommandTest", "--history", v1.toString(), "--history", v2.toString())
+        r.exit shouldBe 0
+        r.output shouldBe "dev.jdx.cli.commands.SinceCommandTest  since 2.0\nsource: 2 versions (1.0 .. 2.0) from tiny-1.0.jar .. tiny-2.0.jar"
+        val dirRun = run("dev.jdx.cli.commands.SinceCommandTest", "--history", dir.toString(), "--json")
+        dirRun.output shouldContain "\"since\":\"2.0\",\"orEarlier\":false"
+        run("com.example.Nope", "--history", v2.toString()).exit shouldBe 1
+        run("com.example.Nope", "--history", dir.resolve("gone-1.0.jar").toString()).exit shouldBe 5
     }
 }

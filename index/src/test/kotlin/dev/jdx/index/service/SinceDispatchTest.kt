@@ -9,6 +9,9 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import org.junit.jupiter.api.Test
+import dev.jdx.index.since.JarSince
+import java.nio.file.Path
+import org.junit.jupiter.api.io.TempDir
 
 /** `since` on the wire (issue #310): the dispatch is the CLI's `jdx since`, byte for byte. */
 class SinceDispatchTest {
@@ -64,5 +67,33 @@ class SinceDispatchTest {
         val roots = JdxService.daemonRoots("no-such-workspace", "java.lang.String", InMemoryWorkspaceStore(), RpcCommand.SINCE)
         roots.shouldBeInstanceOf<DaemonRoots.Ready>()
         roots.roots shouldBe RootsSpec()
+    }
+
+    /** Two versions of a tiny library: 1.0 is empty, 2.0 holds this test class (issue #27). */
+    private fun libraryVersions(dir: Path): List<Path> {
+        val self = this::class.java
+        val entry = self.name.replace('.', '/') + ".class"
+        val bytes = self.classLoader.getResourceAsStream(entry)!!.use { it.readBytes() }
+        fun jar(name: String, withClass: Boolean): Path = dir.resolve(name).also { p ->
+            java.util.zip.ZipOutputStream(java.nio.file.Files.newOutputStream(p)).use { z ->
+                z.putNextEntry(java.util.zip.ZipEntry(if (withClass) entry else "META-INF/MANIFEST.MF"))
+                z.write(if (withClass) bytes else "Manifest-Version: 1.0\n".toByteArray())
+                z.closeEntry()
+            }
+        }
+        return listOf(jar("tiny-1.0.jar", false), jar("tiny-2.0.jar", true))
+    }
+
+    @Test
+    fun `history switches the wire answer to the listed library jars`(@TempDir dir: Path) {
+        val jars = libraryVersions(dir)
+        val ref = "dev.jdx.index.service.SinceDispatchTest"
+        val wire = dispatch(ref, mapOf("history" to jars.joinToString(java.io.File.pathSeparator)))
+        wire.shouldBeInstanceOf<JdxService.ServiceOutcome.LibrarySince>()
+        val cli = JarSince(JarSince.versionsOf(jars)).query(ref)
+        wire.renderText() shouldBe cli.renderText()
+        wire.toJson("since") shouldBe cli.toJson()
+        wire.renderText() shouldContain "since 2.0"
+        dispatch("com.example.Nope", mapOf("history" to jars.joinToString(java.io.File.pathSeparator))).exitCode shouldBe 1
     }
 }
