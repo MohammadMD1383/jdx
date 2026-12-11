@@ -23,6 +23,7 @@ class ModelTest {
             "PROJECT_DISCOVERY_FALLBACK",
             "NESTED_JAR_SKIPPED",
             "MAPPING_LINE_SKIPPED",
+            "KOTLIN_LEXER_DEGRADED",
         )
     }
 

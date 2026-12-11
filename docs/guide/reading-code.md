@@ -154,6 +154,44 @@ says `lexer scan` and `⚠ brace-matched, not PSI`. `--kotlin-mode auto` uses th
 when it is installed and that parse succeeds, and the lexer otherwise. The default
 `--kotlin-mode psi` is unchanged: without the sidecar the body is reconstructed.
 `jdx source` and `jdx doc` still need the sidecar. The lexer never contacts the network.
+
+The lexer is not a Kotlin parse, but it is checked against one
+([issue #180](https://github.com/MohammadMD1383/jdx/issues/180)). A test corpus of the shapes
+most likely to confuse brace matching is sliced by the lexer and by the compiler's PSI, and
+every function and property must end at the same offset. The corpus covers:
+
+- string templates whose expressions hold braces, lambdas and nested strings
+  (`"${items.joinToString { "[${it}]" }}"`), and `${'$'}` / `"${"$"}{"` escapes
+- raw strings over several lines with lone `{`, `}` and `$`, and extra closing quotes
+  (`"""ends with a quote""""`)
+- Kotlin 2.1 multi-dollar strings (`$$"""{ "$schema": "${" }"""`, where a single `$` is text)
+- trailing lambdas: chained, labelled (`forEach label@{ ... return@label }`), nested,
+  lambdas returning lambdas, builder bodies (`= buildString { ... }`)
+- expression bodies that continue on later lines (`.map { }`, `?:`, `&&`, `||`, a body that
+  starts on the line after `=`), `when` branches with braces, `where` clauses
+- delimiter-like char literals (`'{'`, `'\u007D'`, `'\''`), backticked names, and
+  `@file:` annotations, including the bracketed `@file:[JvmName("A") JvmMultifileClass]` form
+- a comment at the end of the declaration's last line, which PSI counts as part of it
+
+Where the lexer still stops:
+
+- **It does not understand the file.** It finds declarations and matches delimiters. It
+  does not resolve overloads by type, read script (`.kts`) top-level statements, or check
+  the code compiles.
+- **Unbalanced input degrades.** If strings, comments or brackets cannot be balanced (a
+  truncated or broken `.kt` file, or a construct it cannot scan), there is no lexer slice.
+  The body is the reconstruction, and a `KOTLIN_LEXER_DEGRADED` warning says what could not
+  be scanned, so a decompiled body is never mistaken for the source:
+
+  ```text
+  warning KOTLIN_LEXER_DEGRADED: kotlin lexer could not scan KotlinMembers.kt: unclosed string; showing the reconstruction instead (jdx kotlin install, then --kotlin-mode psi, reads it exactly)
+  ```
+
+- **Unknown top-level constructs make it cautious.** A balanced file with something it does
+  not recognize still serves the members it recovered. A member it did not recover
+  degrades the same way instead of reading as "not in the sources".
+
+The source line of a lexer slice always says `lexer scan` and `⚠ brace-matched, not PSI`.
 With the sidecar, file-facade type docs come from the KDoc before `package`, enum entries with
 class bodies answer nested `$ENTRY` queries, and generic extension receivers (`List<T>`) narrow
 against `List` / `java.util.List` parameter keys.

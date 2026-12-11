@@ -29,7 +29,10 @@ reads a `.kt` member with the compiler sidecar. `--kotlin-mode lexer` brace-matc
 that member without the sidecar and labels the source line `lexer scan` /
 `⚠ brace-matched, not PSI`. `--kotlin-mode auto` uses the sidecar when that parse
 succeeds and the lexer otherwise. A scan that cannot match braces degrades to the
-same reconstruction ladder. `jdx source` and `jdx doc` stay on the sidecar. The
+same reconstruction ladder with a `KOTLIN_LEXER_DEGRADED` warning naming what it could not
+scan (issue #180). The lexer's slices are tested against PSI on templates, raw and
+multi-dollar strings, trailing lambdas and multi-line expression bodies; see
+[Reading code](guide/reading-code.md). `jdx source` and `jdx doc` stay on the sidecar. The
 lexer does not download anything.
 
 ## Search and browse

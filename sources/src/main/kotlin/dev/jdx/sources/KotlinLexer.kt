@@ -109,9 +109,13 @@ private class KtScan(private val text: String) {
                     }
                     i = next
                 }
-                c == '"' -> {
+                c == '"' || (c == '$' && dollarRun(i).let { it >= 2 && text.startsWith("\"", i + it) }) -> {
+                    // `$$"..."` / `$$"""..."""` (Kotlin 2.1 multi-dollar interpolation, issue #180):
+                    // the run of dollars is the string's prefix, and only that many dollars
+                    // start a template inside it.
                     val start = i
-                    val next = stringAt(i)
+                    val dollars = if (c == '$') dollarRun(i) else 1
+                    val next = stringAt(if (c == '$') i + dollars else i, dollars)
                     if (next < 0) {
                         fail("unclosed string")
                         return
@@ -243,8 +247,37 @@ private class KtScan(private val text: String) {
         return i
     }
 
-    private fun stringAt(start: Int): Int {
-        if (text.startsWith("\"\"\"", start)) return rawString(start)
+    /** How many `$` start at [at]. */
+    private fun dollarRun(at: Int): Int {
+        var n = 0
+        while (at + n < text.length && text[at + n] == '$') n++
+        return n
+    }
+
+    /**
+     * A template at [at] (a run of `$`) in a string with [dollars] interpolation dollars:
+     * the index after it, or `at + run` when the run is literal text, or -1 when a
+     * `${` never closes. Fewer dollars than the prefix are literal; extra ones are text
+     * before the template.
+     */
+    private fun template(at: Int, dollars: Int): Int {
+        val run = dollarRun(at)
+        val after = at + run
+        if (run < dollars || after >= text.length) return after
+        val c = text[after]
+        return when {
+            c == '{' -> interpolation(after)
+            c.isLetter() || c == '_' -> {
+                var i = after + 1
+                while (i < text.length && (text[i].isLetterOrDigit() || text[i] == '_')) i++
+                i
+            }
+            else -> after
+        }
+    }
+
+    private fun stringAt(start: Int, dollars: Int = 1): Int {
+        if (text.startsWith("\"\"\"", start)) return rawString(start, dollars)
         var i = start + 1
         while (i < text.length) {
             val c = text[i]
@@ -252,14 +285,9 @@ private class KtScan(private val text: String) {
                 c == '\\' -> i += 2
                 c == '"' -> return i + 1
                 c == '\n' -> return -1
-                c == '$' && i + 1 < text.length && text[i + 1] == '{' -> {
-                    val after = interpolation(i + 1)
-                    if (after < 0) return -1
-                    i = after
-                }
-                c == '$' && i + 1 < text.length && (text[i + 1].isLetter() || text[i + 1] == '_') -> {
-                    i += 2
-                    while (i < text.length && (text[i].isLetterOrDigit() || text[i] == '_')) i++
+                c == '$' -> {
+                    i = template(i, dollars)
+                    if (i < 0) return -1
                 }
                 else -> i++
             }
@@ -267,19 +295,18 @@ private class KtScan(private val text: String) {
         return -1
     }
 
-    private fun rawString(start: Int): Int {
+    private fun rawString(start: Int, dollars: Int = 1): Int {
         var i = start + 3
         while (i < text.length) {
-            if (text.startsWith("\"\"\"", i)) return i + 3
-            if (text[i] == '$' && i + 1 < text.length && text[i + 1] == '{') {
-                val after = interpolation(i + 1)
-                if (after < 0) return -1
-                i = after
-                continue
+            if (text.startsWith("\"\"\"", i)) {
+                // `""""` ends the string with a quote inside it: the last three of a run close it.
+                var end = i + 3
+                while (end < text.length && text[end] == '"') end++
+                return end
             }
-            if (text[i] == '$' && i + 1 < text.length && (text[i + 1].isLetter() || text[i + 1] == '_')) {
-                i += 2
-                while (i < text.length && (text[i].isLetterOrDigit() || text[i] == '_')) i++
+            if (text[i] == '$') {
+                i = template(i, dollars)
+                if (i < 0) return -1
                 continue
             }
             i++
@@ -308,10 +335,22 @@ private class KtScan(private val text: String) {
                     if (next < 0) return -1
                     i = next
                 }
+                c == '$' && dollarRun(i).let { it >= 2 && text.startsWith("\"", i + it) } -> {
+                    val run = dollarRun(i)
+                    val next = stringAt(i + run, run)
+                    if (next < 0) return -1
+                    i = next
+                }
                 c == '\'' -> {
                     val next = charAt(i)
                     if (next < 0) return -1
                     i = next
+                }
+                c == '`' -> {
+                    // A backticked name inside a template may hold braces.
+                    val close = text.indexOf('`', i + 1)
+                    if (close < 0) return -1
+                    i = close + 1
                 }
                 c == '{' -> {
                     depth++
@@ -392,6 +431,11 @@ private class KtDeclParser(
             skipSep()
             if (eof() || peekKind() == Kind.RBRACE) break
             val before = index
+            if (isFileAnnotation()) {
+                // `@file:JvmName("Utils")` belongs to the file, not to the next declaration (issue #180).
+                skipAnnotations()
+                continue
+            }
             when (val key = keywordAhead()) {
                 "fun" -> parseFunction()?.let { out += it }
                 "val", "var" -> parseProperty()?.let { out += it }
@@ -1138,8 +1182,13 @@ private class KtDeclParser(
                 break
             }
             if (peekKind() == Kind.LPAREN) skipGroup(Kind.LPAREN, Kind.RPAREN)
+            // `@file:[JvmName("a") Suppress("b")]`: a bracketed list of annotations.
+            if (peekKind() == Kind.LBRACK) skipGroup(Kind.LBRACK, Kind.RBRACK)
         }
     }
+
+    private fun isFileAnnotation(): Boolean =
+        peekKind() == Kind.AT && tokens.getOrNull(index + 1)?.text == "file" && lookKind(2) == Kind.COLON
 
     private fun keywordAhead(): String? {
         var cursor = index
@@ -1179,6 +1228,9 @@ private class KtDeclParser(
         }
         if (cursor < tokens.size && tokens[cursor].kind == Kind.LPAREN) {
             return afterGroup(cursor, Kind.LPAREN, Kind.RPAREN)
+        }
+        if (cursor < tokens.size && tokens[cursor].kind == Kind.LBRACK) {
+            return afterGroup(cursor, Kind.LBRACK, Kind.RBRACK)
         }
         return cursor
     }
@@ -1248,11 +1300,32 @@ private class KtDeclParser(
         receiverType = receiver,
         isSuspend = suspend,
         startOffset = doc?.start ?: declStart,
-        endOffset = end,
+        endOffset = withTrailingComment(end),
         docText = doc?.let { kdocInnerOf(it.raw) },
         docStartOffset = doc?.start,
         docEndOffset = doc?.end,
     )
+
+    /**
+     * PSI ends a declaration after a comment on its last line (`fun f() = 1 // why`), so the
+     * lexer does too (issue #180): a `//` comment to the end of the line, or a `/* */` comment
+     * (not KDoc, which belongs to what follows) that closes on that line.
+     */
+    private fun withTrailingComment(end: Int): Int {
+        var i = end
+        while (i < text.length && (text[i] == ' ' || text[i] == '\t')) i++
+        if (text.startsWith("//", i)) {
+            val nl = text.indexOf('\n', i)
+            var stop = if (nl < 0) text.length else nl
+            if (stop > i && text[stop - 1] == '\r') stop--
+            return stop
+        }
+        if (text.startsWith("/*", i) && !text.startsWith("/**", i)) {
+            val close = text.indexOf("*/", i + 2)
+            if (close >= 0 && '\n' !in text.substring(i, close) && !text.substring(i + 2, close).contains("/*")) return close + 2
+        }
+        return end
+    }
 
     private fun propertyDecl(
         name: String,
@@ -1265,7 +1338,7 @@ private class KtDeclParser(
         name = name,
         receiverType = receiver,
         startOffset = doc?.start ?: start,
-        endOffset = end,
+        endOffset = withTrailingComment(end),
         docText = doc?.let { kdocInnerOf(it.raw) },
         docStartOffset = doc?.start,
         docEndOffset = doc?.end,

@@ -947,7 +947,10 @@ The default `psi` is the ladder above, unchanged: no sidecar means
 decompile/`javap`. A scan that cannot keep delimiters balanced degrades the
 same way; a balanced file that had to skip a construct it does not understand
 still serves a member it recovered, and degrades when the asked member is
-among what it skipped. `jdx source` and `jdx doc` stay on PSI. The lexer does
+among what it skipped; under `lexer`/`auto` that degrade carries a
+`KOTLIN_LEXER_DEGRADED` warning naming what could not be scanned (issue #180),
+and the lexer's slices are tested to end where PSI ends them on a corpus of
+template, raw-string, multi-dollar and trailing-lambda shapes. `jdx source` and `jdx doc` stay on PSI. The lexer does
 not download anything; `jdx kotlin install` remains the only sidecar fetch,
 and it stays opt-in. `SOURCES_VERSION_MISMATCH` still warns when the recovered
 declarations and the bytecode disagree.
