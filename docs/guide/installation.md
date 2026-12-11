@@ -50,8 +50,8 @@ Homebrew 7 and later refuse to load a formula from a tap you have not trusted
 (`Refusing to load formula ... from untrusted tap`); `brew trust mohammadmd1383/jdx` fixes that.
 On older Homebrew the `brew trust` command does not exist, so skip that line.
 
-Upgrade with `brew upgrade jdx`. The formula is bumped on `main` after each release is
-published. `jdx upgrade` does not touch a Homebrew install; it tells you to run
+Upgrade with `brew upgrade jdx`. The release workflow bumps the formula on `main` as soon as
+each release is published, then CI audits, installs and tests the bumped formula on macOS. `jdx upgrade` does not touch a Homebrew install; it tells you to run
 `brew upgrade jdx` instead.
 
 ### Windows

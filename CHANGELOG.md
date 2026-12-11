@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Homebrew formula CI (issue #292, follow-up to #289). A new `homebrew`
+  workflow runs `brew audit --strict`, `brew install` and `brew test` on
+  macOS for every pull request that touches `Formula/` or
+  `scripts/update-homebrew-formula.sh`. The release workflow gains a
+  `homebrew` job: once a release is published it renders `Formula/jdx.rb`
+  for the new tag, pushes the bump to `main` and dispatches the formula
+  check, so `brew upgrade jdx` follows releases with no manual step.
+
 - `jdx usages --src <dir>` classifies source-directory hits best-effort
   instead of always reporting `ref` (issue #182): a member followed by `(`
   is `call`, an assigned member (`=`, `+=`, `++`, `--`) is `write`, another

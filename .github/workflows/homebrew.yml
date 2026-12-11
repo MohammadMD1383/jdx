@@ -1,0 +1,56 @@
+name: homebrew
+
+# Proves Formula/jdx.rb installs for real (issue #292, follow-up to #289): brew audit,
+# install from the published release asset, and the formula's own `test do`
+# block. The repo is its own tap, so this mirrors what a user runs:
+#   brew tap mohammadmd1383/jdx https://github.com/MohammadMD1383/jdx
+#   brew install mohammadmd1383/jdx/jdx
+
+on:
+  pull_request:
+    paths:
+      - "Formula/**"
+      - "scripts/update-homebrew-formula.sh"
+      - ".github/workflows/homebrew.yml"
+  push:
+    branches: [main]
+    paths:
+      - "Formula/**"
+  # release.yml's homebrew job dispatches this after it bumps the formula on
+  # main (a push made with GITHUB_TOKEN starts no workflow by itself).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  formula:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Stage the formula in a local tap
+        run: |
+          brew tap-new --no-git jdx-ci/local
+          cp Formula/jdx.rb "$(brew --repository jdx-ci/local)/Formula/jdx.rb"
+          # Homebrew 7+ only loads formulae from trusted third-party taps.
+          if brew commands | grep -qx trust; then brew trust jdx-ci/local; fi
+
+      - name: brew audit
+        run: brew audit --strict --formula jdx-ci/local/jdx
+
+      - name: brew install
+        run: brew install --formula jdx-ci/local/jdx
+
+      - name: brew test
+        run: brew test jdx-ci/local/jdx
+
+      - name: Installed jdx answers
+        run: |
+          jdx version
+          jdx signature 'java.util.List#of(java.lang.Object)' --no-daemon
