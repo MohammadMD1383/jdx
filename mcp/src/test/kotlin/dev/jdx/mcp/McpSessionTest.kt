@@ -684,10 +684,28 @@ class McpSessionTest {
 
     @Test
     fun `tools without mappings ignore the argument`() {
-        val query = "dev.jdx.fixtures.Generics"
+        val query = "Generics"
         checkParity(
-            "jdx_outline", args(query, "mappings" to "/nonexistent/jdx-missing.tiny"),
-            RpcRequest(RpcCommand.OUTLINE, query), roots(),
+            "jdx_search", args(query, "mappings" to "/nonexistent/jdx-missing.tiny"),
+            RpcRequest(RpcCommand.SEARCH, query), roots(),
         ).isError shouldBe false
+    }
+
+    @Test
+    fun `outline, samples, annotated and resolve take mappings (issue 287)`(@TempDir dir: Path) {
+        val file = tinyMappings(dir)
+        for (tool in listOf("jdx_outline", "jdx_resolve", "jdx_annotated", "jdx_samples")) {
+            val query = if (tool == "jdx_samples") "com.named.Box#wrap(java.lang.Object)" else "com.named.Box"
+            val result = session().callTool(tool, args(query, "mappings" to file.toString()))
+            val envelope = envelopeOf(result.text)
+            if (tool == "jdx_outline" || tool == "jdx_resolve") {
+                (tool + " " + result.text) shouldContain "\"ok\":true"
+                envelope.containsKey("mapping") shouldBe true
+            } else {
+                // Generics is no annotation and identity has no call sites in the fixture jar:
+                // the translated target resolves with an empty answer, kept under the mapping (#294).
+                (tool + " " + result.text) shouldContain "dev.jdx.fixtures.Generics"
+            }
+        }
     }
 }

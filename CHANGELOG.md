@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `--mappings FILE` now works on `jdx outline`, `samples`, `annotated` and
+  `resolve` too (issue #287, follow-up to #24), so every ref-taking command
+  takes a mapping file. The ref (the annotation type for `annotated`) is
+  tried as typed, then under its other-namespace names, and the answer is
+  headed by the `mapped:` line. The same four take the `mappings` parameter
+  over MCP (`jdx_outline`, `jdx_samples`, `jdx_annotated`, `jdx_resolve`),
+  on `GET /v1/<command>`, on batch lines and through a running daemon.
+
 - Homebrew formula CI (issue #292, follow-up to #289). A new `homebrew`
   workflow runs `brew audit --strict`, `brew install` and `brew test` on
   macOS for every pull request that touches `Formula/` or
