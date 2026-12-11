@@ -14,6 +14,21 @@
   (MCP `since: true`) put the JDK release on every row:
   `method public boolean isEmpty()  [since 11]`.
 
+- `--print-namespace NS` prints an answer's names in another namespace of the
+  `--mappings` file (issue #286, follow-up to #24), for example an
+  intermediary jar answered in Yarn names:
+  `jdx body 'net.minecraft.entity.Entity#baseTick' --jars minecraft-intermediary.jar --mappings yarn.tiny --print-namespace named`
+  prints `this.getWorld()`, `this.stopRiding()` and so on in place of `method_*` names.
+  The answer is headed by `names: printed in named (the jar's names are intermediary) via …`,
+  and `--json` gains a top-level `names` object. It works on every command
+  that takes `--mappings`, as `printNamespace` over MCP, HTTP, batch lines
+  and the daemon. Qualified class names and `Owner#member` refs are always
+  rewritten. A bare name is rewritten only when it maps to exactly one
+  name and either contains a digit (`class_1297`, `method_5773`, SRG
+  `func_*`) or is a capitalized class name. Source file names and paths
+  are never rewritten. Nothing is remapped, and the default output is
+  unchanged.
+
 - `--mappings FILE` now works on `jdx outline`, `samples`, `annotated` and
   `resolve` too (issue #287, follow-up to #24), so every ref-taking command
   takes a mapping file. The ref (the annotation type for `annotated`) is

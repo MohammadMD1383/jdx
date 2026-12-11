@@ -125,12 +125,20 @@ public class McpSession(
                     explicitRoots(split),
                 )) {
                     is DaemonRoots.Ready -> {
+                        val printNamespace = if (tool.command in MAPPABLE_COMMANDS) {
+                            split.params[PRINT_NAMESPACE_PARAM]?.trim()?.takeIf { it.isNotEmpty() }
+                        } else {
+                            null
+                        }
                         val mapping = mappingFile(tool, split)
-                            ?: return of(tool, service.dispatch(request, resolved.roots).toJson(request.command.wire))
+                        if (mapping == null && printNamespace != null) {
+                            return fail(tool, split.query, 3, "usage error: --print-namespace needs --mappings FILE")
+                        }
+                        mapping ?: return of(tool, service.dispatch(request, resolved.roots).toJson(request.command.wire))
                         val file = mapping.getOrElse { e ->
                             return fail(tool, split.query, 3, "usage error: --mappings: ${e.message}")
                         }
-                        val outcome = MappedQuery.run(request.query, file) { ref ->
+                        val outcome = MappedQuery.run(request.query, file, printNamespace) { ref ->
                             service.dispatch(request.copy(query = ref), resolved.roots)
                         }
                         of(tool, outcome.toJson(request.command.wire))

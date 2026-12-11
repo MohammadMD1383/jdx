@@ -683,6 +683,21 @@ class McpSessionTest {
     }
 
     @Test
+    fun `printNamespace prints the answer in the mapped namespace (issue 286)`(@TempDir dir: Path) {
+        val file = tinyMappings(dir)
+        val ok = session().callTool(
+            "jdx_members",
+            args("dev.jdx.fixtures.Generics", "mappings" to file.toString(), "printNamespace" to "named"),
+        )
+        ok.isError shouldBe false
+        ok.text shouldContain "com.named.Box#wrap(java.lang.Object)"
+        envelopeOf(ok.text).containsKey("names") shouldBe true
+        val alone = session().callTool("jdx_members", args("dev.jdx.fixtures.Generics", "printNamespace" to "named"))
+        alone.isError shouldBe true
+        envelopeOf(alone.text)["error"]?.jsonObject?.get("code")?.jsonPrimitive?.content shouldBe "3"
+    }
+
+    @Test
     fun `tools without mappings ignore the argument`() {
         val query = "Generics"
         checkParity(

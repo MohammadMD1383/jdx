@@ -88,6 +88,8 @@ no workspace, no `--jars` and no `--no-daemon`, and is answered by the MCP tool
 |---|---|---|
 | `jdx mappings <name> --mappings FILE` | Name in every namespace of a mapping file | Tiny v2, Tiny v1, ProGuard (Mojang `client.txt`), SRG/XSRG or TSRG v1/v2 (Forge/MCP `joined.srg`, `joined.tsrg`; issue #261), detected from the first line. `<name>` is a class (`net.minecraft.class_1297`, `a/b/C`, `Outer$Inner`), `Class#member` (every overload), or a bare simple class or member name, matched in any namespace. `--from NS` matches in one namespace only, `--to NS` prints one namespace only, `--limit` (50), `--json`. No classpath, no network, nothing remapped. Also the MCP tool `jdx_mappings` and `GET /v1/mappings?query=…&mappings=FILE` (no workspace needed, issue #227); the CLI itself never forwards to a daemon. Exits 1 on no match, 3 on an unknown namespace or missing file, 5 on an unreadable or unrecognised file. See [Mapping files](guide/mappings.md). |
 
+Every command that takes `--mappings FILE` also takes `--print-namespace NS` (issue #286). It prints the answer's names in namespace `NS` of the same file, headed by a `names:` line, and adds a `names` object to `--json`. The same option is `printNamespace` over MCP, HTTP, batch lines and the daemon. Qualified class names, `Owner#member` refs, and bare names that contain a digit or are a capitalized class name, when they map to one `NS` name, are rewritten. Source file names and paths are not. An unknown namespace, or `--print-namespace` without `--mappings`, exits 3. See [Mapping files](guide/mappings.md#print-the-answer-in-another-namespace).
+
 ## Environment and maintenance
 
 | Command | Purpose | Key flags / notes |

@@ -13,7 +13,6 @@ import dev.jdx.cli.defaultRoundTrip
 import dev.jdx.cli.effectiveJson
 import dev.jdx.cli.effectiveNoDaemon
 import dev.jdx.cli.effectiveWorkspace
-import dev.jdx.index.mappings.MappedQuery
 import dev.jdx.index.service.JdxService
 import dev.jdx.index.workspace.FileWorkspaceStore
 import dev.jdx.index.workspace.WorkspaceStore
@@ -109,6 +108,14 @@ class ShowCommand(
             "daemon applies it server-side.",
     )
 
+    private val printNamespace by option(
+        "--print-namespace",
+        help = "With --mappings: print the answer's names in this namespace of the mapping file " +
+            "(e.g. named), headed by a 'names:' line. Qualified names, Owner#member refs and " +
+            "digit-bearing names (class_1297, method_5773) are rewritten; the default stays the " +
+            "jar's own names.",
+    )
+
     private val noDaemon by option(
         "--no-daemon",
         help = "Force in-process execution: do not forward this query to the background " +
@@ -123,6 +130,7 @@ class ShowCommand(
                 roots = WarmRoots(jars = jars, coords = coord, repos = repo, fetch = fetch, noJdk = noJdk, release = release),
                 noDaemon = effectiveNoDaemon(noDaemon),
                 mappings = mappings,
+                printNamespace = printNamespace,
                 json = json,
                 terminate = terminate,
                 store = store,
@@ -145,9 +153,7 @@ class ShowCommand(
             release = release,
         )) {
             is ReadCommandSupport.RootsOrFailure.Ready -> {
-                val outcome = mappings?.let { file ->
-                    MappedQuery.run(ref, Path.of(file)) { r -> query(r, resolved.roots) }
-                } ?: query(ref, resolved.roots)
+                val outcome = ReadCommandSupport.mapped(ref, mappings, printNamespace) { r -> query(r, resolved.roots) }
                 ReadCommandSupport.finish(outcome, "show", json, noColor, terminate)
             }
             is ReadCommandSupport.RootsOrFailure.Failed ->

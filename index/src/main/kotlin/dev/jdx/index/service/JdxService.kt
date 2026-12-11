@@ -519,6 +519,30 @@ public object JdxService {
         }
 
         /**
+         * [inner] printed with its names rewritten into another namespace of a
+         * mapping file (`--print-namespace`, issue #286): one `names:` provenance
+         * line above the rewritten answer; `--json` gains a top-level `names`
+         * object. [renamer] is null when the answer held no name the file lists,
+         * and then the answer prints unchanged under the note.
+         */
+        public class Renamed(
+            public val inner: ServiceOutcome,
+            public val renamer: dev.jdx.core.mappings.NamespaceRenamer?,
+            public val note: dev.jdx.core.mappings.NamesNote,
+        ) : ServiceOutcome {
+            override val exitCode: Int get() = inner.exitCode
+            private fun rewrite(text: String): String = renamer?.rewriteText(text) ?: text
+            override fun renderText(color: Boolean): String = note.renderText() + "\n" + rewrite(inner.renderText(color))
+            override fun renderBriefText(color: Boolean): String =
+                note.renderText() + "\n" + rewrite(inner.renderBriefText(color))
+            override fun toJson(command: String): String {
+                val json = inner.toJson(command)
+                val renamed = renamer?.rewriteJson(json) ?: json
+                return renamed.dropLast(1) + ",\"names\":" + note.toJson() + "}"
+            }
+        }
+
+        /**
          * A JDK release-origin answer (`since`, issue #310): exit 0. Text and JSON are the
          * CLI's own `jdx since` rendering, so every adapter answers byte-identically.
          */

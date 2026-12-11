@@ -19,7 +19,6 @@ import dev.jdx.cli.effectiveWorkspace
 import dev.jdx.core.render.ErrorResult
 import dev.jdx.decompile.DecompilerId
 import dev.jdx.sources.KotlinMode
-import dev.jdx.index.mappings.MappedQuery
 import dev.jdx.index.service.JdxService
 import dev.jdx.index.workspace.FileWorkspaceStore
 import dev.jdx.index.workspace.WorkspaceStore
@@ -155,6 +154,14 @@ class BodyCommand(
             "file. A running daemon applies it server-side.",
     )
 
+    private val printNamespace by option(
+        "--print-namespace",
+        help = "With --mappings: print the answer's names in this namespace of the mapping file " +
+            "(e.g. named), headed by a 'names:' line. Qualified names, Owner#member refs and " +
+            "digit-bearing names (class_1297, method_5773) are rewritten; the default stays the " +
+            "jar's own names.",
+    )
+
     private val noDaemon by option(
         "--no-daemon",
         help = "Force in-process execution: do not forward this query to the background " +
@@ -192,6 +199,7 @@ class BodyCommand(
                 roots = WarmRoots(jars = jars, coords = coord, repos = repo, fetch = fetch, noJdk = noJdk, release = release),
                 noDaemon = effectiveNoDaemon(noDaemon),
                 mappings = mappings,
+                printNamespace = printNamespace,
                 json = json,
                 terminate = terminate,
                 store = store,
@@ -231,9 +239,7 @@ class BodyCommand(
                         else -> KotlinMode.PSI
                     },
                 )
-                val outcome = mappings?.let { file ->
-                    MappedQuery.run(ref, Path.of(file)) { r -> query(r, resolved.roots, options) }
-                } ?: query(ref, resolved.roots, options)
+                val outcome = ReadCommandSupport.mapped(ref, mappings, printNamespace) { r -> query(r, resolved.roots, options) }
                 ReadCommandSupport.finish(outcome, "body", json, noColor, terminate)
             }
             is ReadCommandSupport.RootsOrFailure.Failed ->

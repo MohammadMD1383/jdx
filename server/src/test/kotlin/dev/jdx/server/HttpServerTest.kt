@@ -440,6 +440,24 @@ class HttpServerTest {
     }
 
     @Test
+    fun `printNamespace prints the answer in the mapped namespace (issue 286)`(@TempDir dir: Path) {
+        val file = tinyMappings(dir)
+        val server = httpServer()
+        server.start()
+        try {
+            val base = "/members?query=${enc("dev.jdx.fixtures.Generics")}&mappings=${enc(file.toString())}"
+            val response = get(server, "$base&printNamespace=named")
+            response.statusCode() shouldBe 200
+            response.body() shouldContain "\"names\":{\"file\":\"fx.tiny\""
+            response.body() shouldContain "com.named.Box#wrap(java.lang.Object)"
+            get(server, "$base&printNamespace=yarn").statusCode() shouldBe 400
+            get(server, "/members?query=${enc("dev.jdx.fixtures.Generics")}&printNamespace=named").statusCode() shouldBe 400
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
     fun `a ref the jar answers as typed is byte-identical without a mapping`(@TempDir dir: Path) {
         val file = tinyMappings(dir)
         val server = httpServer()

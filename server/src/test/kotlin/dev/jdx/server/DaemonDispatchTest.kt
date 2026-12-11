@@ -252,4 +252,46 @@ class DaemonDispatchTest {
             server.stop()
         }
     }
+
+    @Test
+    fun `members with mappings and printNamespace answers like the cold MappedQuery (issue 286)`() {
+        val file = tempDir.resolve("names-mappings.tiny").toFile()
+        file.writeText(
+            "tiny\t2\t0\tintermediary\tnamed\nc\tdev/jdx/fixtures/Generics\tcom/named/Box\n" +
+                "\tm\t(Ljava/lang/Object;)Ljava/lang/Object;\tidentity\twrap\n",
+        )
+        val server = dispatchServer()
+        server.start()
+        try {
+            val roots = fixtureRoots()
+            val query = "dev.jdx.fixtures.Generics"
+            val request = req(RpcCommand.MEMBERS, query, "mappings" to file.absolutePath, "printNamespace" to "named")
+            val line = DaemonProbe.roundTrip(socket(), request)!!
+            val inner = request.copy(params = request.params - "mappings" - "printNamespace")
+            val cold = MappedQuery.run(query, file.toPath(), "named") { ref ->
+                JdxService.dispatch(inner.copy(query = ref), roots)
+            }
+            line shouldBe cold.toJson("members")
+            line shouldContain "\"names\":{"
+            line shouldContain "com.named.Box#wrap(java.lang.Object)"
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `a batch line with printNamespace is renamed, and without mappings is a usage error (issue 286)`() {
+        val file = tempDir.resolve("batch-names.tiny").toFile()
+        file.writeText("tiny\t2\t0\tintermediary\tnamed\nc\tdev/jdx/fixtures/Generics\tcom/named/Box\n")
+        val roots = fixtureRoots()
+        val renamed = dispatchMappedLine(
+            req(RpcCommand.SHOW, "dev.jdx.fixtures.Generics", "mappings" to file.absolutePath, "printNamespace" to "named"),
+        ) { JdxService.dispatch(it, roots) }
+        renamed.exitCode shouldBe 0
+        renamed.toJson("show") shouldContain "com.named.Box"
+        val alone = dispatchMappedLine(req(RpcCommand.SHOW, "dev.jdx.fixtures.Generics", "printNamespace" to "named")) {
+            JdxService.dispatch(it, roots)
+        }
+        alone.exitCode shouldBe 3
+    }
 }

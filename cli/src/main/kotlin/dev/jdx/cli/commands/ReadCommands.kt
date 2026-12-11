@@ -17,7 +17,6 @@ import dev.jdx.cli.effectiveJson
 import dev.jdx.cli.effectiveNoDaemon
 import dev.jdx.cli.effectiveWorkspace
 import dev.jdx.core.render.ErrorResult
-import dev.jdx.index.mappings.MappedQuery
 import dev.jdx.index.service.JdxService
 import dev.jdx.index.workspace.FileWorkspaceStore
 import dev.jdx.index.workspace.WorkspaceStore
@@ -199,6 +198,14 @@ class MembersCommand(
             "the jar's own, headed by a 'mapped:' line naming the file.",
     )
 
+    private val printNamespace by option(
+        "--print-namespace",
+        help = "With --mappings: print the answer's names in this namespace of the mapping file " +
+            "(e.g. named), headed by a 'names:' line. Qualified names, Owner#member refs and " +
+            "digit-bearing names (class_1297, method_5773) are rewritten; the default stays the " +
+            "jar's own names.",
+    )
+
     private val noDaemon by option(
         "--no-daemon",
         help = "Force in-process execution: do not forward this query to the background " +
@@ -244,6 +251,7 @@ class MembersCommand(
                 roots = WarmRoots(jars = jars, coords = coord, repos = repo, fetch = fetch, noJdk = noJdk, release = release),
                 noDaemon = effectiveNoDaemon(noDaemon),
                 mappings = mappings,
+                printNamespace = printNamespace,
                 json = json,
                 terminate = terminate,
                 store = store,
@@ -284,7 +292,7 @@ class MembersCommand(
         )) {
             is ReadCommandSupport.RootsOrFailure.Ready -> {
                 val run = { r: String -> query(r, resolved.roots, filters, declared, includeSynthetic, limit) }
-                val outcome = mappings?.let { file -> MappedQuery.run(ref, Path.of(file), run) } ?: run(ref)
+                val outcome = ReadCommandSupport.mapped(ref, mappings, printNamespace, run)
                 ReadCommandSupport.finish(outcome, "members", json, noColor, terminate, maxLines, brief)
             }
             is ReadCommandSupport.RootsOrFailure.Failed ->
@@ -451,6 +459,14 @@ class OutlineCommand(
             "daemon applies it server-side.",
     )
 
+    private val printNamespace by option(
+        "--print-namespace",
+        help = "With --mappings: print the answer's names in this namespace of the mapping file " +
+            "(e.g. named), headed by a 'names:' line. Qualified names, Owner#member refs and " +
+            "digit-bearing names (class_1297, method_5773) are rewritten; the default stays the " +
+            "jar's own names.",
+    )
+
     private val noDaemon by option(
         "--no-daemon",
         help = "Force in-process execution: do not forward this query to the background " +
@@ -495,6 +511,7 @@ class OutlineCommand(
                 roots = WarmRoots(jars = jars, coords = coord, repos = repo, fetch = fetch, noJdk = noJdk, release = release),
                 noDaemon = effectiveNoDaemon(noDaemon),
                 mappings = mappings,
+                printNamespace = printNamespace,
                 json = json,
                 terminate = terminate,
                 store = store,
@@ -534,7 +551,7 @@ class OutlineCommand(
             release = release,
         )) {
             is ReadCommandSupport.RootsOrFailure.Ready -> {
-                val outcome = ReadCommandSupport.mapped(ref, mappings) { r ->
+                val outcome = ReadCommandSupport.mapped(ref, mappings, printNamespace) { r ->
                     query(r, resolved.roots, filters, true, includeSynthetic, limit)
                 }
                 ReadCommandSupport.finish(outcome, "outline", json, noColor, terminate, maxLines, brief)

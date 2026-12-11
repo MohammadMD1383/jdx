@@ -133,6 +133,12 @@ public object DaemonClient {
      * regular file stays in-process (the cold path owns that error), and a
      * warm exit 1 also re-runs in-process: a daemon older than this change
      * ignores the param and answers as typed, so its miss is not trusted.
+     *
+     * [printNamespace] (`--print-namespace`, issue #286) rides along as a
+     * `printNamespace` param next to `mappings`. Without [mappings] the query
+     * stays in-process (the cold path owns that usage error), and a warm answer
+     * that lacks the `names` note (a daemon older than this change) is re-run
+     * in-process too.
      */
     public fun serveWarmIfReady(
         request: RpcRequest,
@@ -151,7 +157,9 @@ public object DaemonClient {
         warmMaxLines: Int? = null,
         color: Boolean = false,
         mappings: String? = null,
+        printNamespace: String? = null,
     ): Boolean {
+        if (printNamespace != null && mappings == null) return false
         val workspaceName = workspaceNameForDaemon(flagWorkspace, getenv, store)
         if (!shouldAttempt(noDaemon, json, roots, workspaceName, runtimeDir)) return false
         val socket = DaemonPaths.socketPathIn(runtimeDir!!, workspaceName!!.trim())
@@ -159,12 +167,16 @@ public object DaemonClient {
             request
         } else {
             val file = mappingFileForDaemon(mappings) ?: return false
-            request.copy(params = request.params + ("mappings" to file))
+            request.copy(
+                params = request.params + ("mappings" to file) +
+                    (if (printNamespace != null) mapOf(PRINT_NAMESPACE_PARAM to printNamespace) else emptyMap()),
+            )
         }
         val mapped = mappings != null
         if (json) {
             val hit = tryWarm(request, socket, roundTrip) ?: return false
             if (mapped && hit.exitCode == 1) return false
+            if (printNamespace != null && hit.exitCode == 0 && "\"names\":{" !in hit.line) return false
             printer(hit.line)
             if (hit.exitCode != 0) terminate(hit.exitCode)
             return true
@@ -178,12 +190,16 @@ public object DaemonClient {
         )
         val hit = tryWarmText(textRequest, socket, roundTrip) ?: return false
         if (mapped && hit.exitCode == 1) return false
+        if (printNamespace != null && hit.exitCode == 0 && !hit.text.lines().any { it.startsWith("names: ") }) return false
         val answer = if (color) Ansi.colorizeListing(hit.text) else hit.text
         printer(answer)
         for (line in WarningLines.cap(hit.warningLines)) errPrinter(line)
         if (hit.exitCode != 0) terminate(hit.exitCode)
         return true
     }
+
+    /** The wire param that carries `--print-namespace` (issue #286). */
+    public const val PRINT_NAMESPACE_PARAM: String = "printNamespace"
 
     /**
      * The absolute path a `--mappings` value is forwarded as (issue #24), or

@@ -164,4 +164,33 @@ class MappedQueryTest {
         out.mapping.toName shouldBe "net.minecraft.class_1297#method_5773"
         out.mapping.fromNamespace shouldBe "named"
     }
+
+    @Test
+    fun `printNamespace wraps a translated answer under the mapped line (issue 286)`() {
+        val seen = mutableListOf<String>()
+        val out = MappedQuery.run("net.minecraft.entity.Entity", tiny(), "named", intermediaryJar(seen))
+        out.shouldBeInstanceOf<ServiceOutcome.Mapped>()
+        out.inner.shouldBeInstanceOf<ServiceOutcome.Renamed>()
+        val lines = out.renderText().lines()
+        lines[0] shouldStartWith "mapped: net.minecraft.entity.Entity (named) -> net.minecraft.class_1297 (intermediary)"
+        lines[1] shouldBe "names: printed in named (the jar's names are intermediary) via m.tiny (tiny v2)"
+        out.toJson("show") shouldContain ",\"names\":{\"file\":\"m.tiny\",\"format\":\"tiny v2\",\"from\":\"intermediary\",\"to\":\"named\"},\"mapping\":"
+    }
+
+    @Test
+    fun `printNamespace infers the jar namespace of an answer that needed no translation`() {
+        val out = MappedQuery.run("net.minecraft.class_1297", tiny(), "named", intermediaryJar(mutableListOf()))
+        out.shouldBeInstanceOf<ServiceOutcome.Renamed>()
+        out.note.from shouldBe "intermediary"
+    }
+
+    @Test
+    fun `an unknown printNamespace is a usage error before any query, failures stay unchanged`() {
+        val seen = mutableListOf<String>()
+        val out = MappedQuery.run("x.Y", tiny(), "yarn", intermediaryJar(seen))
+        out.exitCode shouldBe 3
+        seen shouldBe emptyList()
+        out.renderText() shouldContain "namespaces: official, intermediary, named"
+        MappedQuery.run("x.Y", tiny(), "named", intermediaryJar(seen)).shouldBeInstanceOf<ServiceOutcome.Failure>()
+    }
 }
