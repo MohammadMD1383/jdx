@@ -315,6 +315,10 @@ public val HTTP_MAPPABLE_COMMANDS: Set<RpcCommand> = setOf(
     RpcCommand.DOC,
     RpcCommand.SOURCE,
     RpcCommand.FLOW,
+    RpcCommand.OUTLINE,
+    RpcCommand.SAMPLES,
+    RpcCommand.ANNOTATED,
+    RpcCommand.RESOLVE,
 )
 
 private const val MAPPINGS_KEY: String = "mappings"

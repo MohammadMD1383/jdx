@@ -421,6 +421,25 @@ class HttpServerTest {
     }
 
     @Test
+    fun `outline and resolve take mappings (issue 287)`(@TempDir dir: Path) {
+        val file = tinyMappings(dir)
+        val server = httpServer()
+        server.start()
+        try {
+            for (command in listOf("outline", "resolve")) {
+                val response = get(server, "/$command?query=${enc("com.named.Box")}&mappings=${enc(file.toString())}")
+                response.statusCode() shouldBe 200
+                response.body() shouldContain "\"ok\":true"
+                response.body() shouldContain "\"command\":\"$command\""
+                response.body() shouldContain "\"mapping\":"
+                response.body() shouldContain "dev.jdx.fixtures.Generics"
+            }
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
     fun `a ref the jar answers as typed is byte-identical without a mapping`(@TempDir dir: Path) {
         val file = tinyMappings(dir)
         val server = httpServer()
@@ -478,6 +497,7 @@ class HttpServerTest {
             setOf(
                 "show", "members", "body", "usages", "callers", "calls",
                 "hierarchy", "implementors", "signature", "doc", "source", "flow",
+                "outline", "samples", "annotated", "resolve",
             )
     }
 }

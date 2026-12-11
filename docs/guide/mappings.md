@@ -224,9 +224,24 @@ jdx flow 'net.minecraft.entity.Entity#tick' --jars minecraft-intermediary.jar --
 
 The producers in the answer (`call Owner#m(...)`, `field Owner#f`, `new T`) and the thrown types stay in the jar's own names. The same file works as the `mappings` parameter of MCP `jdx_flow`, `GET /v1/flow` and `flow` batch lines.
 
+### Outline, samples, annotated and resolve
+
+`jdx outline`, `jdx samples`, `jdx annotated` and `jdx resolve` take `--mappings FILE` too ([#287](https://github.com/MohammadMD1383/jdx/issues/287)), with the same rule: the ref (for `annotated`, the annotation type) is tried as typed, then under its other-namespace names, and every other flag applies to the translated query. For example, real call sites of a Yarn-named method across an intermediary modpack:
+
+```bash
+jdx samples 'net.minecraft.world.World#getBlockState' --jars 'mods/*.jar' --jars minecraft-intermediary.jar --mappings mappings.tiny
+```
+
+```text
+mapped: net.minecraft.world.World#getBlockState (named) -> net.minecraft.class_1937#method_8320 (intermediary) via mappings.tiny (tiny v2)
+...
+```
+
+`resolve` translates a qualified name (`net.minecraft.entity.Entity`, `Type#member`), and a bare simple name the jar does not know (`Entity`) is matched against the simple names in the file, like `jdx mappings` does. Recipe aliases of `annotated` (`deprecated`, `test`, ...) and the `--where` element names are not translated. With these, every ref-taking command takes `--mappings`. `search`, `ls`, `tree` and `literals` take patterns rather than refs, `since` answers from the JDK's own API data, and `diff` compares two jars in one namespace, so none of them take a mapping file.
+
 ### From an MCP client
 
-The MCP tools `jdx_show`, `jdx_members`, `jdx_body`, `jdx_usages`, `jdx_callers`, `jdx_calls`, `jdx_hierarchy`, `jdx_implementors`, `jdx_signature`, `jdx_doc`, `jdx_source` and `jdx_flow` take the same file in an optional `mappings` parameter ([#276](https://github.com/MohammadMD1383/jdx/issues/276)):
+The MCP tools `jdx_show`, `jdx_members`, `jdx_body`, `jdx_usages`, `jdx_callers`, `jdx_calls`, `jdx_hierarchy`, `jdx_implementors`, `jdx_signature`, `jdx_doc`, `jdx_source`, `jdx_flow`, `jdx_outline`, `jdx_samples`, `jdx_annotated` and `jdx_resolve` take the same file in an optional `mappings` parameter ([#276](https://github.com/MohammadMD1383/jdx/issues/276)):
 
 ```json
 {"name": "jdx_body", "arguments": {"query": "net.minecraft.entity.Entity#tick", "jars": "/home/me/minecraft-intermediary.jar", "mappings": "/home/me/mappings.tiny"}}
@@ -253,8 +268,8 @@ echo '{"command":"show","query":"net.minecraft.entity.Entity","params":{"mapping
   | jdx batch --jars /home/me/minecraft-intermediary.jar
 ```
 
-Each line follows the same rule as `GET`: on `show`, `members`, `body`, `usages`, `callers`, `calls`, `hierarchy`, `implementors`, `signature`, `doc`, `source` and `flow` the entry is consumed, the ref is tried as typed first, and a translated hit's envelope gains the `mapping` object. Lines can name different files or none. A missing or unreadable file fails only its own line (exit 3 or 5), never the stream. On `jdx batch` a relative path resolves against your working directory, and on `POST /v1/batch` against the server's. A `mappings` line keeps its own `mappings` parameter.
+Each line follows the same rule as `GET`: on `show`, `members`, `body`, `usages`, `callers`, `calls`, `hierarchy`, `implementors`, `signature`, `doc`, `source`, `flow`, `outline`, `samples`, `annotated` and `resolve` the entry is consumed, the ref is tried as typed first, and a translated hit's envelope gains the `mapping` object. Lines can name different files or none. A missing or unreadable file fails only its own line (exit 3 or 5), never the stream. On `jdx batch` a relative path resolves against your working directory, and on `POST /v1/batch` against the server's. A `mappings` line keeps its own `mappings` parameter.
 
 ## What it does not do yet
 
-Refs are translated only on `show`, `members`, `body`, `usages`, `callers`, `calls`, `hierarchy`, `implementors`, `signature`, `doc`, `source` and `flow` (CLI, MCP, `GET` over HTTP, and `POST /v1/batch` / `jdx batch` lines). Refs are also translated when the CLI forwards to a running daemon. Names in the output, and the other commands (`outline`, `samples`, `annotated`, ...), still answer in the jar's own names. Until those land, pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). The remaining work is tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).
+Refs are translated on every ref-taking command: `show`, `members`, `outline`, `body`, `usages`, `callers`, `calls`, `hierarchy`, `implementors`, `signature`, `doc`, `source`, `flow`, `samples`, `annotated` and `resolve` (CLI, MCP, `GET` over HTTP, `POST /v1/batch` / `jdx batch` lines, and when the CLI forwards to a running daemon). Names in the output still answer in the jar's own names. Until those land, pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). The remaining work is tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).
