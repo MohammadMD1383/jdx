@@ -213,4 +213,28 @@ class JdkSinceTest {
         assertEquals(20, JdkSince.releaseOf('K'))
         assertEquals(null, JdkSince.releaseOf('-'))
     }
+
+    @Test
+    fun `label is the short release text for one hit (issue 27)`() {
+        assertEquals("11", since.label("java.lang.String#isBlank()"))
+        assertEquals("8 (or earlier)", since.label("java.lang.String"))
+        assertTrue(since.label("java.lang.Integer#<init>(int)")!!.contains("deprecated in 9"))
+        assertEquals(null, since.label("java.lang.String#valueOf"), "several overloads answer: no single label")
+        assertEquals(null, since.label("com.example.NotJdk#foo()"))
+        assertEquals(null, since.label("java.lang.String#noSuchMember()"))
+    }
+
+    @Test
+    fun `removed APIs say the first release without them (issue 27)`() {
+        val compiler = found("java.lang.Compiler").hits.single()
+        assertEquals(21, compiler.removedIn)
+        assertTrue(found("java.lang.Compiler").renderText().startsWith("java.lang.Compiler  since 8 (or earlier) (deprecated for removal in 9) (removed in 21)"))
+        assertTrue(found("java.lang.Compiler").toJson().contains("\"removalSince\":9,\"removedIn\":21}"))
+        assertEquals(11, found("java.lang.Runtime#runFinalizersOnExit").hits.single().removedIn)
+        assertEquals(11, found("java.lang.Thread#destroy()").hits.single().removedIn)
+        // still in the running JDK: nothing removed, and the JSON keeps the old fields
+        assertEquals(null, found("java.lang.Thread#suspend()").hits.single().removedIn)
+        assertEquals(null, found("java.lang.String#isBlank").hits.single().removedIn)
+        assertTrue(!found("java.lang.String#isBlank").toJson().contains("removedIn"))
+    }
 }

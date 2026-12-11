@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- `jdx since` covers the rest of issue #27. `--history JAR` (repeat it, oldest
+  version first, or name a directory of jars) answers for a library: the first
+  listed version with the type or member, labelled from the file name, plus the
+  versions that deprecated and removed it:
+  `com.google.gson.JsonParser#parseString(java.lang.String)  since 2.8.6`. The
+  wire `since` command takes the same list as a `history` parameter. A JDK API
+  the running JDK no longer has now says when it went:
+  `java.lang.Compiler  since 8 (or earlier) (deprecated for removal in 9) (removed in 21)`
+  (`--json`: `removedIn`). `jdx members --since` and `jdx outline --since`
+  (MCP `since: true`) put the JDK release on every row:
+  `method public boolean isEmpty()  [since 11]`.
+
 - `--mappings FILE` now works on `jdx outline`, `samples`, `annotated` and
   `resolve` too (issue #287, follow-up to #24), so every ref-taking command
   takes a mapping file. The ref (the annotation type for `annotated`) is

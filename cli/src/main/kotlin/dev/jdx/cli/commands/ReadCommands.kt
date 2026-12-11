@@ -103,6 +103,13 @@ class MembersCommand(
         help = "Maximum member rows shown (default 50); the rest become a truncation footer.",
     ).int().default(50)
 
+    private val since by option(
+        "--since",
+        help = "Append the JDK release that introduced each member ('[since 11]', " +
+            "'[since 9 (deprecated in 17)]'), read from the running JDK's ct.sym like `jdx since`. " +
+            "Rows that are not JDK APIs are unchanged.",
+    ).flag()
+
     private val withDoc by option(
         "--with-doc",
         help = "Include the first javadoc sentence per member.",
@@ -230,6 +237,7 @@ class MembersCommand(
                     withDoc = withDoc,
                     sort = sort,
                     view = view,
+                    since = since,
                     declared = declared,
                 ),
                 flagWorkspace = effectiveWorkspace(workspace),
@@ -260,6 +268,7 @@ class MembersCommand(
             sort = ReadCommandSupport.sortOf(sort),
             withDoc = withDoc,
             view = ReadCommandSupport.viewOf(view),
+            since = since,
         )
         when (val resolved = ReadCommandSupport.resolveRoots(
             jars,
@@ -344,6 +353,13 @@ class OutlineCommand(
         "--limit",
         help = "Maximum member rows shown (default 50); the rest become a truncation footer.",
     ).int().default(50)
+
+    private val since by option(
+        "--since",
+        help = "Append the JDK release that introduced each member ('[since 11]', " +
+            "'[since 9 (deprecated in 17)]'), read from the running JDK's ct.sym like `jdx since`. " +
+            "Rows that are not JDK APIs are unchanged.",
+    ).flag()
 
     private val withDoc by option(
         "--with-doc",
@@ -473,6 +489,7 @@ class OutlineCommand(
                     withDoc = withDoc,
                     sort = sort,
                     view = view,
+                    since = since,
                 ),
                 flagWorkspace = effectiveWorkspace(workspace),
                 roots = WarmRoots(jars = jars, coords = coord, repos = repo, fetch = fetch, noJdk = noJdk, release = release),
@@ -502,6 +519,7 @@ class OutlineCommand(
             sort = ReadCommandSupport.sortOf(sort),
             withDoc = withDoc,
             view = ReadCommandSupport.viewOf(view),
+            since = since,
         )
         when (val resolved = ReadCommandSupport.resolveRoots(
             jars,

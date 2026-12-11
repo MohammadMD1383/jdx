@@ -325,6 +325,7 @@ public object DaemonClient {
         sort: String = "kind",
         view: String = "kotlin",
         declared: Boolean = false,
+        since: Boolean = false,
     ): RpcRequest = RpcRequest(
         command = RpcCommand.MEMBERS,
         query = ref,
@@ -341,6 +342,8 @@ public object DaemonClient {
             put("sort", sort.lowercase())
             put("view", view.lowercase())
             put("declared", declared.toText())
+            // Only when asked: a default warm request stays byte-identical (issue #27).
+            if (since) put("since", "true")
         },
     )
 
@@ -357,6 +360,7 @@ public object DaemonClient {
         withDoc: Boolean = false,
         sort: String = "kind",
         view: String = "kotlin",
+        since: Boolean = false,
     ): RpcRequest = RpcRequest(
         command = RpcCommand.OUTLINE,
         query = ref,
@@ -372,6 +376,7 @@ public object DaemonClient {
             put("withDoc", withDoc.toText())
             put("sort", sort.lowercase())
             put("view", view.lowercase())
+            if (since) put("since", "true")
         },
     )
 

@@ -37,6 +37,7 @@ import dev.jdx.core.rpc.RpcCommand
 import dev.jdx.core.rpc.RpcRequest
 import dev.jdx.decompile.DecompilerId
 import dev.jdx.index.mappings.MappingService
+import dev.jdx.index.since.JarSince
 import dev.jdx.index.since.JdkSince
 import dev.jdx.sources.KotlinMode
 import dev.jdx.index.cache.CacheService
@@ -95,7 +96,7 @@ import java.nio.file.Paths
  * - `members`: `kind` (all|method|field|ctor|property), `access`
  *   (all|public|protected|package|private), `static`/`instance` (mutually exclusive),
  *   `from`, `grep`, `includeSynthetic`, `limit`, `withDoc`, `sort`
- *   (kind|name|declaring), `view` (kotlin|jvm), `declared`.
+ *   (kind|name|declaring), `view` (kotlin|jvm), `declared`, `since` (JDK release per row, issue #27).
  * - `outline`: the `members` params minus `declared` (always declared-only).
  * - `body`: `context`, `lineNumbers`, `maxLines`, `withSignature`, `withDoc`,
  *   `engine` (vineflower|javap).
@@ -122,7 +123,9 @@ import java.nio.file.Paths
  * - `callers`: `depth`, `in`, `exclude`, `limit`, `exact`.
  * - `calls`: `depth`, `in`, `exclude`, `externalOnly`, `limit`.
  * - `flow`: `limit` (exit rows, issue #291).
- * - `since`: no params; reads this process's JDK `ct.sym`, never `roots` (issue #310).
+ * - `since`: reads this process's JDK `ct.sym`, never `roots` (issue #310); with `history`
+ *   (one or more jar paths or directories, oldest first, separated by the platform path
+ *   separator) it compares those versions of a library instead (issue #27).
  * - `samples`: `limit`, `in`, `exclude`, `preferSources`, `maxLines`.
  * - `literals`: `regex`, `ignoreCase`, `in`, `exclude`, `limit` (issue #86).
  * - `services`: optional query (empty = every registration), `regex`,
@@ -413,9 +416,21 @@ public fun JdxService.dispatch(request: RpcRequest, roots: RootsSpec): ServiceOu
             is MappingService.Outcome.Failure -> ServiceOutcome.Failure(outcome.error)
         }
         // Reads this process's JDK ct.sym only; `roots` is not used (see daemonRoots, issue #310).
-        RpcCommand.SINCE -> when (val outcome = sharedJdkSince.query(scope.query)) {
-            is JdkSince.Outcome.Found -> ServiceOutcome.Since(outcome)
-            is JdkSince.Outcome.Failure -> ServiceOutcome.Failure(outcome.error)
+        RpcCommand.SINCE -> {
+            // `history` (issue #27): the library's jars oldest first, path-separator separated.
+            val history = scope.params["history"]?.split(java.io.File.pathSeparatorChar)?.map { it.trim() }?.filter { it.isNotEmpty() }
+            if (history.isNullOrEmpty()) {
+                when (val outcome = sharedJdkSince.query(scope.query)) {
+                    is JdkSince.Outcome.Found -> ServiceOutcome.Since(outcome)
+                    is JdkSince.Outcome.Failure -> ServiceOutcome.Failure(outcome.error)
+                }
+            } else {
+                val versions = JarSince.versionsOf(history.map { java.nio.file.Path.of(it) })
+                when (val outcome = JarSince(versions).query(scope.query)) {
+                    is JarSince.Outcome.Found -> ServiceOutcome.LibrarySince(outcome)
+                    is JarSince.Outcome.Failure -> ServiceOutcome.Failure(outcome.error)
+                }
+            }
         }
         RpcCommand.VERSION, RpcCommand.DOCTOR, RpcCommand.HEALTH ->
             ServiceOutcome.Failure(
@@ -812,6 +827,7 @@ private class ParamScope(
             },
             withDoc = bool("withDoc"),
             view = view() ?: return null,
+            since = bool("since"),
         )
     }
 

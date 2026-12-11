@@ -54,6 +54,8 @@ public class JdkSince(
         val deprecatedSince: Int? = null,
         val forRemoval: Boolean = false,
         val removalSince: Int? = null,
+        /** The first release without it, when the running JDK no longer has it (issue #27). */
+        val removedIn: Int? = null,
     ) {
         internal fun sinceText(running: Int): String = "since $since" + when {
             orEarlier -> " (or earlier)"
@@ -61,7 +63,7 @@ public class JdkSince(
             finalSince != null -> " (preview; final in $finalSince)"
             else -> " (preview; not final in JDK $running)"
         } + (if (declaredSince != null && inheritedFrom != null) " (inherited from $inheritedFrom before $declaredSince)" else "") +
-            deprecatedText()
+            deprecatedText() + (removedIn?.let { " (removed in $it)" } ?: "")
 
         /** Issue #27 follow-up: `(deprecated in 9)`, `(deprecated for removal in 18)`. */
         private fun deprecatedText(): String {
@@ -86,7 +88,8 @@ public class JdkSince(
                         ""
                     }
                     ) +
-                (if (deprecatedSince != null) ",\"deprecatedSince\":$deprecatedSince,\"forRemoval\":$forRemoval,\"removalSince\":${removalSince ?: "null"}" else "") + "}"
+                (if (deprecatedSince != null) ",\"deprecatedSince\":$deprecatedSince,\"forRemoval\":$forRemoval,\"removalSince\":${removalSince ?: "null"}" else "") +
+                (if (removedIn != null) ",\"removedIn\":$removedIn" else "") + "}"
     }
 
     /**
@@ -230,8 +233,36 @@ public class JdkSince(
 
     private fun latest(history: TypeHistory): ClassData = history.perRelease[history.perRelease.lastKey()]!!
 
+    /**
+     * Recently read type histories (`members --since` asks about one type per row, issue #27);
+     * bounded, and a miss is cached too.
+     */
+    private val historyCache = object : LinkedHashMap<String, Any>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Any>?): Boolean = size > 256
+    }
+
     /** release -> class data from ct.sym, plus the running image for the running release. */
     private fun history(index: CtSymIndex, internal: String, publicOnly: Boolean): TypeHistory? {
+        val key = "$publicOnly:$internal"
+        synchronized(historyCache) { historyCache[key] }?.let { return it as? TypeHistory }
+        val read = readHistory(index, internal, publicOnly)
+        synchronized(historyCache) { historyCache[key] = read ?: NO_HISTORY }
+        return read
+    }
+
+    /**
+     * The release label `members --since` prints for one member or type ref
+     * (issue #27): `11`, `8 (or earlier)`, `9 (deprecated in 17)`, ... or null when
+     * the ref is not a JDK API (a library type, a non-public member, a malformed ref).
+     * When several overloads answer, null too: the caller passes a full signature.
+     */
+    public fun label(ref: String): String? {
+        val found = query(ref) as? Outcome.Found ?: return null
+        val hit = found.hits.singleOrNull() ?: return null
+        return hit.sinceText(runningFeature).removePrefix("since ")
+    }
+
+    private fun readHistory(index: CtSymIndex, internal: String, publicOnly: Boolean): TypeHistory? {
         val perRelease = sortedMapOf<Int, ClassData>()
         index.classes[internal].orEmpty().forEach { (releases, entry) ->
             val data = classData(index.read(entry), apiOnly = false)
@@ -261,8 +292,14 @@ public class JdkSince(
             hitFor(dotted, "class", previewIn, earliest),
             history.perRelease.mapValues { it.value.deprecated },
             history.perRelease.mapValues { it.value.removalDeprecated },
-        )
+        ).copy(removedIn = removedAfter(history.perRelease.lastKey()))
     }
+
+    /**
+     * Removed-in (issue #27): the release after [lastPresent] when that is before the running
+     * JDK, so the running JDK no longer has the API. ct.sym covers every release in between.
+     */
+    private fun removedAfter(lastPresent: Int): Int? = if (lastPresent < runningFeature) lastPresent + 1 else null
 
     /**
      * Deprecated-in (issue #27 follow-up): the first release of the unbroken run of releases,
@@ -364,7 +401,17 @@ public class JdkSince(
         return seen
             .filter { (k, _) -> params == null || (k.first == "method" && normalize(parameterText(k.third)) == params) }
             .map { (k, previewIn) ->
-                withDeprecation(sinceHit(history, dotted, k, previewIn, earliest, histories), deprecatedIn.getValue(k), removalIn.getValue(k))
+                val hit = withDeprecation(sinceHit(history, dotted, k, previewIn, earliest, histories), deprecatedIn.getValue(k), removalIn.getValue(k))
+                // Removed only when it no longer resolves on the type at all: a member that moved
+                // up to a supertype is still there for callers (issue #27).
+                val lastDeclared = previewIn.keys.max()
+                val typeLast = history.perRelease.lastKey()
+                val removed = when {
+                    lastDeclared < typeLast && inheritedIn(history.internal, typeLast, k, histories) != null -> null
+                    lastDeclared < typeLast -> lastDeclared + 1
+                    else -> removedAfter(typeLast)
+                }
+                if (removed == null) hit else hit.copy(removedIn = removed)
             }
             .sortedWith(compareBy<Hit>({ it.since }, { it.ref }))
     }
@@ -443,6 +490,8 @@ public class JdkSince(
     }
 
     public companion object {
+        private val NO_HISTORY = Any()
+
         /** Releases whose preview APIs were marked only by `@Deprecated(forRemoval = true)` (JEP 12 before the annotation). */
         private val LEGACY_PREVIEW_RELEASES = 12..13
 

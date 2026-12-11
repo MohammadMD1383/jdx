@@ -400,6 +400,11 @@ private fun memberFilterParams(): List<McpParam> = listOf(
         name = "withDoc",
         description = "Include the first javadoc sentence per member.",
     ),
+    flagParam(
+        name = "since",
+        description = "Add the JDK release that introduced each member (from the running JDK's ct.sym, " +
+            "like jdx_since). Members that are not JDK APIs get no label.",
+    ),
     enumParam(
         name = "sort",
         description = "Row order. kind groups by member kind (the default). name is a flat name order. " +
@@ -1372,9 +1377,11 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
             earlier) means the oldest release ct.sym knows. A preview-first API reads since 19
             (preview; final in 21). A member the type does not declare is answered on the supertype
             that declares it, and a member overridden only in a later release answers the earlier
-            release it was inherited in. Use jdx_signature or jdx_doc for what the API is. JDK only:
-            library jars have no release history here. No such
-            type or member is code 1; a malformed ref is code 3; a missing ct.sym is code 5. Reads no
+            release it was inherited in. Use jdx_signature or jdx_doc for what the API is. For a
+            library, pass history: the paths of the library's jar versions, oldest first, separated by
+            the platform path separator (a directory means its jars in version order). The answer is
+            then the first listed version with the symbol, plus deprecatedIn and removedIn. No such
+            type or member is code 1; a malformed ref is code 3; a missing ct.sym or jar is code 5. Reads no
             classpath, no workspace and no network.
             """,
         ),
@@ -1383,6 +1390,11 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
                 description = "A fully qualified JDK type, 'Type#member' (every overload) or " +
                     "'Type#member(params)'.",
                 examples = listOf("java.lang.String#isBlank", "java.util.List#of(java.lang.Object)", "java.lang.Record"),
+            ),
+            stringParam(
+                name = "history",
+                description = "Library mode: jar paths (or directories of jars) oldest first, separated by " +
+                    "the platform path separator (':' on Linux and macOS, ';' on Windows). Omit for the JDK.",
             ),
             workspaceParam(),
         ),
