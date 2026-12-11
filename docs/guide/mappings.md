@@ -270,6 +270,39 @@ echo '{"command":"show","query":"net.minecraft.entity.Entity","params":{"mapping
 
 Each line follows the same rule as `GET`: on `show`, `members`, `body`, `usages`, `callers`, `calls`, `hierarchy`, `implementors`, `signature`, `doc`, `source`, `flow`, `outline`, `samples`, `annotated` and `resolve` the entry is consumed, the ref is tried as typed first, and a translated hit's envelope gains the `mapping` object. Lines can name different files or none. A missing or unreadable file fails only its own line (exit 3 or 5), never the stream. On `jdx batch` a relative path resolves against your working directory, and on `POST /v1/batch` against the server's. A `mappings` line keeps its own `mappings` parameter.
 
+## Print the answer in another namespace
+
+By default every name in an answer is the jar's own name, whatever namespace you typed the ref in. Add `--print-namespace NS` next to `--mappings` to print the answer's names in namespace `NS` of the same file ([#286](https://github.com/MohammadMD1383/jdx/issues/286)). It works on every command that takes `--mappings`:
+
+```bash
+jdx body 'net.minecraft.entity.Entity#baseTick' --jars minecraft-intermediary.jar --mappings mappings.tiny --print-namespace named
+```
+
+```text
+mapped: net.minecraft.entity.Entity#baseTick (named) -> net.minecraft.class_1297#method_5670 (intermediary) via mappings.tiny (tiny v2)
+names: printed in named (the jar's names are intermediary) via mappings.tiny (tiny v2)
+net.minecraft.entity.Entity#baseTick()
+  source: decompiled by vineflower from minecraft-intermediary.jar · net/minecraft/class_1297.java:341-403  ⚠ reconstructed
+   public void baseTick() {
+      this.getWorld().getProfiler().push("entityBaseTick");
+      this.stateAtPos = null;
+      if (this.hasVehicle() && this.getVehicle().isRemoved()) {
+         this.stopRiding();
+      }
+...
+```
+
+The `names:` line says which namespace the names were printed in and which namespace the jar uses. When the ref was translated, the jar's namespace is the one the `mapped:` line names. Otherwise it is the namespace with the most names in the answer. In `--json` the envelope gains a top-level `names` object (`{"file":…,"format":…,"from":"intermediary","to":"named"}`), and string values are rewritten the same way. The same option is the `printNamespace` parameter over MCP, on `GET /v1/<command>`, on batch lines, and through a running daemon.
+
+This rewrites the printed text. Nothing is remapped, and the answer is the same answer:
+
+- A qualified class name (`net.minecraft.class_1297`) is printed with its `NS` name, and so is the owner in `Owner#member`. The member in `Owner#member` is rewritten too when all of that class's members with that name map to one `NS` name.
+- A bare name, like a member in a signature row or a decompiled body, or a simple class name, is rewritten only when the file maps it to exactly one `NS` name. It must also either contain a digit (`class_1297`, `method_5670`, `field_6002`, SRG `func_70071_h_`) or be a capitalized class name (`Entity`). Intermediary and SRG names always qualify.
+- Short obfuscated names such as `a` or `bsr`, and member names without a digit (`tick`), are too common to rewrite out of context. They change only as a qualified name or inside `Owner#member`, so a ProGuard answer printed from `obfuscated` keeps its bare member names.
+- Source file names (`class_1297.java:42`), jar names and path segments are real values and are never rewritten. A name the file has no `NS` name for keeps the jar's name.
+- Failures and empty answers print unchanged. An unknown namespace is exit 3, naming the file's namespaces, and so is `--print-namespace` without `--mappings`.
+- A ref printed this way, for example a `next:` hint, is in `NS`. Run it with the same `--mappings` file.
+
 ## What it does not do yet
 
-Refs are translated on every ref-taking command: `show`, `members`, `outline`, `body`, `usages`, `callers`, `calls`, `hierarchy`, `implementors`, `signature`, `doc`, `source`, `flow`, `samples`, `annotated` and `resolve` (CLI, MCP, `GET` over HTTP, `POST /v1/batch` / `jdx batch` lines, and when the CLI forwards to a running daemon). Names in the output still answer in the jar's own names. Until those land, pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md). The remaining work is tracked in [#24](https://github.com/MohammadMD1383/jdx/issues/24).
+Refs are translated on every ref-taking command: `show`, `members`, `outline`, `body`, `usages`, `callers`, `calls`, `hierarchy`, `implementors`, `signature`, `doc`, `source`, `flow`, `samples`, `annotated` and `resolve` (CLI, MCP, `GET` over HTTP, `POST /v1/batch` / `jdx batch` lines, and when the CLI forwards to a running daemon). Names in the output are the jar's own unless you add `--print-namespace`, and that only rewrites the printed text, under the limits above. jdx never remaps a jar. For a fully remapped jar (bare member names without digits, `a`-style obfuscated names in every position), pass the Loom-mapped jar with `--jars` as in the [Minecraft mods guide](minecraft-mods.md).

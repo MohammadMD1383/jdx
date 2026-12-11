@@ -99,7 +99,8 @@ curl http://127.0.0.1:7070/v1/health
 On `show`, `members`, `body`, `usages`, `callers`, `calls`, `hierarchy`,
 `implementors`, `signature`, `doc`, `source`, `flow`, `outline`, `samples`, `annotated` and
 `resolve`, a `mappings=FILE` parameter
-translates a ref typed in another namespace of a mapping file, like CLI `--mappings`
+translates a ref typed in another namespace of a mapping file, like CLI `--mappings`, and
+`printNamespace=NS` prints the answer's names in another namespace of that file (`--print-namespace`)
 (see [Mappings](mappings.md#over-http)). Batch lines take it as a `mappings` entry in `params`
 ([Mappings](mappings.md#in-batch-lines)).
 

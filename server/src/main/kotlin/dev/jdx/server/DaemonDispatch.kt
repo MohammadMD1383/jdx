@@ -59,7 +59,12 @@ public fun jdxServiceHandler(
             else -> when (val resolved = JdxService.daemonRoots(workspace, request.query, store, request.command)) {
                 is DaemonRoots.Ready -> {
                     val mappings = request.params[MAPPINGS_PARAM_KEY]?.trim()?.takeIf { it.isNotEmpty() }
-                    if (request.command in HTTP_MAPPABLE_COMMANDS && mappings != null) {
+                    if (request.command in HTTP_MAPPABLE_COMMANDS && mappings == null &&
+                        printNamespaceOf(request.params) != null
+                    ) {
+                        printNamespaceWithoutMappings(request.query)
+                            .toJsonWithWarmText(request.command.wire, request.params)
+                    } else if (request.command in HTTP_MAPPABLE_COMMANDS && mappings != null) {
                         mappedJson(request, mappings, resolved.roots)
                     } else {
                         JdxService.dispatchJson(request, resolved.roots)
@@ -81,8 +86,8 @@ private fun mappedJson(request: RpcRequest, mappings: String, roots: JdxService.
     } catch (e: Exception) {
         return errorEnvelope(request.command.wire, request.query, 3, "usage error: --mappings: ${e.message}")
     }
-    val inner = request.copy(params = request.params - MAPPINGS_PARAM_KEY)
-    val outcome = MappedQuery.run(request.query, file) { ref ->
+    val inner = request.copy(params = request.params - MAPPINGS_PARAM_KEY - PRINT_NAMESPACE_KEY)
+    val outcome = MappedQuery.run(request.query, file, printNamespaceOf(request.params)) { ref ->
         JdxService.dispatch(inner.copy(query = ref), roots)
     }
     return outcome.toJsonWithWarmText(request.command.wire, request.params)

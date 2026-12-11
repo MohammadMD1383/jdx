@@ -40,14 +40,22 @@ internal object ReadCommandSupport {
     /**
      * Runs [query] for [ref], through [MappedQuery] when a `--mappings` file
      * is given (issue #24): the ref as typed first, then its other-namespace
-     * spellings from the file.
+     * spellings from the file. With [printNamespace] (`--print-namespace`,
+     * issue #286) the answer's names are printed in that namespace; without a
+     * mappings file it is a usage error (exit 3).
      */
     fun mapped(
         ref: String,
         mappings: String?,
+        printNamespace: String? = null,
         query: (String) -> JdxService.ServiceOutcome,
-    ): JdxService.ServiceOutcome =
-        mappings?.let { file -> MappedQuery.run(ref, Path.of(file), query) } ?: query(ref)
+    ): JdxService.ServiceOutcome = when {
+        mappings != null -> MappedQuery.run(ref, Path.of(mappings), printNamespace, query)
+        printNamespace != null -> JdxService.ServiceOutcome.Failure(
+            ErrorResult.generic(ref, exitCode = 3, message = "usage error: --print-namespace needs --mappings FILE"),
+        )
+        else -> query(ref)
+    }
 
 
     /** Builds the workspace roots both commands read: repeatable `--jars`, JDK unless dropped. */

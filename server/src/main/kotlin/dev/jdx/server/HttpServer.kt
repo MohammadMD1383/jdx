@@ -211,8 +211,11 @@ public class JdxHttpServer(
                 val outcome = when (val resolved = service.daemonRoots(effectiveWorkspace(params), query, store, command)) {
                     is DaemonRoots.Ready -> {
                         val mappings = params[MAPPINGS_KEY]?.trim()?.takeIf { it.isNotEmpty() }
-                        if (command in HTTP_MAPPABLE_COMMANDS && mappings != null) {
-                            val wire = params - "query" - "workspace" - MAPPINGS_KEY
+                        val printNamespace = printNamespaceOf(params)
+                        if (command in HTTP_MAPPABLE_COMMANDS && mappings == null && printNamespace != null) {
+                            printNamespaceWithoutMappings(query)
+                        } else if (command in HTTP_MAPPABLE_COMMANDS && mappings != null) {
+                            val wire = params - "query" - "workspace" - MAPPINGS_KEY - PRINT_NAMESPACE_KEY
                             val file = try {
                                 Path.of(mappings).toAbsolutePath()
                             } catch (e: Exception) {
@@ -221,7 +224,7 @@ public class JdxHttpServer(
                                     errorEnvelope(command.wire, query, 3, "usage error: --mappings: ${e.message}"),
                                 )
                             }
-                            MappedQuery.run(query, file) { ref ->
+                            MappedQuery.run(query, file, printNamespace) { ref ->
                                 service.dispatch(RpcRequest(command, ref, wire), resolved.roots)
                             }
                         } else {

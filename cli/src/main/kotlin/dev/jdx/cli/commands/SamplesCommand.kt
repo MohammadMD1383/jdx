@@ -143,6 +143,14 @@ class SamplesCommand(
             "daemon applies it server-side.",
     )
 
+    private val printNamespace by option(
+        "--print-namespace",
+        help = "With --mappings: print the answer's names in this namespace of the mapping file " +
+            "(e.g. named), headed by a 'names:' line. Qualified names, Owner#member refs and " +
+            "digit-bearing names (class_1297, method_5773) are rewritten; the default stays the " +
+            "jar's own names.",
+    )
+
     private val noDaemon by option(
         "--no-daemon",
         help = "Force in-process execution: do not forward this query to the background " +
@@ -178,6 +186,7 @@ class SamplesCommand(
                 roots = WarmRoots(jars = jars, coords = coord, repos = repo, fetch = fetch, noJdk = noJdk, release = release),
                 noDaemon = effectiveNoDaemon(noDaemon),
                 mappings = mappings,
+                printNamespace = printNamespace,
                 json = json,
                 terminate = terminate,
                 store = store,
@@ -200,7 +209,7 @@ class SamplesCommand(
             release = release,
         )) {
             is ReadCommandSupport.RootsOrFailure.Ready -> {
-                val outcome = ReadCommandSupport.mapped(ref, mappings) { r ->
+                val outcome = ReadCommandSupport.mapped(ref, mappings, printNamespace) { r ->
                     query(
                         r,
                         resolved.roots,

@@ -280,11 +280,26 @@ private fun mappingsParam(): McpParam = stringParam(
     examples = listOf("mappings/yarn.tiny", "/abs/path/client.txt"),
 )
 
-/** Ref tools also take `mappings` after `discover` (issue #24). */
+/**
+ * The `printNamespace` argument name (`--print-namespace`, issue #286). Like
+ * `mappings` it is consumed by [McpSession] and never forwarded.
+ */
+public const val PRINT_NAMESPACE_PARAM: String = "printNamespace"
+
+private fun printNamespaceParam(): McpParam = stringParam(
+    name = PRINT_NAMESPACE_PARAM,
+    description = "With mappings: print the answer's names in this namespace of the mapping file " +
+        "(e.g. named). Qualified class names, Owner#member refs and digit-bearing names such as " +
+        "class_1297 or method_5773 are rewritten; the envelope gains a top-level names object. " +
+        "Without it the answer keeps the jar's own names. An unknown namespace is error code 3.",
+    examples = listOf("named", "intermediary"),
+)
+
+/** Ref tools also take `mappings` and `printNamespace` after `discover` (issues #24 and #286). */
 private fun withMappings(tool: McpToolDefinition): McpToolDefinition =
     if (tool.command in MAPPABLE_COMMANDS) {
         val at = tool.params.indexOfFirst { it.name == "discover" } + 1
-        tool.copy(params = tool.params.take(at) + mappingsParam() + tool.params.drop(at))
+        tool.copy(params = tool.params.take(at) + mappingsParam() + printNamespaceParam() + tool.params.drop(at))
     } else {
         tool
     }
@@ -1519,7 +1534,7 @@ private val ROOT_KEYS: Set<String> = setOf("query", "workspace", "jars", "coord"
 public fun McpToolDefinition.requestFor(query: String, params: Map<String, String>): RpcRequest {
     val mapped = command in MAPPABLE_COMMANDS
     val wireParams = params.filterKeys { key ->
-        key !in ROOT_KEYS && hasParam(key) && !(mapped && key == MAPPINGS_PARAM)
+        key !in ROOT_KEYS && hasParam(key) && !(mapped && (key == MAPPINGS_PARAM || key == PRINT_NAMESPACE_PARAM))
     }
     return RpcRequest(command, query, wireParams)
 }
