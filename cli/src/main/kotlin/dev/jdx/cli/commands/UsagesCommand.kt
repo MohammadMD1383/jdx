@@ -59,8 +59,9 @@ class UsagesCommand(
             "annotation element values (issue #26 — e.g. --where forRemoval=true); " +
             "annotation-use spelling 'Type(k=v)' (omit leading @ on the CLI) is " +
             "accepted with --kind annotation and peels into the type + where clauses; " +
-            "source-dir hits are textual mentions (ref only), so call|read|write|new|throw|annotation " +
-            "show bytecode-backed edges alone. " +
+            "source-dir hits are textual mentions classified best-effort as " +
+            "call|read|write|new|ref, so --kind keeps the source rows of that kind " +
+            "(throw|annotation show bytecode-backed rows alone; issue #182). " +
             "impl|override land with hierarchy (jdx hierarchy, jdx implementors). " +
             "--in/--exclude filter by artifact label (jar file, JDK module or source-dir name). " +
             "--src adds a source dir root (repeatable; stored via jdx ws create --src). " +

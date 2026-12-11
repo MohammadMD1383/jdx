@@ -51,14 +51,110 @@ public object SourceUsages {
         char != null && (char.isLetterOrDigit() || char == '_' || char == '$')
 
     /** One textual mention: the path relative to the scanned root plus the 1-based line. */
-    public data class SourceMention(val relativePath: String, val line: Int)
+    public data class SourceMention(val relativePath: String, val line: Int, val kind: String = "ref")
+
+    private val declarationLeaders = setOf(
+        "void", "fun", "class", "interface", "enum", "record", "object",
+        "int", "long", "short", "byte", "char", "boolean", "float", "double",
+        "val", "var",
+    )
+
+    /**
+     * Best-effort kind of the mentions of [simpleName] on one source line (issue #182).
+     * Not a parse: comments and string literals are blanked, then each occurrence is read
+     * from its neighbours. `new Name` is `new`; a member followed by `(` is `call` unless
+     * it looks like a declaration (`void greet(`, `fun greet(`), in which case `ref`;
+     * a member assigned (`=`, `+=`, `++`, `--`) is `write`; any other member mention is
+     * `read`; a type mention is `ref`. When occurrences on one line disagree, the most
+     * specific wins: new, call, write, read, ref.
+     */
+    public fun kindOfLine(line: String, simpleName: String, memberQuery: Boolean): String {
+        val code = blankLiteralsAndComments(line)
+        val kinds = LinkedHashSet<String>()
+        var from = 0
+        while (true) {
+            val at = code.indexOf(simpleName, from)
+            if (at < 0) break
+            val before = if (at == 0) null else code[at - 1]
+            val end = at + simpleName.length
+            val after = if (end >= code.length) null else code[end]
+            if (!isWordChar(before) && !isWordChar(after)) {
+                kinds.add(classifyOccurrence(code, at, end, memberQuery))
+            }
+            from = at + 1
+        }
+        for (k in listOf("new", "call", "write", "read", "ref")) if (k in kinds) return k
+        return "ref"
+    }
+
+    private fun classifyOccurrence(code: String, at: Int, end: Int, memberQuery: Boolean): String {
+        var b = at - 1
+        while (b >= 0 && code[b] == ' ') b--
+        val prevChar = if (b >= 0) code[b] else null
+        var wordEnd = b + 1
+        while (b >= 0 && isWordChar(code[b])) b--
+        val prevWord = code.substring(b + 1, wordEnd)
+        var a = end
+        while (a < code.length && code[a] == ' ') a++
+        val nextChar = if (a < code.length) code[a] else null
+        val next2 = if (a + 1 < code.length) code[a + 1] else null
+        if (!memberQuery) {
+            return if (prevWord == "new" && (b < 0 || !isWordChar(code[b]))) "new" else "ref"
+        }
+        if (prevChar == ':' && b >= 0 && code[b] == ':') return "ref"
+        if (nextChar == '(') {
+            val qualified = prevChar == '.'
+            return if (!qualified && prevWord in declarationLeaders) "ref" else "call"
+        }
+        if (prevChar == '+' && b >= 0 && code[b] == '+') return "write"
+        if (prevChar == '-' && b >= 0 && code[b] == '-') return "write"
+        if (nextChar == '+' && next2 == '+') return "write"
+        if (nextChar == '-' && next2 == '-') return "write"
+        if (nextChar == '=' && next2 != '=') return "write"
+        if (nextChar != null && nextChar in "+-*/%&|^" && next2 == '=') return "write"
+        if ((nextChar == '<' || nextChar == '>') && a + 2 < code.length && code[a + 2] == '=' && code[a + 1] == nextChar) return "write"
+        return "read"
+    }
+
+    /** Replaces string/char literal contents and `//` comments with spaces, keeping length and columns. */
+    private fun blankLiteralsAndComments(line: String): String {
+        val out = StringBuilder(line)
+        var i = 0
+        while (i < line.length) {
+            val c = line[i]
+            if (c == '/' && i + 1 < line.length && line[i + 1] == '/') {
+                for (j in i until line.length) out.setCharAt(j, ' ')
+                break
+            }
+            if (c == '"' || c == '\'') {
+                val quote = c
+                var j = i + 1
+                while (j < line.length && line[j] != quote) {
+                    if (line[j] == '\\') {
+                        out.setCharAt(j, ' ')
+                        j++
+                    }
+                    if (j < line.length) out.setCharAt(j, ' ')
+                    j++
+                }
+                i = j + 1
+                continue
+            }
+            i++
+        }
+        return out.toString()
+    }
 
     /**
      * Scans [root] for [simpleName] mentions: walks regular `.java`/`.kt` files,
      * reads each as UTF-8 lines (unreadable/undecodable files read as no mentions),
      * returns sorted `(relativePath, line)` pairs. Never throws.
      */
-    public fun scanSourceDir(root: java.nio.file.Path, simpleName: String): List<SourceMention> {
+    public fun scanSourceDir(
+        root: java.nio.file.Path,
+        simpleName: String,
+        memberQuery: Boolean = false,
+    ): List<SourceMention> {
         val out = ArrayList<SourceMention>()
         try {
             java.nio.file.Files.walk(root).use { stream ->
@@ -74,7 +170,7 @@ public object SourceUsages {
                     val relative = runCatching { root.relativize(path).joinToString("/") }
                         .getOrNull() ?: name
                     for (line in mentionsInLines(lines, simpleName)) {
-                        out.add(SourceMention(relative, line))
+                        out.add(SourceMention(relative, line, kindOfLine(lines[line - 1], simpleName, memberQuery)))
                     }
                 }
             }

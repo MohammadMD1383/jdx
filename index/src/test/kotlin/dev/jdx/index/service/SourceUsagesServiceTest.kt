@@ -64,7 +64,7 @@ class SourceUsagesServiceTest {
         val outcome = JdxService.usages("u.Lib#greet", roots(writeSources()))
         outcome.exitCode shouldBe 0
         val text = textOf(outcome)
-        text shouldContain "  ref Calls.java:2"
+        text shouldContain "  call Calls.java:2"
         text shouldNotContain "App.java"
     }
 
@@ -73,7 +73,7 @@ class SourceUsagesServiceTest {
         val outcome = JdxService.usages(
             "u.Lib#greet",
             roots(writeSources()),
-            UsageOptions(contextLines = 1, kind = UsageKindFilter.REF, inArtifact = "proj-src"),
+            UsageOptions(contextLines = 1, kind = UsageKindFilter.ALL, inArtifact = "proj-src"),
         )
         outcome.exitCode shouldBe 0
         val hit = usageListOf(outcome).hits.single { it.fromRef.startsWith("Calls.java:") }
@@ -85,16 +85,34 @@ class SourceUsagesServiceTest {
     }
 
     @Test
-    fun `kind call shows bytecode edges alone`() {
+    fun `kind call shows bytecode edges and source call sites`() {
         val outcome = JdxService.usages(
-            "u.Lib",
+            "u.Lib#greet",
             roots(writeSources()),
             UsageOptions(kind = UsageKindFilter.CALL),
         )
         outcome.exitCode shouldBe 0
         val text = textOf(outcome)
-        text shouldContain "  call u.App#run()"
-        text shouldNotContain "App.java"
+        text shouldContain "  call Calls.java:2"
+    }
+
+    @Test
+    fun `source mentions carry best-effort kinds and kind filters keep matching rows`() {
+        val src = writeSources()
+        Files.writeString(
+            src.resolve("Fields.java"),
+            "class Fields {\n  int n;\n  void w() { n = 1; }\n  int r() { return n; }\n  Lib make() { return new Lib(); }\n}\n",
+        )
+        fun rows(ref: String, kind: UsageKindFilter): List<String> {
+            val outcome = JdxService.usages(ref, roots(src), UsageOptions(kind = kind, inArtifact = "proj-src"))
+            val listing = outcome as? ServiceOutcome.UsageList ?: return emptyList()
+            return listing.listing.hits.map { "${it.kind} ${it.fromRef}" }.sorted()
+        }
+        rows("u.Lib#greet", UsageKindFilter.ALL) shouldBe listOf("call Calls.java:2")
+        rows("u.Lib#greet", UsageKindFilter.REF) shouldBe emptyList()
+        rows("u.Lib", UsageKindFilter.NEW) shouldBe listOf("new Fields.java:5")
+        rows("u.Lib", UsageKindFilter.REF).contains("ref App.java:1") shouldBe true
+        rows("u.Lib", UsageKindFilter.REF).any { it.startsWith("new ") } shouldBe false
     }
 
     @Test
