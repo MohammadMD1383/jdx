@@ -538,6 +538,34 @@ class UsagesServiceTest {
     }
 
     @Test
+    fun `exclude that drops every row says the rows sit in excluded artifacts`() {
+        // Issue #326: the target resolved; --exclude emptied the answer.
+        val roots = caseRoots()
+        val thrown = JdxService.usages(
+            "u.Boom",
+            roots,
+            UsageOptions(kind = UsageKindFilter.THROW, exclude = "usages-case*"),
+        )
+        thrown.exitCode shouldBe 1
+        val text = textOf(thrown)
+        text shouldContain "no usages of 'u.Boom' outside excluded artifacts: 1 row in --exclude 'usages-case*'"
+        text shouldContain "usages-case.jar"
+        text shouldContain "--kind throw --sites lists athrow sites instead"
+        text shouldNotContain "in the workspace"
+        thrown.toJson("usages") shouldContain "outside excluded artifacts"
+
+        val all = textOf(JdxService.usages("u.Lib", roots, UsageOptions(exclude = "usages-case*")))
+        all shouldContain "outside excluded artifacts"
+        all shouldNotContain "--sites"
+
+        // An --exclude that matches nothing relevant keeps the plain message.
+        val none = textOf(
+            JdxService.usages("u.Boom", roots, UsageOptions(kind = UsageKindFilter.THROW, exclude = "no-such*")),
+        )
+        none shouldNotContain "outside excluded artifacts"
+    }
+
+    @Test
     fun `limit truncates whole rows with a hint`() {
         val outcome = JdxService.usages("u.Lib", caseRoots(), UsageOptions(limit = 2))
         outcome.exitCode shouldBe 0

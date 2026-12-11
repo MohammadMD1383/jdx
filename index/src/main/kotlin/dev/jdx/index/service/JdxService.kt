@@ -3371,77 +3371,87 @@ public object JdxService {
                 emptyMap()
             }
             val edgeCache = activeEdgeCache()
-            opened.forEachIndexed { rootIndex, open ->
-                scanClassEdges(
-                    open,
-                    edgeCache,
-                    needEdges = edgeKinds.isNotEmpty(),
-                    needBytes = wantThrows || wantAnnotations || wantSites,
-                    include = { fromBinary ->
-                        // T-012 reports the JDK module as the artifact (e.g.
-                        // `java.base`) — per entry, since one `jrt:/` root spans
-                        // many modules.
+            // Issue #326: [excludedOnly] re-runs the same scan over just the
+            // artifacts `--exclude` dropped, so an empty answer can say the
+            // target resolved and its rows sit in excluded jars.
+            fun scanRoots(excludedOnly: Boolean) {
+                opened.forEachIndexed { rootIndex, open ->
+                    scanClassEdges(
+                        open,
+                        edgeCache,
+                        needEdges = edgeKinds.isNotEmpty(),
+                        needBytes = wantThrows || wantAnnotations || wantSites,
+                        include = { fromBinary ->
+                            // T-012 reports the JDK module as the artifact (e.g.
+                            // `java.base`) — per entry, since one `jrt:/` root spans
+                            // many modules.
+                            val label = rootLabel(open, fromBinary)
+                            matchesArtifactFilter(options.inArtifact, label) &&
+                                if (excludedOnly) {
+                                    options.exclude != null && matchesArtifactFilter(options.exclude, label)
+                                } else {
+                                    options.exclude == null || !matchesArtifactFilter(options.exclude, label)
+                                }
+                        },
+                        unreadable = { fromBinary, detail ->
+                            if (reported.add(fromBinary)) warnings.add(corruptClassWarning(fromBinary, open, detail))
+                        },
+                    ) { fromBinary, bytes, edges ->
                         val label = rootLabel(open, fromBinary)
-                        matchesArtifactFilter(options.inArtifact, label) &&
-                            (options.exclude == null || !matchesArtifactFilter(options.exclude, label))
-                    },
-                    unreadable = { fromBinary, detail ->
-                        if (reported.add(fromBinary)) warnings.add(corruptClassWarning(fromBinary, open, detail))
-                    },
-                ) { fromBinary, bytes, edges ->
-                    val label = rootLabel(open, fromBinary)
-                    for (edge in edges) {
-                        if (edge.toOwner != binary) {
-                            // Issue #212: `sub.inheritedMember()` compiles to an
-                            // edge naming the subtype — it still resolves to
-                            // this declaration when nothing in between
-                            // redeclares it.
-                            if (memberName == null || edge.toMember != memberName) continue
-                            if (!inheritedOwnerResolves(edge.toOwner, memberName, edge.toDescriptor)) continue
-                        }
-                        if (edge.kind !in edgeKinds) continue
-                        if (newOnly && edge.toMember != "<init>") continue
-                        if (memberName != null) {
-                            if (edge.toMember != memberName) continue
-                            val edgeDescriptor = edge.toDescriptor
-                            if (memberDescriptors != null) {
-                                if (edgeDescriptor == null || edgeDescriptor !in memberDescriptors) continue
-                            } else if (!wantFieldEdges && edgeDescriptor != null && !edgeDescriptor.startsWith("(")) {
-                                // A return-qualified ref names a method, never a field.
-                                continue
+                        for (edge in edges) {
+                            if (edge.toOwner != binary) {
+                                // Issue #212: `sub.inheritedMember()` compiles to an
+                                // edge naming the subtype — it still resolves to
+                                // this declaration when nothing in between
+                                // redeclares it.
+                                if (memberName == null || edge.toMember != memberName) continue
+                                if (!inheritedOwnerResolves(edge.toOwner, memberName, edge.toDescriptor)) continue
                             }
-                        }
-                        pending.add(
-                            PendingUsage(
-                                hit = UsageHit(
-                                    fromRef = canonicalFromRef(edge.fromClass, edge.fromMember, edge.fromDescriptor),
-                                    artifact = label,
-                                    kind = if (newOnly) "new" else usageKindWord(edge.kind),
-                                    targetRef = edgeTargetRef(edge),
-                                    file = edge.sourceFile,
-                                    line = edge.line,
+                            if (edge.kind !in edgeKinds) continue
+                            if (newOnly && edge.toMember != "<init>") continue
+                            if (memberName != null) {
+                                if (edge.toMember != memberName) continue
+                                val edgeDescriptor = edge.toDescriptor
+                                if (memberDescriptors != null) {
+                                    if (edgeDescriptor == null || edgeDescriptor !in memberDescriptors) continue
+                                } else if (!wantFieldEdges && edgeDescriptor != null && !edgeDescriptor.startsWith("(")) {
+                                    // A return-qualified ref names a method, never a field.
+                                    continue
+                                }
+                            }
+                            pending.add(
+                                PendingUsage(
+                                    hit = UsageHit(
+                                        fromRef = canonicalFromRef(edge.fromClass, edge.fromMember, edge.fromDescriptor),
+                                        artifact = label,
+                                        kind = if (newOnly) "new" else usageKindWord(edge.kind),
+                                        targetRef = edgeTargetRef(edge),
+                                        file = edge.sourceFile,
+                                        line = edge.line,
+                                    ),
+                                    fromClass = edge.fromClass,
+                                    rootIndex = rootIndex,
                                 ),
-                                fromClass = edge.fromClass,
-                                rootIndex = rootIndex,
-                            ),
-                        )
-                    }
-                    if (bytes != null) {
-                        val metaHits = mutableListOf<UsageHit>()
-                        collectMetadataUsages(
-                            bytes, fromBinary, label, binary, wantThrows, wantAnnotations,
-                            options.where, annotationDefaults, reported, warnings, metaHits,
-                            whereFiltered,
-                        )
-                        for (hit in metaHits) pending.add(PendingUsage(hit = hit))
-                        if (wantSites) {
-                            for (hit in throwSiteHits(bytes, fromBinary, label, binary)) {
-                                pending.add(PendingUsage(hit = hit, fromClass = fromBinary, rootIndex = rootIndex))
+                            )
+                        }
+                        if (bytes != null) {
+                            val metaHits = mutableListOf<UsageHit>()
+                            collectMetadataUsages(
+                                bytes, fromBinary, label, binary, wantThrows, wantAnnotations,
+                                options.where, annotationDefaults, reported, warnings, metaHits,
+                                whereFiltered,
+                            )
+                            for (hit in metaHits) pending.add(PendingUsage(hit = hit))
+                            if (wantSites) {
+                                for (hit in throwSiteHits(bytes, fromBinary, label, binary)) {
+                                    pending.add(PendingUsage(hit = hit, fromClass = fromBinary, rootIndex = rootIndex))
+                                }
                             }
                         }
                     }
                 }
             }
+            scanRoots(excludedOnly = false)
 
             // T-031 source-dir scan (D-010): textual whole-word mentions, always
             // `ref` kind — text cannot tell call from read from write, so
@@ -3490,7 +3500,8 @@ public object JdxService {
                     "$filtered annotated $noun '@$canonicalTarget' but none match $clauses " +
                         "(drop --where to list them with their values)"
                 } else {
-                    "no usages of '$canonicalTarget' in the workspace"
+                    excludedUsagesDetail(canonicalTarget, options) { scanRoots(excludedOnly = true); pending }
+                        ?: "no usages of '$canonicalTarget' in the workspace"
                 }
                 return ServiceOutcome.Failure(
                     ErrorResult.notFound(rawRef, emptyList(), detail = detail, targetResolved = true),
@@ -6572,6 +6583,33 @@ public object JdxService {
             }
         }
         return hits
+    }
+
+    /**
+     * Issue #326: when `--exclude` left `usages` empty, re-scan only the
+     * excluded artifacts ([excludedRows]) and, if they hold rows, say so
+     * instead of "no usages ... in the workspace". Null when `--exclude` is
+     * unset or the excluded artifacts hold nothing either.
+     */
+    private fun excludedUsagesDetail(
+        target: String,
+        options: UsageOptions,
+        excludedRows: () -> List<PendingUsage>,
+    ): String? {
+        val glob = options.exclude ?: return null
+        val rows = excludedRows()
+        if (rows.isEmpty()) return null
+        val artifacts = rows.map { it.hit.artifact }.distinct().sorted()
+        val noun = if (rows.size == 1) "row" else "rows"
+        val shown = artifacts.take(3).joinToString(", ") +
+            if (artifacts.size > 3) ", +${artifacts.size - 3} more" else ""
+        val hint = if (options.kind == UsageKindFilter.THROW && !options.sites) {
+            "; --kind throw --sites lists athrow sites instead"
+        } else {
+            ""
+        }
+        return "no usages of '$target' outside excluded artifacts: ${rows.size} $noun in " +
+            "--exclude '$glob' ($shown) (drop --exclude to list them$hint)"
     }
 
     private data class PendingUsage(
