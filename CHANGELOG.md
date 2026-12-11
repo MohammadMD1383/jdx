@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `jdx usages --src <dir>` classifies source-directory hits best-effort
+  instead of always reporting `ref` (issue #182): a member followed by `(`
+  is `call`, an assigned member (`=`, `+=`, `++`, `--`) is `write`, another
+  member mention is `read`, `new Type` is `new`, and anything uncertain
+  stays `ref`. `--kind call|read|write|new|ref` now keeps the source rows
+  of that kind, so a project's own call sites are no longer dropped by
+  `--kind call`. Comments and string literals do not decide the kind.
+
 - `jdx usages` no longer answers "no usages of 'X' in the workspace" when the
   target resolved and `--exclude` dropped every row (issue #326). It re-scans
   just the excluded artifacts and says where the rows are:

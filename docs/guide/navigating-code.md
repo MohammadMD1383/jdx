@@ -46,7 +46,7 @@ on the CLI).
 
 `--in` / `--exclude` filter by artifact (jar file name, JDK module or source directory), and
 `--src <dir>` adds your project's source directories — those hits are textual mentions with
-line numbers. `--context N` shows a short source window around each call site when paired
+line numbers, classified best-effort as `call`, `read`, `write`, `new` or `ref`. `--context N` shows a short source window around each call site when paired
 sources (or `--src`) are available; `0` (default) is location-only (`File.java:line`).
 
 ## Type hierarchy: `hierarchy` and `implementors`
@@ -177,7 +177,7 @@ $ jdx resources META-INF/MANIFEST.MF --cat --coord com.google.code.gson:gson:2.1
   member through the subtype (`LivingDeathEvent#setCanceled(boolean)`), as `members` lists it.
   `calls` stays bytecode-exact — an invoke instruction names one owner, so callees are not
   expanded to the override set.
-- Usages found in source directories are textual (`ref` kind only).
+- Usages found in source directories are textual. Their kind is best-effort from the line (`call`, `read`, `write`, `new`, or `ref` when uncertain), not a parse (issue #182).
 - `usages --kind throw` reads `throws` declarations. `usages X --kind throw --sites` lists the real `athrow` sites instead, built on the `jdx flow` analyzer: each row is `File.java:line` with `via` naming the producer (`new X`, `caught X`, a parameter, a `checkcast`). A call result is attributed by its declared return type and says so; an `unknown` producer is never attributed (look at it with `jdx flow <method>`). It analyzes every method that holds an `athrow`, so it is opt-in; narrow big roots with `--in`.
 
 Open limitations are tracked in [GitHub Issues](https://github.com/MohammadMD1383/jdx/issues).

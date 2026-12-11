@@ -3453,14 +3453,25 @@ public object JdxService {
             }
             scanRoots(excludedOnly = false)
 
-            // T-031 source-dir scan (D-010): textual whole-word mentions, always
-            // `ref` kind — text cannot tell call from read from write, so
-            // `--kind call|read|write` shows bytecode edges alone while
-            // `--kind all|ref` adds these rows. Missing dirs fail (exit 5,
-            // like missing `--jars`); unreadable files read as no mentions
-            // inside the scanner (never abort the scan).
-            if (ReferenceKind.TYPE_REFERENCE in edgeKinds) {
-                val wanted = if (memberName != null && memberName != "<init>") memberName else declaring.simpleName
+            // T-031 source-dir scan (D-010), issue #182: textual whole-word
+            // mentions, classified best-effort from the line (call / read /
+            // write / new / ref), so `--kind call|read|write|new` keeps the
+            // source rows whose kind matches. `--kind ref` keeps only rows
+            // that stay `ref`. Missing dirs fail (exit 5, like missing
+            // `--jars`); unreadable files read as no mentions inside the
+            // scanner (never abort the scan).
+            val sourceKinds: Set<String> = when (options.kind) {
+                UsageKindFilter.ALL -> setOf("call", "read", "write", "new", "ref")
+                UsageKindFilter.CALL -> setOf("call")
+                UsageKindFilter.READ -> setOf("read")
+                UsageKindFilter.WRITE -> setOf("write")
+                UsageKindFilter.NEW -> setOf("new")
+                UsageKindFilter.REF -> setOf("ref")
+                else -> emptySet()
+            }
+            if (sourceKinds.isNotEmpty()) {
+                val memberQuery = memberName != null && memberName != "<init>"
+                val wanted = if (memberName != null && memberQuery) memberName else declaring.simpleName
                 val seenDirs = LinkedHashSet<String>()
                 for (spec in roots.srcSpecs) {
                     val dir = java.nio.file.Paths.get(expandUser(spec, System.getProperty("user.home", "")))
@@ -3475,13 +3486,14 @@ public object JdxService {
                     ) {
                         continue
                     }
-                    for (mention in dev.jdx.index.usages.SourceUsages.scanSourceDir(dir, wanted)) {
+                    for (mention in dev.jdx.index.usages.SourceUsages.scanSourceDir(dir, wanted, memberQuery)) {
+                        if (mention.kind !in sourceKinds) continue
                         pending.add(
                             PendingUsage(
                                 hit = UsageHit(
                                     fromRef = "${mention.relativePath}:${mention.line}",
                                     artifact = label,
-                                    kind = "ref",
+                                    kind = mention.kind,
                                     targetRef = canonicalTarget,
                                 ),
                                 srcDir = dir,
