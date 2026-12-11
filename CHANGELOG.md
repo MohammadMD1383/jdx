@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `jdx usages` no longer answers "no usages of 'X' in the workspace" when the
+  target resolved and `--exclude` dropped every row (issue #326). It re-scans
+  just the excluded artifacts and says where the rows are:
+  `no usages of 'net.minecraft.class_148' outside excluded artifacts: N rows in --exclude 'minecraft-*' (minecraft-1.21.1-intermediary.jar) (drop --exclude to list them; --kind throw --sites lists athrow sites instead)`.
+  The exit stays 1 (empty answer), and the re-scan only runs when the
+  answer is already empty.
 - `jdx since` reports when the running JDK deprecated an API and when it marked
   it for removal (issue #324, slice of #27), read from the `@Deprecated` /
   `forRemoval` data already in `ct.sym`:
