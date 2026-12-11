@@ -27,6 +27,8 @@ class KotlinLexerHardShapesTest {
 
     private val text: String =
         javaClass.getResourceAsStream("/kotlin-lexer/HardShapes.kt")!!.use { it.readBytes().decodeToString() }
+            // A Windows checkout has CRLF; PSI offsets are over LF text, so compare on LF.
+            .replace("\r\n", "\n")
 
     private val parsed: KotlinParse.Parsed by lazy {
         lexKotlinFile(text, "HardShapes.kt").shouldBeInstanceOf<KotlinParse.Parsed>()
