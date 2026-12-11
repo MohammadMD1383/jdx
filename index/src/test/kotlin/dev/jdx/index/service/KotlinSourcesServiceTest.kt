@@ -347,6 +347,10 @@ class KotlinSourcesServiceTest {
         val text = textOf(outcome)
         text shouldContain "reconstructed"
         text shouldNotContain "lexer scan"
+        // issue #180: the degrade is loud, naming what the lexer could not scan
+        text shouldContain "warning KOTLIN_LEXER_DEGRADED: kotlin lexer could not scan"
+        text shouldContain "unclosed string"
+        outcome.toJson("body") shouldContain "\"code\":\"KOTLIN_LEXER_DEGRADED\""
     }
 
     private fun bodyMode(

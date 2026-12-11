@@ -8151,9 +8151,20 @@ public object JdxService {
                                     "(SOURCES_VERSION_MISMATCH)",
                             ),
                         )
-                    is dev.jdx.sources.JavaBodyResult.ParserUnavailable ->
+                    is dev.jdx.sources.JavaBodyResult.ParserUnavailable -> {
                         // No usable PSI (T-039): the `.kt` file might as well
                         // be absent — degrade down the reconstruction ladder.
+                        // Under lexer/auto the degrade says why (issue #180), so a
+                        // reconstruction is never mistaken for the real source.
+                        if (options.kotlinMode != dev.jdx.sources.KotlinMode.PSI) {
+                            warnings.add(
+                                Warning(
+                                    WarningCode.KOTLIN_LEXER_DEGRADED,
+                                    "${found.detail.removeSuffix("; degrading to decompile")}; showing the reconstruction instead " +
+                                        "(jdx kotlin install, then --kotlin-mode psi, reads it exactly)",
+                                ),
+                            )
+                        }
                         return defaultBodyOutcome(
                             memberRef = memberRef,
                             rawRef = rawRef,
@@ -8171,6 +8182,7 @@ public object JdxService {
                             warnings = warnings,
                             options = options,
                         )
+                    }
                     is dev.jdx.sources.JavaBodyResult.ParseError ->
                         return failure(5, rawRef, found.message)
                     }

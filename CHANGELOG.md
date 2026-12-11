@@ -29,6 +29,22 @@
   are never rewritten. Nothing is remapped, and the default output is
   unchanged.
 
+- `jdx body --kotlin-mode lexer` is checked against the compiler (issue #180).
+  A corpus of the shapes that confuse brace matching (templates holding
+  braces, lambdas and nested strings; multi-line raw strings; trailing
+  lambdas; expression bodies continued by `.`, `?:`, `&&` and `||`) must
+  slice every function and property to the same end offset as PSI. Fixes
+  along the way:
+  - a raw string ending in extra quotes (`"""a""""`) no longer opens a new string;
+  - Kotlin 2.1 multi-dollar strings (`$$"""…${…"""`) treat a single `$` as text;
+  - `@file:` annotations, including `@file:[A B]`, no longer make the whole
+    file "unconfident";
+  - a comment at the end of a declaration's last line is part of the slice, as in PSI.
+
+  When the lexer cannot scan a file, the reconstructed body now carries a
+  `KOTLIN_LEXER_DEGRADED` warning saying what could not be scanned. Before,
+  the fallback was silent.
+
 - `--mappings FILE` now works on `jdx outline`, `samples`, `annotated` and
   `resolve` too (issue #287, follow-up to #24), so every ref-taking command
   takes a mapping file. The ref (the annotation type for `annotated`) is

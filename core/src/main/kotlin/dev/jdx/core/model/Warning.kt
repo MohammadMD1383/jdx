@@ -54,6 +54,13 @@ public enum class WarningCode {
      * message names the line number.
      */
     MAPPING_LINE_SKIPPED,
+
+    /**
+     * `jdx body --kotlin-mode lexer` (or `auto` after PSI) could not brace-match the
+     * member's `.kt` file (issue #180): the body is the reconstruction instead, and
+     * the message says what the lexer could not scan.
+     */
+    KOTLIN_LEXER_DEGRADED,
 }
 
 /**
