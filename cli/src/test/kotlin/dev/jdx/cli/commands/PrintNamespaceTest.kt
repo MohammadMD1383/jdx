@@ -141,7 +141,8 @@ class PrintNamespaceTest {
         same.exit shouldBe 0
         same.output.lines().first() shouldBe
             "names: printed as in the jar (no name in this answer maps to intermediary via fx.tiny)"
-        same.output.lines().drop(1).joinToString("\n") shouldBe plain.output
+        // lines() drops the platform line breaks (CRLF on Windows) on both sides
+        same.output.lines().drop(1) shouldBe plain.output.lines()
     }
 
     @Test
