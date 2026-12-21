@@ -61,6 +61,14 @@ public enum class WarningCode {
      * the message says what the lexer could not scan.
      */
     KOTLIN_LEXER_DEGRADED,
+
+    /**
+     * The default `body`/`source` ladder could not serve the class through Vineflower
+     * (timeout, crash, unparseable reconstruction, `$VF:` stub — issue #335) and fell
+     * back to `javap` disassembly. The message names the Vineflower failure, so the
+     * downgrade is never silent; forced `--engine vineflower` exits 1 instead.
+     */
+    DECOMPILER_FALLBACK,
 }
 
 /**

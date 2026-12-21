@@ -188,6 +188,9 @@ class DecompilerFallbackFaultTest {
                 rendered.text shouldContain "descriptor: (Ljava/lang/Object;)Ljava/lang/Object;"
                 rendered.text shouldContain "Code:"
                 rendered.json shouldContain "\"origin\":\"decompiled-javap\""
+                // Issue #335: the downgrade is never silent.
+                rendered.json shouldContain "\"code\":\"DECOMPILER_FALLBACK\""
+                rendered.json shouldContain "showing javap bytecode instead"
                 rendered.json shouldContain "Code:"
             }
         }
@@ -213,6 +216,9 @@ class DecompilerFallbackFaultTest {
                 rendered.text shouldContain "disassembled by javap"
                 rendered.text shouldContain "Compiled from"
                 rendered.json shouldContain "\"origin\":\"decompiled-javap\""
+                // Issue #335: the downgrade is never silent.
+                rendered.json shouldContain "\"code\":\"DECOMPILER_FALLBACK\""
+                rendered.json shouldContain "showing javap bytecode instead"
             }
         }
     }
@@ -238,6 +244,9 @@ class DecompilerFallbackFaultTest {
                 rendered.text shouldContain "disassembled by javap"
                 rendered.text shouldContain "descriptor: (Ljava/lang/Object;)Ljava/lang/Object;"
                 rendered.json shouldContain "\"origin\":\"decompiled-javap\""
+                // Issue #335: the downgrade is never silent.
+                rendered.json shouldContain "\"code\":\"DECOMPILER_FALLBACK\""
+                rendered.json shouldContain "showing javap bytecode instead"
             }
         }
     }
@@ -265,6 +274,9 @@ class DecompilerFallbackFaultTest {
                 rendered.text shouldContain "Code:"
                 rendered.text shouldNotContain "Is this a suspend lambda?"
                 rendered.json shouldContain "\"origin\":\"decompiled-javap\""
+                // Issue #335: the downgrade is never silent.
+                rendered.json shouldContain "\"code\":\"DECOMPILER_FALLBACK\""
+                rendered.json shouldContain "showing javap bytecode instead"
             }
         }
     }
@@ -293,6 +305,9 @@ class DecompilerFallbackFaultTest {
                 rendered.text shouldContain "descriptor: (Ljava/lang/Object;)Ljava/lang/Object;"
                 rendered.text shouldNotContain "Is this a suspend lambda?"
                 rendered.json shouldContain "\"origin\":\"decompiled-javap\""
+                // Issue #335: the downgrade is never silent.
+                rendered.json shouldContain "\"code\":\"DECOMPILER_FALLBACK\""
+                rendered.json shouldContain "showing javap bytecode instead"
             }
         }
     }
@@ -319,6 +334,9 @@ class DecompilerFallbackFaultTest {
                 rendered.text shouldContain "disassembled by javap"
                 rendered.text shouldContain "Code:"
                 rendered.json shouldContain "\"origin\":\"decompiled-javap\""
+                // Issue #335: the downgrade is never silent.
+                rendered.json shouldContain "\"code\":\"DECOMPILER_FALLBACK\""
+                rendered.json shouldContain "showing javap bytecode instead"
             }
         }
     }

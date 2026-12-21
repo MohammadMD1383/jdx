@@ -11,7 +11,11 @@ dependency, never in the fat jar. `explicitApi()` is on.
 - `JavaBodies` — verbatim slices via AST `Range` (ground-truth bytes, never
   pretty-printed); overload matching is arity-first with source-simple-name
   narrowing; knows `AnnotationMemberDeclaration` (annotation elements aren't
-  `MethodDeclaration`). `JavaDocs` — rendered plain text + inherited-doc fallback.
+  `MethodDeclaration`). Decompiled text parses leniently
+  (`parseJavaUnitLenient`): Vineflower's numeric anonymous-class names
+  (`Foo.1`, `new 1(this)`) are first rewritten to equal-length `$` runs, then
+  up to 10 single-token repairs; slices always cut the original text (issue #335).
+  `JavaDocs` — rendered plain text + inherited-doc fallback.
 - `SourceSiblings` — same-file top-level siblings (`Matrix`/`Tag` in one `.java`).
 - `SourcesMismatch` — `SOURCES_VERSION_MISMATCH` detection; Kotlin pairs in
   declaration space (display + property names, data/value synthetics and
