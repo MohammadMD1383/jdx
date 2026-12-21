@@ -250,11 +250,15 @@ public object ProjectDiscovery {
     public fun coordinatesOf(projectRoot: Path): List<MavenCoordinate> {
         return try {
             val root = projectRoot.toAbsolutePath().normalize()
+            // `${project.property("x")}`-style versions resolve from gradle.properties
+            // (issue #336); a reference to anything else stays unparseable, as before.
+            val properties = LoomDiscovery.gradleProperties(root)
             (
                 COORDINATE_FILES.flatMap { file ->
                     val path = root.resolve(file)
                     if (!Files.isRegularFile(path)) return@flatMap emptyList()
-                    parseLockCoordinates(runCatching { Files.readString(path) }.getOrDefault(""))
+                    val text = runCatching { Files.readString(path) }.getOrDefault("")
+                    parseLockCoordinates(LoomDiscovery.interpolate(text, properties))
                 } + parsePomCoordinates(root.resolve("pom.xml"))
                 ).toSortedSet(compareBy({ it.group }, { it.name }, { it.version })).toList()
         } catch (e: Exception) {
@@ -332,7 +336,9 @@ public object ProjectDiscovery {
         return try {
             val root = projectRoot.toAbsolutePath().normalize()
             val digest = java.security.MessageDigest.getInstance("SHA-256")
-            val watched = (BUILD_MARKERS + COORDINATE_FILES).distinct().sorted()
+            // gradle.properties feeds coordinate interpolation (issue #336), so a version
+            // bump there must invalidate the cached roots like a script edit does.
+            val watched = (BUILD_MARKERS + COORDINATE_FILES + "gradle.properties").distinct().sorted()
             for (relative in watched) {
                 val file = root.resolve(relative)
                 if (relative == ".idea") {
@@ -398,10 +404,15 @@ public object ProjectDiscovery {
                 ProjectCache.save(cacheBase, it, computeFingerprint(project.root))
             }
         }
+        // Fabric Loom's game jars (issue #336) are looked up live, never cached: Loom
+        // builds them on the first `./gradlew build`, which changes no build file, so a
+        // cached answer would miss them until the next script edit.
+        val loomCache = gradleFilesRoot?.parent?.parent?.resolve("fabric-loom")
+        val loom = LoomDiscovery.forProject(project.root, loomCache)
         return QueryRoots(
-            jars = definition.jars,
+            jars = (definition.jars + loom.jars).distinct(),
             selection = "auto-discovered project at '${project.root}' (nearest build file: ${project.marker})",
-            warnings = warnings,
+            warnings = warnings + listOfNotNull(loom.warning),
         )
     }
 

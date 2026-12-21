@@ -980,7 +980,12 @@ Resolution order when a command runs. First match wins; `--jars`/`--src` always 
    - dependency jars found in `~/.gradle/caches/modules-2/files-2.1/**` and
      `~/.m2/repository/**` **that the project's lock/metadata files actually reference**,
      falling back to a broader cache scan with a warning if the reference set can't be
-     determined (we do not run Gradle — see N3);
+     determined (we do not run Gradle — see N3); `${project.property("x")}`-style versions
+     interpolate from `gradle.properties` (issue #336);
+   - in a Fabric Loom project, the Loom-built Minecraft jar for the project's version
+     (project `.gradle/loom-cache/minecraftMaven`, then `fabric-loom/minecraftMaven`, then
+     `fabric-loom/<version>/`), looked up live on every query; a missing build warns
+     `PROJECT_DISCOVERY_FALLBACK` naming the version and `./gradlew build` (issue #336);
    - the JDK.
    The derived workspace is cached under `<cache-dir>/auto/<project-hash>.toml`
    (`~/.cache/jdx/auto/...` on Linux; per-OS cache defaults in §17.1) and
