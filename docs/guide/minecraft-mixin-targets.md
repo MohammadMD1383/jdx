@@ -12,7 +12,7 @@ The docs build has no Minecraft jar, so the Minecraft recipes on this page are b
 
 `--jars` takes a jar, a class directory, or a glob, and it is repeatable. Quote globs so the shell does not expand them (`--jars 'mods/*.jar'`). An unquoted expansion exits 3. Always quote a reference in the shell: `#`, `(`, and `$` are shell syntax.
 
-Inside a Gradle project, with no classpath flags, jdx discovers `build/classes/...` and dependency jars named as `group:artifact:version` in the build scripts. It never runs Gradle to do that. The remapped Minecraft jar is usually not one of those coordinates, so pass it with `--jars`. See [Classpath & workspaces](classpath.md#project-auto-discovery).
+Inside a Gradle project, with no classpath flags, jdx discovers `build/classes/...` and dependency jars named as `group:artifact:version` in the build scripts. It never runs Gradle to do that. In a Fabric Loom project it also adds the Minecraft jar Loom built for the project's version, once `./gradlew build` has run; otherwise pass the jar with `--jars`. See [Classpath & workspaces](classpath.md#project-auto-discovery).
 
 ## Find the class
 

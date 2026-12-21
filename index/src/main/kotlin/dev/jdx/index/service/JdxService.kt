@@ -184,6 +184,7 @@ import dev.jdx.index.refs.LangJsonLiteralExtractor
 import dev.jdx.index.refs.LiteralExtractor
 import dev.jdx.index.refs.PropertiesLiteralExtractor
 import dev.jdx.index.refs.ReferenceExtractor
+import dev.jdx.index.workspace.LoomDiscovery
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.InvalidPathException
@@ -1486,7 +1487,7 @@ public object JdxService {
             val candidates = matchCandidates(typeName, candidateScope ?: allBinaries)
             if (candidates.isEmpty()) {
                 val suggestions = suggestSimilar(typeName.simpleName, allBinaries)
-                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestions, detail = gameJarHint(typeName.packageName)))
+                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestions, detail = gameJarHint(typeName.packageName, roots.extraWarnings)))
             }
             if (candidates.size > 1) {
                 return ServiceOutcome.Failure(ErrorResult.ambiguous(rawRef, candidates))
@@ -1820,12 +1821,17 @@ public object JdxService {
      * `com.mojang` classes ship in the game jar, not in mods or Fabric API,
      * so `--jars mods` alone never has them. Null for every other package.
      */
-    internal fun gameJarHint(packageName: String): String? =
+    internal fun gameJarHint(packageName: String, rootWarnings: List<Warning> = emptyList()): String? =
         if (packageName == "net.minecraft" || packageName.startsWith("net.minecraft.") ||
             packageName == "com.mojang" || packageName.startsWith("com.mojang.")
         ) {
-            "hint: Minecraft classes are in the game jar, not in mods: add it with --jars " +
-                "(Loom keeps the mapped jar under ~/.gradle/caches/fabric-loom/). jdx does not remap."
+            // A Loom project whose game jar is not built yet (issue #336) says
+            // exactly which version is missing and how to build it.
+            rootWarnings.firstOrNull { LoomDiscovery.isLoomWarning(it) }?.let { "hint: ${it.message}" }
+                ?: (
+                    "hint: Minecraft classes are in the game jar, not in mods: add it with --jars " +
+                        "(Loom keeps the mapped jar under ~/.gradle/caches/fabric-loom/). jdx does not remap."
+                    )
         } else {
             null
         }
@@ -2628,7 +2634,7 @@ public object JdxService {
                     scope.map { it.binary }.toSet(),
                 )
                 return ServiceOutcome.Failure(
-                    ErrorResult.notFound(rawName, suggestions, detail = gameJarHint(typePart.substringBeforeLast('.', ""))),
+                    ErrorResult.notFound(rawName, suggestions, detail = gameJarHint(typePart.substringBeforeLast('.', ""), roots.extraWarnings)),
                 )
             }
             val sorted = hits.sortedWith(compareBy({ it.ref }, { it.artifact }))
@@ -3258,7 +3264,7 @@ public object JdxService {
             val candidates = matchCandidates(declaring, candidateScope ?: allBinaries)
             if (candidates.isEmpty()) {
                 val suggestions = suggestSimilar(declaring.simpleName, allBinaries)
-                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestions, detail = gameJarHint(declaring.packageName)))
+                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestions, detail = gameJarHint(declaring.packageName, roots.extraWarnings)))
             }
             if (candidates.size > 1) {
                 return ServiceOutcome.Failure(ErrorResult.ambiguous(rawRef, candidates))
@@ -3954,7 +3960,7 @@ public object JdxService {
             val candidates = matchCandidates(declaring, candidateScope ?: allBinaries)
             if (candidates.isEmpty()) {
                 val suggestions = suggestSimilar(declaring.simpleName, allBinaries)
-                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestions, detail = gameJarHint(declaring.packageName)))
+                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestions, detail = gameJarHint(declaring.packageName, roots.extraWarnings)))
             }
             if (candidates.size > 1) {
                 return ServiceOutcome.Failure(ErrorResult.ambiguous(rawRef, candidates))
@@ -4500,7 +4506,7 @@ public object JdxService {
             val candidates = matchCandidates(declaring, candidateScope ?: allBinaries)
             if (candidates.isEmpty()) {
                 val suggestions = suggestSimilar(declaring.simpleName, allBinaries)
-                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestions, detail = gameJarHint(declaring.packageName)))
+                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestions, detail = gameJarHint(declaring.packageName, roots.extraWarnings)))
             }
             if (candidates.size > 1) {
                 return ServiceOutcome.Failure(ErrorResult.ambiguous(rawRef, candidates))
@@ -5220,7 +5226,7 @@ public object JdxService {
             val candidates = matchCandidates(declaring, candidateScope ?: allBinaries)
             if (candidates.isEmpty()) {
                 val suggestions = suggestSimilar(declaring.simpleName, allBinaries)
-                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestions, detail = gameJarHint(declaring.packageName)))
+                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestions, detail = gameJarHint(declaring.packageName, roots.extraWarnings)))
             }
             if (candidates.size > 1) {
                 return ServiceOutcome.Failure(ErrorResult.ambiguous(rawRef, candidates))
@@ -6830,7 +6836,7 @@ public object JdxService {
             val candidates = matchCandidates(declaring, candidateScope ?: allBinaries)
             if (candidates.isEmpty()) {
                 val suggestions = suggestSimilar(declaring.simpleName, allBinaries)
-                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestions, detail = gameJarHint(declaring.packageName)))
+                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestions, detail = gameJarHint(declaring.packageName, roots.extraWarnings)))
             }
             if (candidates.size > 1) {
                 return ServiceOutcome.Failure(ErrorResult.ambiguous(rawRef, candidates))
@@ -6954,7 +6960,7 @@ public object JdxService {
             val candidates = matchCandidates(declaring, candidateScope ?: providers.keys)
             if (candidates.isEmpty()) {
                 val suggestions = suggestSimilar(declaring.simpleName, providers.keys)
-                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestions, detail = gameJarHint(declaring.packageName)))
+                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestions, detail = gameJarHint(declaring.packageName, roots.extraWarnings)))
             }
             if (candidates.size > 1) return ServiceOutcome.Failure(ErrorResult.ambiguous(rawRef, candidates))
             val binary = candidates.single()
@@ -7078,7 +7084,7 @@ public object JdxService {
             val candidates = matchCandidates(declaring, candidateScope ?: allBinaries)
             if (candidates.isEmpty()) {
                 val suggestions = suggestSimilar(declaring.simpleName, allBinaries)
-                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestions, detail = gameJarHint(declaring.packageName)))
+                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestions, detail = gameJarHint(declaring.packageName, roots.extraWarnings)))
             }
             if (candidates.size > 1) {
                 return ServiceOutcome.Failure(ErrorResult.ambiguous(rawRef, candidates))
@@ -7900,7 +7906,7 @@ public object JdxService {
             val candidates = matchCandidates(declaring, candidateScope ?: allBinaries)
             if (candidates.isEmpty()) {
                 val suggestions = suggestSimilar(declaring.simpleName, allBinaries)
-                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestions, detail = gameJarHint(declaring.packageName)))
+                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestions, detail = gameJarHint(declaring.packageName, roots.extraWarnings)))
             }
             if (candidates.size > 1) {
                 return ServiceOutcome.Failure(ErrorResult.ambiguous(rawRef, candidates))
@@ -9032,7 +9038,7 @@ public object JdxService {
             val candidates = matchCandidates(typeName, candidateScope ?: allBinaries)
             if (candidates.isEmpty()) {
                 val suggestions = suggestSimilar(typeName.simpleName, allBinaries)
-                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestions, detail = gameJarHint(typeName.packageName)))
+                return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestions, detail = gameJarHint(typeName.packageName, roots.extraWarnings)))
             }
             if (candidates.size > 1) {
                 return ServiceOutcome.Failure(ErrorResult.ambiguous(rawRef, candidates))

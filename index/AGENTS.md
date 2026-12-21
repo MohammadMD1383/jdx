@@ -77,7 +77,12 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
 - `workspace/` — TOML workspaces, classpath-order shadowing, `DUPLICATE_FQN`,
   `ProjectDiscovery` (walk up for build files; **never run Gradle/Maven**;
   nesting checks use `Path.startsWith`, never a `"$candidate/"` prefix),
-  `WorkspaceResolver` (explicit `--jars` merge in front of stored roots).
+  `WorkspaceResolver` (explicit `--jars` merge in front of stored roots; the
+  discovery fallback warning is dropped beside `--jars`/`--coord`, issue #337).
+  `LoomDiscovery` (issue #336): `gradle.properties` interpolation of script
+  coordinates (so `gradle.properties` is in the cache fingerprint) and the
+  Loom-built Minecraft jar, looked up live per query — never cached, since
+  `./gradlew build` creates it without touching a build file.
   `--jars` expansion (`JdxService.expandJarSpec`): `~`/`~\` home, slash-normalised
   glob roots (drive/UNC-safe), case-insensitive `.jar`/`.zip`, `toRealPath`
   dedupe, symlink-loop-safe walk; the `active-workspace` file is LF-pinned.

@@ -116,6 +116,17 @@ With no workspace selected, jdx walks up from the working directory looking for
 classpath from the project's own sources and build output plus the dependency jars it can find
 in the Gradle and Maven caches. jdx never runs Gradle or Maven to do this; when it cannot pin
 down the exact dependency set it says so with a `PROJECT_DISCOVERY_FALLBACK` warning.
+Versions written as Gradle properties (`${project.property("loader_version")}`,
+`${property("x")}`, `${x}`, `$x`, `${project.x}`) are read from the project's `gradle.properties`.
+
+In a Fabric Loom project (one that applies `fabric-loom` or `net.fabricmc.fabric-loom`), jdx
+also adds the Minecraft jar Loom built for the project's version (the `com.mojang:minecraft:<v>`
+coordinate, or the `minecraft_version` property). It looks in the project's
+`.gradle/loom-cache/minecraftMaven`, then `~/.gradle/caches/fabric-loom/minecraftMaven`, then
+`~/.gradle/caches/fabric-loom/<v>/`. If Loom has not built that version yet, a
+`PROJECT_DISCOVERY_FALLBACK` warning names the version and tells you to run `./gradlew build`
+once. A not-found answer for a `net.minecraft` class repeats that. jdx does not remap: older
+versions with several mapping variants in the cache are skipped, so pass that jar with `--jars`.
 Reading one class or method of a dependency on that classpath is
 [View source code of a Maven dependency](dependency-source.md).
 

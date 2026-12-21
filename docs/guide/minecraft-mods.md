@@ -48,7 +48,7 @@ jdx members net.minecraft.world.item.ItemStack --declared --kind method --limit 
 
 `$MAPPED_JAR` is the Yarn or Mojmap jar Loom or ModDevGradle already produced. An obfuscated jar stays obfuscated. Quote globs so the shell does not expand them (`--jars 'build/libs/*.jar'`); an unquoted expansion exits 3.
 
-Inside a Gradle project, with no classpath flags, jdx discovers `build/classes/...` and dependency jars named as `group:artifact:version` in the build scripts. It never runs Gradle to do that. The remapped Minecraft jar is usually not one of those coordinates, so pass it with `--jars`. When the dependency set cannot be pinned, jdx warns `PROJECT_DISCOVERY_FALLBACK` and still answers from the project classes it found. See [Classpath & workspaces](classpath.md#project-auto-discovery).
+Inside a Gradle project, with no classpath flags, jdx discovers `build/classes/...` and dependency jars named as `group:artifact:version` in the build scripts. It never runs Gradle to do that. In a Fabric Loom project it also adds the Minecraft jar Loom built for the project's version, once `./gradlew build` has run; otherwise pass the jar with `--jars`. When the dependency set cannot be pinned, jdx warns `PROJECT_DISCOVERY_FALLBACK` and still answers from the project classes it found. See [Classpath & workspaces](classpath.md#project-auto-discovery).
 
 ## Read a class
 
