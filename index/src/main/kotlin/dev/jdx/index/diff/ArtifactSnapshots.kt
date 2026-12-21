@@ -3,10 +3,12 @@ package dev.jdx.index.diff
 import dev.jdx.core.diff.ApiSnapshot
 import dev.jdx.core.diff.ApiSurface
 import dev.jdx.core.model.ClassInfo
+import dev.jdx.core.model.ReferenceEdge
 import dev.jdx.core.model.Warning
 import dev.jdx.index.artifact.ArtifactRoot
 import dev.jdx.index.asm.AsmClassReader
 import dev.jdx.index.asm.ClassReadResult
+import dev.jdx.index.refs.ReferenceExtractor
 
 /**
  * One side of a diff, flattened: the artifact's whole [ApiSnapshot] plus every
@@ -17,6 +19,13 @@ import dev.jdx.index.asm.ClassReadResult
  * not a difference between the two artifacts, it is a fact about one of them
  * that belongs in the envelope (D-007, D-015).
  */
+/** One `--used-by` consumer's classes, body edges and read warnings. */
+internal data class ConsumerFacts(
+    val classes: List<ClassInfo>,
+    val edges: List<ReferenceEdge>,
+    val warnings: List<Warning>,
+)
+
 internal data class ApiSnapshotResult(
     val snapshot: ApiSnapshot,
     val warnings: List<Warning>,
@@ -83,6 +92,37 @@ internal object ArtifactSnapshots {
                 includeSynthetic = includeSynthetic,
             ),
             warnings = sortedDiffWarnings(warnings),
+        )
+    }
+
+    /**
+     * Reads one `--used-by` consumer root (issue #338): every class's facts
+     * (supertypes, annotations, own descriptors) plus its body reference edges,
+     * bytecode only, nothing loaded. An unreadable class becomes a warning naming
+     * the consumer, never a failure — the rest of the consumer still counts.
+     */
+    fun consumer(root: ArtifactRoot, label: String): ConsumerFacts {
+        val classes = mutableListOf<ClassInfo>()
+        val edges = mutableListOf<ReferenceEdge>()
+        val warnings = mutableListOf<Warning>()
+        warnings.addAll(root.warnings)
+        for (path in root.classEntryPaths()) {
+            val bytes = root.openClass(path).use { it.readBytes() }
+            when (val read = AsmClassReader.read(bytes, path)) {
+                is ClassReadResult.Ok -> {
+                    classes.add(read.info)
+                    edges.addAll(ReferenceExtractor.extract(bytes))
+                }
+                is ClassReadResult.UnsupportedVersion ->
+                    warnings.add(read.warning.withSubjectIfAbsent(binaryNameOf(path)))
+                is ClassReadResult.Corrupt ->
+                    warnings.add(read.warning.withSubjectIfAbsent(binaryNameOf(path)))
+            }
+        }
+        return ConsumerFacts(
+            classes = classes,
+            edges = edges,
+            warnings = warnings.map { it.copy(message = "in --used-by $label: ${it.message}") },
         )
     }
 

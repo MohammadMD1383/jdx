@@ -96,6 +96,15 @@ class DiffCommand(
             "for packages that are not API.",
     ).multiple()
 
+    private val usedBy by option(
+        "--used-by",
+        help = "Keep only findings this consumer's bytecode touches (repeatable): a jar, " +
+            "class directory or glob, e.g. build/classes/java/main. Matches calls, field " +
+            "reads/writes, type mentions, extends/implements, overrides and Mixin targets, " +
+            "selectors and @At targets on JVM identity, through inheritance. Each kept " +
+            "finding lists where it is used. Narrows the tally and --fail-on too.",
+    ).multiple()
+
     private val failOn by option(
         "--fail-on",
         help = "Turn the report into a process status: breaking exits 1 when a breaking " +
@@ -170,6 +179,7 @@ class DiffCommand(
                 maxFindings = limit,
                 release = release,
                 scope = DiffScope(packages = packages, excludePackages = excludePackages),
+                usedBy = usedBy,
             ),
         )
         ReadCommandSupport.finish(outcome, "diff", json, noColor, terminate)

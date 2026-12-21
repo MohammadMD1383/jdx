@@ -23,6 +23,13 @@ public data class DiffFinding(
     public val type: String,
     public val ref: String,
     public val detail: String = "",
+    /**
+     * The member this finding is about, as the diff keys it (name plus erased
+     * parameters, or name plus field type); `null` for a type-level finding. Never
+     * printed — it is what `--used-by` (issue #338) matches bytecode references
+     * against, so a consumer's call is matched on the JVM identity, not on prose.
+     */
+    public val member: ApiMemberKey? = null,
 ) {
     /** Derived from the rule, never stored twice: a rule has exactly one severity. */
     public val severity: DiffSeverity get() = rule.severity
@@ -166,6 +173,7 @@ internal fun annotationFindings(
     after: List<AnnotationInfo>,
     type: String,
     ref: String,
+    member: ApiMemberKey? = null,
 ): List<DiffFinding> {
     val out = mutableListOf<DiffFinding>()
     val oldByType = before.filterNot { it.type.binaryName in INTERNAL_ANNOTATIONS }
@@ -179,11 +187,11 @@ internal fun annotationFindings(
             previous.values != annotation.values -> CompatRule.ANNOTATION_VALUES_CHANGED
             else -> continue
         }
-        out.add(DiffFinding(rule, type, ref, annotationType))
+        out.add(DiffFinding(rule, type, ref, annotationType, member))
     }
     for (annotationType in oldByType.keys) {
         if (annotationType !in newByType) {
-            out.add(DiffFinding(CompatRule.ANNOTATION_REMOVED, type, ref, annotationType))
+            out.add(DiffFinding(CompatRule.ANNOTATION_REMOVED, type, ref, annotationType, member))
         }
     }
     return out

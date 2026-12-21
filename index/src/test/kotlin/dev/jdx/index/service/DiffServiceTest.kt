@@ -116,6 +116,63 @@ class DiffServiceTest {
         reportOf(scoped).report.outOfScope shouldBe 1
     }
 
+    /** A consumer class dir holding `c.Client#run()`, whose body calls `d.Greeter#[called]()`. */
+    private fun consumerDir(dir: Path, called: String): Path {
+        val writer = org.objectweb.asm.ClassWriter(org.objectweb.asm.ClassWriter.COMPUTE_MAXS)
+        writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "c/Client", null, "java/lang/Object", null)
+        writer.visitSource("Client.java", null)
+        val run = writer.visitMethod(Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC, "run", "()V", null, null)
+        run.visitCode()
+        val start = org.objectweb.asm.Label()
+        run.visitLabel(start)
+        run.visitLineNumber(12, start)
+        run.visitInsn(Opcodes.ACONST_NULL)
+        run.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "d/Greeter", called, "()V", false)
+        run.visitInsn(Opcodes.RETURN)
+        run.visitMaxs(0, 0)
+        run.visitEnd()
+        writer.visitEnd()
+        java.nio.file.Files.createDirectories(dir.resolve("c"))
+        java.nio.file.Files.write(dir.resolve("c/Client.class"), writer.toByteArray())
+        return dir
+    }
+
+    @Test
+    fun `used-by keeps only the findings the consumer calls and names the call site`(@TempDir temp: Path) {
+        val old = diffJar(temp.resolve("v1.jar"), greeter("greet", "legacy", "other"))
+        val new = diffJar(temp.resolve("v2.jar"), greeter("greet"))
+        val consumer = consumerDir(temp.resolve("classes"), "legacy")
+
+        val outcome = JdxService.diff(
+            side(old),
+            side(new),
+            DiffOptions(failOn = FailOn.BREAKING, usedBy = listOf(consumer.toString())),
+        )
+
+        outcome.exitCode shouldBe 1
+        val report = reportOf(outcome).report
+        report.findings.map { it.ref } shouldBe listOf("d.Greeter#legacy()")
+        report.outOfScope shouldBe 1
+        report.usedBy shouldBe listOf("classes")
+        outcome.renderText(false) shouldContain "  used by c.Client#run() (call)  Client.java:12"
+
+        // A consumer that touches nothing removed proves the upgrade safe.
+        val safe = JdxService.diff(
+            side(old),
+            side(new),
+            DiffOptions(failOn = FailOn.BREAKING, usedBy = listOf(consumerDir(temp.resolve("safe"), "greet").toString())),
+        )
+        safe.exitCode shouldBe 0
+        reportOf(safe).report.identical shouldBe true
+    }
+
+    @Test
+    fun `a used-by glob that matches nothing is a usage error`(@TempDir temp: Path) {
+        val old = diffJar(temp.resolve("v1.jar"), greeter("greet"))
+        val outcome = JdxService.diff(side(old), side(old), DiffOptions(usedBy = listOf(globIn(temp, "nope-*.jar"))))
+        outcome.exitCode shouldBe 3
+    }
+
     @Test
     fun `a member only the new jar declares is reported as MEMBER_ADDED`(@TempDir temp: Path) {
         // The differ-level proof that the two snapshots are the two jars: if the
