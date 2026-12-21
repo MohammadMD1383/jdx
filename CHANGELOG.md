@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+- `jdx diff --used-by <jar|dir|glob>` answers "which of these changes hit my
+  mod?" (issue #338). Only findings the consumer's bytecode touches are kept,
+  each with where it is used:
+  `  used by mod.Uses#put(...) (call)  Uses.java:6`. Matching is on the JVM
+  identity, not names. A call or field access matches when the name and
+  erased descriptor match and the owner is the finding's type or inherits
+  from it (a call through `ServerPlayer` reaches a `Player` member), so a
+  same-name member of an unrelated type never matches. Overrides, supertypes,
+  annotations and types in the consumer's own signatures count too, and so do
+  Mixins: `@Mixin` targets act as supertypes, and `method = "..."` selectors and
+  `@At(target = "...")` strings match. Text mode shows up to 3 sites per finding;
+  `--json` lists all of them in `findings[].usedBy`.
+- `jdx diff --package P` / `--exclude-package P` (repeatable) limit the
+  comparison to some packages, for example `--exclude-package '*.mixin'` for
+  packages that are not API (issue #338). Like `--used-by`, they narrow the
+  tally and the `--fail-on` gate. A line under the tally says how many
+  findings were left out, and `--json` has the same count as `result.scope`.
+  When both sides share a file name, the header now tells them apart:
+  `26.3/minecraft-common.jar -> 26.4/minecraft-common.jar`.
+- Fabric Loom projects auto-discover with no flags (issue #336). Script
+  versions written as Gradle properties (`${project.property("x")}`,
+  `${property("x")}`, `${x}`, `$x`, …) are read from `gradle.properties`, and
+  jdx adds the Minecraft jar Loom built for the project's version (the
+  project's loom cache, then `~/.gradle/caches/fabric-loom`). If Loom has not
+  built that version yet, a warning and the `net.minecraft` not-found hint
+  name the version and `./gradlew build`.
+- `jdx body` and `jdx source --around` now read Vineflower output that uses
+  numeric anonymous-class names (`import ...Player.1;`, `return new 1(this);`).
+  `Player#giveExperiencePoints` returns its decompiled body again (issue
+  #335). When the default ladder still has to fall back to `javap`, a new
+  `DECOMPILER_FALLBACK` warning says why Vineflower could not serve it.
+- Quieter warnings (issue #337): `PROJECT_DISCOVERY_FALLBACK` ("pass --jars
+  for dependencies") is no longer printed when `--jars` or `--coord` was
+  passed, and `members --no-jdk` no longer warns that `java.lang.Object` is
+  unresolved.
+
 ## v1.8.16 (2026-12-11)
 
 - `jdx since` covers the rest of issue #27. `--history JAR` (repeat it, oldest
