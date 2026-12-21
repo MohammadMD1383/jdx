@@ -85,6 +85,38 @@ class DiffServiceTest {
     }
 
     @Test
+    fun `two files with one name are labelled by their distinguishing parent folder`(@TempDir temp: Path) {
+        // Issue #338: Loom keeps every version as <version>/minecraft-common.jar.
+        java.nio.file.Files.createDirectories(temp.resolve("26.3"))
+        java.nio.file.Files.createDirectories(temp.resolve("26.4"))
+        val old = diffJar(temp.resolve("26.3/game.jar"), greeter("greet", "legacy"))
+        val new = diffJar(temp.resolve("26.4/game.jar"), greeter("greet"))
+
+        val report = reportOf(JdxService.diff(side(old), side(new))).report
+
+        report.oldArtifact shouldBe "26.3/game.jar"
+        report.newArtifact shouldBe "26.4/game.jar"
+        report.provenance.map { it.artifact } shouldBe listOf("26.3/game.jar", "26.4/game.jar")
+        reportOf(JdxService.diff(side(old), side(old))).report.oldArtifact shouldBe "game.jar"
+    }
+
+    @Test
+    fun `a package scope narrows the gate`(@TempDir temp: Path) {
+        val old = diffJar(temp.resolve("v1.jar"), greeter("greet", "legacy"))
+        val new = diffJar(temp.resolve("v2.jar"), greeter("greet"))
+        val gated = JdxService.DiffOptions(failOn = dev.jdx.core.diff.FailOn.BREAKING)
+
+        JdxService.diff(side(old), side(new), gated).exitCode shouldBe 1
+        val scoped = JdxService.diff(
+            side(old),
+            side(new),
+            gated.copy(scope = dev.jdx.core.diff.DiffScope(excludePackages = listOf("d"))),
+        )
+        scoped.exitCode shouldBe 0
+        reportOf(scoped).report.outOfScope shouldBe 1
+    }
+
+    @Test
     fun `a member only the new jar declares is reported as MEMBER_ADDED`(@TempDir temp: Path) {
         // The differ-level proof that the two snapshots are the two jars: if the
         // service had read anything else, `fresh` could not appear at all.

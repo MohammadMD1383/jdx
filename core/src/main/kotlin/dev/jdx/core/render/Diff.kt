@@ -6,6 +6,7 @@ import dev.jdx.core.diff.DIFF_FINDING_ORDER
 import dev.jdx.core.diff.DiffCounts
 import dev.jdx.core.diff.DiffFinding
 import dev.jdx.core.diff.DiffGate
+import dev.jdx.core.diff.DiffScope
 import dev.jdx.core.diff.DiffSeverity
 import dev.jdx.core.diff.FailOn
 import dev.jdx.core.diff.SeverityFilter
@@ -47,6 +48,10 @@ public data class DiffReport(
     public val hiddenBySeverity: Int,
     public val warnings: List<Warning>,
     public val provenance: List<Provenance>,
+    /** `--package`/`--exclude-package` (issue #338); [counts] and [gate] describe only what it keeps. */
+    public val scope: DiffScope = DiffScope.ALL,
+    /** Findings the [scope] left out of the comparison, for the "outside scope" line. */
+    public val outOfScope: Int = 0,
 ) {
     /** The envelope's `query`: both sides, so one line identifies the comparison. */
     public val query: String get() = "$oldArtifact -> $newArtifact"
@@ -75,6 +80,7 @@ public data class DiffReport(
             }
             out.add(countsText())
         }
+        if (outOfScope > 0) out.add("$outOfScope findings outside ${scopeText()}")
         if (gate.mode != FailOn.NONE) out.add(gateText())
         for (warning in warnings) out.add("warning ${warning.code}: ${warning.message}")
         out.add(provenanceText())
@@ -98,6 +104,11 @@ public data class DiffReport(
     }
 
     private fun plural(count: Int): String = if (count == 1) "" else "s"
+
+    /** The scope as the flags that set it, so the line says how to widen it. */
+    private fun scopeText(): String = (
+        scope.packages.map { "--package $it" } + scope.excludePackages.map { "--exclude-package $it" }
+        ).joinToString(" ")
 
     private fun gateText(): String = when (gate.mode) {
         FailOn.BREAKING -> if (gate.tripped) {
@@ -140,6 +151,13 @@ public data class DiffReport(
             append(",\"includeSynthetic\":").append(includeSynthetic)
             append(",\"identical\":").append(identical)
             append(",\"counts\":").append(countsJson(counts))
+            if (!scope.isUnscoped) {
+                append(",\"scope\":{\"packages\":[")
+                append(scope.packages.joinToString(",") { JsonEscape.quote(it) })
+                append("],\"excludePackages\":[")
+                append(scope.excludePackages.joinToString(",") { JsonEscape.quote(it) })
+                append("],\"outOfScope\":").append(outOfScope).append("}")
+            }
             append(",\"gate\":{\"mode\":").append(JsonEscape.quote(gate.mode.name.lowercase()))
             append(",\"tripped\":").append(gate.tripped)
             append(",\"exitCode\":").append(gate.exitCode).append("}")
@@ -200,9 +218,13 @@ public fun buildDiffReport(
     maxFindings: Int = DEFAULT_DIFF_LIMIT,
     provenance: List<Provenance> = emptyList(),
     warnings: List<Warning> = emptyList(),
+    scope: DiffScope = DiffScope.ALL,
 ): DiffReport {
-    val counts = DiffCounts.of(diff)
-    val ordered = diff.ordered
+    // The scope narrows the comparison itself, before counting: an out-of-scope
+    // finding is not part of the answer, so neither the tally nor the gate sees it.
+    val inScope = diff.copy(findings = diff.findings.filter(scope::includes))
+    val counts = DiffCounts.of(inScope)
+    val ordered = inScope.ordered
     val shown = ordered.filter { it.severity <= severityFilter.threshold }
     val (kept, truncation) = truncateEntities(shown, maxFindings) { total -> "--limit $total" }
     return DiffReport(
@@ -225,5 +247,7 @@ public fun buildDiffReport(
         // once per side; only truly identical entries dedupe here.
         warnings = warnings.distinct(),
         provenance = provenance,
+        scope = scope,
+        outOfScope = diff.findings.size - inScope.findings.size,
     )
 }

@@ -1,6 +1,7 @@
 package dev.jdx.index.service
 
 import dev.jdx.core.diff.ApiSurface
+import dev.jdx.core.diff.DiffScope
 import dev.jdx.core.diff.FailOn
 import dev.jdx.core.diff.SeverityFilter
 import dev.jdx.core.mappings.DEFAULT_MAPPINGS_LIMIT
@@ -141,7 +142,8 @@ import java.nio.file.Paths
  *   one (a diff has two subjects; the wire has one `query` field, T-040), plus
  *   `fetch`, `repo` (comma-separated `--repo` mirrors), `visibility`
  *   (public|all), `includeSynthetic`, `severity` (all|suspicious|breaking),
- *   `failOn` (none|breaking|any) and `limit`. `diff` ignores the classpath
+ *   `failOn` (none|breaking|any), `limit`, and comma-separated `package` /
+ *   `excludePackage` scope patterns (issue #338). `diff` ignores the classpath
  *   `roots` it is handed — it names its own two artifacts.
  *
  * `version`/`doctor`/`health` are transport-level (T-041): they never reach this
@@ -397,6 +399,10 @@ public fun JdxService.dispatch(request: RpcRequest, roots: RootsSpec): ServiceOu
                 severityFilter = scope.severityFilter() ?: return scope.failure(),
                 failOn = scope.failOn() ?: return scope.failure(),
                 maxFindings = scope.int("limit", DEFAULT_DIFF_LIMIT) ?: return scope.failure(),
+                scope = DiffScope(
+                    packages = scope.csv("package"),
+                    excludePackages = scope.csv("excludePackage"),
+                ),
             ),
             // `roots` is intentionally not passed on: a diff names its own two
             // artifacts and reads nothing else, so a classpath (and the JDK in
@@ -878,7 +884,10 @@ private class ParamScope(
      * are trimmed and blanks dropped. That split is wire grammar, not a product
      * rule — nothing else in `jdx` treats a comma inside a URL specially.
      */
-    fun repos(): List<String> = (params["repo"] ?: "")
+    fun repos(): List<String> = csv("repo")
+
+    /** A comma-separated list parameter (the wire form of a repeatable flag). */
+    fun csv(name: String): List<String> = (params[name] ?: "")
         .split(",")
         .map { it.trim() }
         .filter { it.isNotEmpty() }

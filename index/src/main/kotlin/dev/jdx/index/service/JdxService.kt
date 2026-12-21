@@ -2,8 +2,10 @@ package dev.jdx.index.service
 
 import dev.jdx.core.diff.ApiDiffer
 import dev.jdx.core.diff.ApiSurface
+import dev.jdx.core.diff.DiffScope
 import dev.jdx.core.diff.FailOn
 import dev.jdx.core.diff.SeverityFilter
+import dev.jdx.core.diff.distinctSideLabels
 import dev.jdx.core.mappings.MappingListing
 import dev.jdx.core.model.AccessFlag
 import dev.jdx.core.paths.JdxOs
@@ -2791,6 +2793,8 @@ public object JdxService {
          * release; a versioned winner still warns `MULTI_RELEASE_VARIANT`.
          */
         public val release: Int? = null,
+        /** `--package`/`--exclude-package` (issue #338): narrows counts and gate, not just print. */
+        public val scope: DiffScope = DiffScope.ALL,
     )
 
     /**
@@ -2846,13 +2850,26 @@ public object JdxService {
         options: DiffOptions,
         query: String,
     ): ServiceOutcome {
-        val oldSide = when (val side = resolveDiffSide(old, "old", query)) {
+        val oldResolved = when (val side = resolveDiffSide(old, "old", query)) {
             is DiffSide.Failed -> return side.outcome
             is DiffSide.Ready -> side
         }
-        val newSide = when (val side = resolveDiffSide(new, "new", query)) {
+        val newResolved = when (val side = resolveDiffSide(new, "new", query)) {
             is DiffSide.Failed -> return side.outcome
             is DiffSide.Ready -> side
+        }
+        // Two different files with one name (`26.3/minecraft-common.jar` vs
+        // `26.4/...`) would print `x.jar -> x.jar`; grow both labels by parent
+        // directories until they differ (issue #338). Coordinates never collide.
+        val sameName = oldResolved.label == newResolved.label
+        val (oldSide, newSide) = if (sameName && oldResolved.isPath && newResolved.isPath) {
+            val (oldLabel, newLabel) = distinctSideLabels(
+                pathSegments(oldResolved.jar),
+                pathSegments(newResolved.jar),
+            )
+            oldResolved.copy(label = oldLabel) to newResolved.copy(label = newLabel)
+        } else {
+            oldResolved to newResolved
         }
         val before = snapshotOf(oldSide, options)
         val after = snapshotOf(newSide, options)
@@ -2864,6 +2881,7 @@ public object JdxService {
                 severityFilter = options.severityFilter,
                 failOn = options.failOn,
                 maxFindings = options.maxFindings,
+                scope = options.scope,
                 // Two entries, old first: a diff can always supply the provenance
                 // of its own inputs, and it is the one fact the report needs to
                 // be readable.
@@ -2901,7 +2919,7 @@ public object JdxService {
      * is a failure state here rather than a set of roots.
      */
     private sealed interface DiffSide {
-        data class Ready(val jar: Path, val label: String) : DiffSide
+        data class Ready(val jar: Path, val label: String, val isPath: Boolean = true) : DiffSide
         data class Failed(val outcome: ServiceOutcome.Failure) : DiffSide
     }
 
@@ -2951,7 +2969,7 @@ public object JdxService {
         )
         val label = MavenCoords.format(coordinate)
         return when (outcome) {
-            is MavenResolver.Outcome.Resolved -> DiffSide.Ready(outcome.artifact.binaryJar, label)
+            is MavenResolver.Outcome.Resolved -> DiffSide.Ready(outcome.artifact.binaryJar, label, isPath = false)
             is MavenResolver.Outcome.Unresolved -> DiffSide.Failed(
                 failure(5, query, "artifact read error: ${outcome.message}"),
             )
@@ -3002,6 +3020,10 @@ public object JdxService {
      * its own two arguments each side came from.
      */
     private fun labelOf(path: Path): String = path.fileName?.toString() ?: path.toString()
+
+    /** A path's name segments, leaf last, for [distinctSideLabels]. */
+    private fun pathSegments(path: Path): List<String> =
+        path.toAbsolutePath().normalize().map { it.toString() }
 
     /**
      * The `--repo` fetch order: the caller's mirrors in the order given, then
