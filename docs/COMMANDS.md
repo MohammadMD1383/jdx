@@ -24,7 +24,8 @@ and `--no-daemon` (force in-process even when the daemon is up).
 `body`/`source` ladder: paired sources → Vineflower reconstruction → `javap` disassembly →
 signatures → not found. `--engine vineflower` forces reconstruction even when sources are
 paired; `--engine javap` shows raw bytecode. Decompiled output is always labelled
-`⚠ reconstructed` with the engine named. `jdx body --kotlin-mode psi` (the default)
+`⚠ reconstructed` with the engine named. When the default ladder falls back from Vineflower
+to `javap`, a `DECOMPILER_FALLBACK` warning names what Vineflower could not do. `jdx body --kotlin-mode psi` (the default)
 reads a `.kt` member with the compiler sidecar. `--kotlin-mode lexer` brace-matches
 that member without the sidecar and labels the source line `lexer scan` /
 `⚠ brace-matched, not PSI`. `--kotlin-mode auto` uses the sidecar when that parse

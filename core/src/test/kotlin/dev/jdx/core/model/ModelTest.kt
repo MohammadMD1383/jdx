@@ -24,6 +24,7 @@ class ModelTest {
             "NESTED_JAR_SKIPPED",
             "MAPPING_LINE_SKIPPED",
             "KOTLIN_LEXER_DEGRADED",
+            "DECOMPILER_FALLBACK",
         )
     }
 

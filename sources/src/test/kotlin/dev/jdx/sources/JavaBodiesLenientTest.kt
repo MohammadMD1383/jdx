@@ -5,8 +5,10 @@ import dev.jdx.core.model.typeNameFromBinaryName
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.property.Arb
+import io.kotest.property.arbitrary.int
 import io.kotest.property.arbitrary.of
 import io.kotest.property.checkAll
 import kotlinx.coroutines.runBlocking
@@ -155,5 +157,79 @@ class JavaBodiesLenientTest {
             found.bodies shouldHaveSize 1
             found.bodies.single().text shouldContain "return 1;"
         }
+    }
+
+    // Issue #335: Vineflower's `Player` has `import ...Player.1;` *and*
+    // `return new 1(this);`. Blanking `new 1(this)` token by token only moves
+    // the error along the line until the repair budget runs out.
+    private val playerShapedText: String = """
+        package com.example;
+        import com.example.Player.1;
+        import com.example.Player.2;
+        public class Player {
+            public Object menu() {
+                return new 1(this);
+            }
+            public Object other() {
+                return new 2(this, Player.1.class);
+            }
+            public void giveExperiencePoints(int points) {
+                this.points += points;
+            }
+        }
+        """.trimIndent()
+
+    @Test
+    fun `lenient slices a member in a file with synthetic imports and new N(this)`() {
+        val root = MemorySourceRoot(mapOf("com/example/Player.java" to playerShapedText))
+        findJavaBodies(root, ref("com.example.Player", "giveExperiencePoints", listOf("int")))
+            .shouldBeInstanceOf<JavaBodyResult.ParseError>()
+        val found = findJavaBodiesLenient(root, ref("com.example.Player", "giveExperiencePoints", listOf("int")))
+            .shouldBeInstanceOf<JavaBodyResult.Found>()
+        found.bodies.single().text shouldContain "this.points += points;"
+        // The member holding the synthetic name shows original bytes.
+        findJavaBodiesLenient(root, ref("com.example.Player", "menu", emptyList()))
+            .shouldBeInstanceOf<JavaBodyResult.Found>().bodies.single().text shouldContain "new 1(this)"
+    }
+
+    @Test
+    fun `lenient survives more synthetic names than the per-token repair budget`() = runBlocking<Unit> {
+        checkAll(30, Arb.int(MAX_PARSE_REPAIRS + 1..MAX_PARSE_REPAIRS * 4)) { count ->
+            val text = buildString {
+                append("package com.example;\n")
+                for (i in 1..count) append("import com.example.Foo.$i;\n")
+                append("public class Foo {\n")
+                for (i in 1..count) append(" public Object m$i() { return new $i(this); }\n")
+                append(" public int target() { return 7; }\n}\n")
+            }
+            val root = MemorySourceRoot(mapOf("com/example/Foo.java" to text))
+            findJavaBodiesLenient(root, ref("com.example.Foo", "target", emptyList()))
+                .shouldBeInstanceOf<JavaBodyResult.Found>().bodies.single().text shouldContain "return 7;"
+        }
+    }
+
+    @Test
+    fun `synthetic rename preserves length and line structure and never touches real numbers`() {
+        val text = "double d = 1.5 + 0x1F + 2e3 + .5f + v2 + a[1];\nFoo.1 x = new 12(this);\nthis.3;\n"
+        val renamed = renameSyntheticClassNames(text)
+        renamed.length shouldBe text.length
+        renamed.split('\n').map { it.length } shouldBe text.split('\n').map { it.length }
+        renamed shouldContain "1.5 + 0x1F + 2e3 + .5f + v2 + a[1]"
+        renamed shouldContain "Foo.\$ x = new \$\$(this);"
+        renamed shouldContain "this.\$;"
+        renamed shouldNotContain "Foo.1"
+    }
+
+    @Test
+    fun `a failed repair reports the error that remained, not the first`() {
+        // The synthetic import repairs fine; the run of stray `%` tokens
+        // outlasts the per-token budget and is what stays broken.
+        val text = "package com.example;\nimport foo.1;\npublic class Cut { " +
+            "% ".repeat(MAX_PARSE_REPAIRS * 2) + "}\n"
+        val error = parseJavaUnitLenient("com/example/Cut.java", text)
+            .shouldBeInstanceOf<JavaUnit.ParseError>()
+        error.message shouldNotContain "\".1\""
+        error.message shouldContain "\"%\""
+        error.message shouldContain "(after $MAX_PARSE_REPAIRS token repairs)"
     }
 }

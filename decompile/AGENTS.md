@@ -18,7 +18,8 @@ Decompilation engines behind one seam. Vineflower is the default (readable Java)
 
 - Serving ladder: paired sources → Vineflower → `javap` → signatures → not found.
   A default-ladder Vineflower failure (timeout/crash/unparseable/`$VF:` stub body —
-  issue #86) auto-retries via `javap`; forced `--engine vineflower` stays strict
+  issue #86) auto-retries via `javap` and the answer carries a `DECOMPILER_FALLBACK`
+  warning naming the Vineflower failure (issue #335); forced `--engine vineflower` stays strict
   (failure exits 1 naming the `--engine javap` hatch). Provenance always names the
   engine; decompiled output is labelled reconstructed. `VineflowerStubs` detects
   marker-only member bodies (`// $VF: Could not decompile…`) so they never ship as

@@ -8336,7 +8336,8 @@ public object JdxService {
         if (firstFailure.exitCode != 1) return first
         val second = javapBodyOutcome(
             memberRef, rawRef, binary, target, bytecodeMatches, matchRefs,
-            signatureLine, doc, opened, winner, label, warnings, options,
+            signatureLine, doc, opened, winner, label,
+            warnings + decompilerFallbackWarning(binary, firstFailure), options,
         )
         val secondFailure = second as? ServiceOutcome.Failure ?: return second
         if (secondFailure.exitCode != 1) return second
@@ -8365,13 +8366,29 @@ public object JdxService {
         val first = decompiledSourceOutcome(rawRef, binary, label, target, opened, winner, options, warnings)
         val firstFailure = first as? ServiceOutcome.Failure ?: return first
         if (firstFailure.exitCode != 1) return first
-        val second = javapSourceOutcome(rawRef, binary, label, target, opened, winner, options, warnings)
+        val second = javapSourceOutcome(
+            rawRef, binary, label, target, opened, winner, options,
+            warnings + decompilerFallbackWarning(binary, firstFailure),
+        )
         val secondFailure = second as? ServiceOutcome.Failure ?: return second
         if (secondFailure.exitCode != 1) return second
         return ServiceOutcome.Failure(
             ErrorResult.notFound(rawRef, detail = combinedEngineDetail(firstFailure, secondFailure)),
         )
     }
+
+    /**
+     * The `DECOMPILER_FALLBACK` warning a default-ladder `javap` answer carries
+     * (issue #335): the Vineflower failure that sent it there, minus the
+     * now-stale `--engine javap` hatch. Only reaches the output when `javap`
+     * succeeds; a double failure reports both causes via [combinedEngineDetail].
+     */
+    private fun decompilerFallbackWarning(binary: String, failure: ServiceOutcome.Failure): Warning =
+        Warning(
+            WarningCode.DECOMPILER_FALLBACK,
+            "${detailOf(failure).removeSuffix(" (raw bytecode: --engine javap)")}; showing javap bytecode instead",
+            subject = binary,
+        )
 
     /**
      * One double-failure line naming both ladder causes (T-073): the

@@ -283,12 +283,25 @@ internal fun parseJavaUnit(path: String, text: String): JavaUnit {
  * emits a single token JavaParser rejects (`import foo.1;`, `return this.1;`
  * for synthetic `$1` siblings — `.1` where `.`/`;` is expected). A whole-file
  * failure would then hide every member, even ones far from the bad token that
- * `jdx source` serves fine unparsed. A failed parse retries with the
- * offending token blanked to spaces (line breaks and lengths preserved, so
- * ranges still address the original lines) up to [MAX_PARSE_REPAIRS] times;
- * slices always cut the original [text], so the shown body is ground truth
- * even when the parse needed a repair elsewhere. Paired sources never use
- * this — a corrupt `-sources.jar` stays an honest `ParseError` (exit 5).
+ * `jdx source` serves fine unparsed. Repair works on a copy and is always
+ * length-preserving (line breaks and lengths survive, so ranges still
+ * address the original lines):
+ *
+ * 1. [renameSyntheticClassNames] first rewrites every Vineflower synthetic
+ *    anonymous-class name in identifier position (`Foo.1`, `this.12`,
+ *    `new 1(this)`) to the same number of `$` characters, a legal Java
+ *    identifier. A file with many anonymous classes (issue #335: `Player`
+ *    has `import ...Player.1;` *and* `return new 1(this);`) therefore needs
+ *    no per-token retries at all.
+ * 2. Any remaining failure retries with the offending token rewritten (a
+ *    numeric token becomes `$`s, anything else blanks to spaces) up to
+ *    [MAX_PARSE_REPAIRS] times.
+ *
+ * Slices always cut the original [text], so the shown body is ground truth
+ * even when the parse needed a repair elsewhere. A repair that still fails
+ * reports the error that remained after repair, not the first one. Paired
+ * sources never use this — a corrupt `-sources.jar` stays an honest
+ * `ParseError` (exit 5).
  */
 internal fun parseJavaUnitLenient(path: String, text: String): JavaUnit {
     when (val strict = parseJavaUnit(path, text)) {
@@ -299,56 +312,111 @@ internal fun parseJavaUnitLenient(path: String, text: String): JavaUnit {
     }
     val configuration = ParserConfiguration()
         .setLanguageLevel(ParserConfiguration.LanguageLevel.BLEEDING_EDGE)
-    val firstMessage = try {
-        JavaParser(configuration)
-            .parse(ParseStart.COMPILATION_UNIT, Providers.provider(text))
-            .problems.firstOrNull()?.message?.singleLine()?.take(200)
-            ?: "unknown parse failure"
-    } catch (e: Exception) {
-        return JavaUnit.ParseError("source read error: $path does not parse: ${e.message}")
-    }
     // The original lines stay the slicing ground truth; only the repair copy
-    // is blanked, so a successful repair still serves original bytes.
+    // is rewritten, so a successful repair still serves original bytes.
     val originalLines = text.split('\n').map { it.removeSuffix("\r") }
-    val repair = StringBuilder(text)
-    repeat(MAX_PARSE_REPAIRS) {
+    val repair = StringBuilder(renameSyntheticClassNames(text))
+    // The error to report if repair gives up: always the latest one, so the
+    // message names what is actually still broken (issue #335).
+    var lastMessage = "unknown parse failure"
+    var repairs = 0
+    fun failure(): JavaUnit.ParseError {
+        val suffix = if (repairs > 0) " (after $repairs token repairs)" else ""
+        return JavaUnit.ParseError("source read error: $path does not parse: $lastMessage$suffix")
+    }
+    repeat(MAX_PARSE_REPAIRS + 1) {
         val parsed = try {
             JavaParser(configuration)
                 .parse(ParseStart.COMPILATION_UNIT, Providers.provider(repair.toString()))
-        } catch (_: Exception) {
-            return JavaUnit.ParseError("source read error: $path does not parse: $firstMessage")
+        } catch (e: Exception) {
+            lastMessage = e.message?.singleLine()?.take(200) ?: lastMessage
+            return failure()
         }
         if (parsed.isSuccessful && parsed.result.isPresent) {
             return JavaUnit.Unit(path, originalLines, parsed.result.get())
         }
-        val problem = parsed.problems.firstOrNull()
-            ?: return JavaUnit.ParseError("source read error: $path does not parse: $firstMessage")
-        val range = offendingTokenRange(problem)
-            ?: return JavaUnit.ParseError("source read error: $path does not parse: $firstMessage")
-        if (!maskRangeWithSpaces(repair, range)) {
-            return JavaUnit.ParseError("source read error: $path does not parse: $firstMessage")
-        }
+        val problem = parsed.problems.firstOrNull() ?: return failure()
+        lastMessage = problem.message.singleLine().take(200)
+        if (repairs == MAX_PARSE_REPAIRS) return failure()
+        val token = offendingToken(problem) ?: return failure()
+        if (!rewriteToken(repair, token.first, token.second)) return failure()
+        repairs++
     }
-    return JavaUnit.ParseError("source read error: $path does not parse: $firstMessage")
+    return failure()
 }
 
-/** Upper bound on single-token blanking retries in [parseJavaUnitLenient]. */
+/**
+ * Vineflower names anonymous and local classes by their bare `$`-suffix
+ * number (`Foo.1`, `new 1(this)`), which no Java parser accepts. Rewrites
+ * each such number in identifier position to the same count of `$`
+ * characters — a legal identifier of equal length, so every range in the
+ * repaired copy still addresses the original text. A number counts as an
+ * identifier only when it directly follows `identifier.` (a real float like
+ * `1.5` or `0x1F.5` never starts with a letter) or `new `.
+ */
+internal fun renameSyntheticClassNames(text: String): String {
+    val out = StringBuilder(text)
+    for (match in SYNTHETIC_MEMBER_NAME.findAll(text)) rewriteDigits(out, match.groups[1]!!.range)
+    for (match in SYNTHETIC_NEW_NAME.findAll(text)) rewriteDigits(out, match.groups[1]!!.range)
+    return out.toString()
+}
+
+private val SYNTHETIC_MEMBER_NAME = Regex("""(?<![\w$])[A-Za-z_$][\w$]*\s*\.\s*(\d+)(?![\w$])""")
+private val SYNTHETIC_NEW_NAME = Regex("""(?<![\w$])new\s+(\d+)(?![\w$])""")
+
+private fun rewriteDigits(out: StringBuilder, range: IntRange) {
+    for (i in range) out.setCharAt(i, '$')
+}
+
+/**
+ * Rewrites one offending token in place: a numeric token (`1`, `.1`) turns
+ * its digits into `$` so an identifier position stays filled (blanking
+ * `new 1(this)` would only move the error to `(`); anything else blanks to
+ * spaces via [maskRangeWithSpaces]. Returns false when nothing changed.
+ */
+private fun rewriteToken(repair: StringBuilder, text: String, range: com.github.javaparser.Range): Boolean {
+    if (!NUMERIC_TOKEN.matches(text) || range.begin.line != range.end.line) {
+        return maskRangeWithSpaces(repair, range)
+    }
+    var lineStart = 0
+    var line = 1
+    while (line < range.begin.line) {
+        val next = repair.indexOf("\n", lineStart)
+        if (next < 0) return false
+        lineStart = next + 1
+        line++
+    }
+    var changed = false
+    for (col in range.begin.column..range.end.column) {
+        val idx = lineStart + col - 1
+        if (idx < 0 || idx >= repair.length) continue
+        if (repair[idx].isDigit()) {
+            repair.setCharAt(idx, '$')
+            changed = true
+        }
+    }
+    return changed
+}
+
+private val NUMERIC_TOKEN = Regex("""\.?\d+""")
+
+/** Upper bound on single-token repair retries in [parseJavaUnitLenient]. */
 internal const val MAX_PARSE_REPAIRS: Int = 10
 
 /**
- * The single token that broke the parse, for blanking by [maskRangeWithSpaces]:
- * the quoted `Found "..."` text's first occurrence inside the problem's token
- * window, else the window's first token (guaranteed progress without ever
- * blanking the window's whole run to EOF).
+ * The single token that broke the parse, as its text and range, for
+ * [rewriteToken]: the quoted `Found "..."` text's first occurrence inside the
+ * problem's token window, else the window's first token (guaranteed progress
+ * without ever blanking the window's whole run to EOF).
  */
-internal fun offendingTokenRange(problem: com.github.javaparser.Problem): com.github.javaparser.Range? {
+internal fun offendingToken(problem: com.github.javaparser.Problem): Pair<String, com.github.javaparser.Range>? {
     val window = problem.location.orElse(null) ?: return null
     val quoted = Regex("Found\\s+\"([^\"]+)\"").find(problem.message)?.groupValues?.getOrNull(1)
         ?: Regex("Found\\s+'([^']+)'").find(problem.message)?.groupValues?.getOrNull(1)
     if (quoted != null) {
         for (token in window) {
             if (token.text == quoted) {
-                token.range.orElse(null)?.let { return it }
+                token.range.orElse(null)?.let { return token.text to it }
             }
         }
     }
@@ -356,7 +424,7 @@ internal fun offendingTokenRange(problem: com.github.javaparser.Problem): com.gi
     // whole window — blanking to EOF would erase the file).
     for (token in window) {
         if (token.text.isNotBlank()) {
-            token.range.orElse(null)?.let { return it }
+            token.range.orElse(null)?.let { return token.text to it }
         }
     }
     return null
