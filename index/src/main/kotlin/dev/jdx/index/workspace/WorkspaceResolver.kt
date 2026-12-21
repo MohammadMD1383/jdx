@@ -107,7 +107,10 @@ public object WorkspaceResolver {
                         includeJdk = !explicitNoJdk,
                         workspaceName = null,
                         selection = discoveredSelection,
-                        warnings = discoveredWarnings,
+                        warnings = ProjectDiscovery.warningsBeside(
+                            discoveredWarnings,
+                            hasExplicitRoots = explicitJars.isNotEmpty() || explicitCoords.isNotEmpty(),
+                        ),
                         coords = explicitCoords,
                         repos = explicitRepos,
                         srcSpecs = explicitSrcs,

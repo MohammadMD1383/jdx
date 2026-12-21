@@ -59,13 +59,15 @@ class WarningStreamTest {
         val jar = FixtureJars.binaryJar()
         val run = runMembers(
             listOf(
-                "dev.jdx.fixtures.Generics",
+                // Recursive implements java.lang.Comparable, which --no-jdk leaves
+                // unresolved. java.lang.Object never warns (issue #337).
+                "dev.jdx.fixtures.Generics\$Recursive",
                 "--jars", jar.absolutePath,
                 "--no-jdk",
             ),
         )
         run.exit shouldBe 0
-        run.out shouldContain "members of dev.jdx.fixtures.Generics"
+        run.out shouldContain "members of dev.jdx.fixtures.Generics\$Recursive"
         run.out shouldContain "source:"
         run.out shouldNotContain "warning UNRESOLVED_SUPERTYPE"
         run.err shouldContain "warning UNRESOLVED_SUPERTYPE"
@@ -78,7 +80,9 @@ class WarningStreamTest {
         val jar = FixtureJars.binaryJar()
         val run = runMembers(
             listOf(
-                "dev.jdx.fixtures.Generics",
+                // Recursive implements java.lang.Comparable, which --no-jdk leaves
+                // unresolved. java.lang.Object never warns (issue #337).
+                "dev.jdx.fixtures.Generics\$Recursive",
                 "--jars", jar.absolutePath,
                 "--no-jdk",
                 "--json",

@@ -14,5 +14,4 @@ methods declared on dev.jdx.fixtures.KotlinData:
   method public final void setNickname(java.lang.String <set-?>)
   method public int hashCode()
   method public java.lang.String toString()
-warning UNRESOLVED_SUPERTYPE: supertype java.lang.Object is not in the workspace — members inherited from it are missing
 source: fixture-corpus.jar (bytecode)

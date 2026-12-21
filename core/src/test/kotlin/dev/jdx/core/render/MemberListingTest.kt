@@ -173,6 +173,26 @@ class MemberListingTest {
     }
 
     @Test
+    fun `a missing java lang Object never warns, other missing supertypes still do`() {
+        // Issue #337: Object is only ever missing under --no-jdk, which asked for it.
+        val noJdk = testClass(binary = "com.example.Plain", superclass = "java.lang.Object")
+        buildMemberListing(
+            target = noJdk,
+            resolved = MemberResolver.resolve(noJdk, mapLookup(noJdk)),
+            provenance = emptyList(),
+        ).warnings shouldBe emptyList()
+        val orphan = testClass(binary = "com.example.Orphan", superclass = "com.example.Gone")
+        val listing = buildMemberListing(
+            target = orphan,
+            resolved = MemberResolver.resolve(orphan, mapLookup(orphan)),
+            provenance = emptyList(),
+        )
+        listing.warnings.map { it.message } shouldBe listOf(
+            "supertype com.example.Gone is not in the workspace — members inherited from it are missing",
+        )
+    }
+
+    @Test
     fun `text carries no ANSI escapes by default`() {
         listingOf().renderText() shouldNotContain "\u001B"
     }
