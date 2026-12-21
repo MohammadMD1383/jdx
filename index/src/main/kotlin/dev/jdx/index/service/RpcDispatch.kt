@@ -706,7 +706,10 @@ private fun standAloneRoots(
         RootsSpec(
             jarSpecs = explicitJars + coordJars + (discovered?.jars ?: emptyList()),
             includeJdk = true,
-            extraWarnings = discovered?.warnings ?: emptyList(),
+            extraWarnings = ProjectDiscovery.warningsBeside(
+                discovered?.warnings ?: emptyList(),
+                hasExplicitRoots = explicitJars.isNotEmpty() || explicitCoords.isNotEmpty(),
+            ),
             allowFetch = false,
         ),
     )

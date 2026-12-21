@@ -1173,9 +1173,11 @@ did you mean:
 ### Warnings, never silent
 Duplicate FQNs across artifacts (shading!), sources/binary mismatch, corrupt class files,
 unsupported class-file major versions, multi-release jar variants, unresolvable supertypes
-(a hierarchy edge the workspace cannot provide — inherited members may be incomplete),
+(a hierarchy edge the workspace cannot provide — inherited members may be incomplete; never
+`java.lang.Object`, whose absence under `--no-jdk` is what the flag asked for),
 project-discovery fallback (auto-discovery found the project but not its dependency set —
-dependency jars omitted, `PROJECT_DISCOVERY_FALLBACK`), unnameable class names (a class file
+dependency jars omitted, `PROJECT_DISCOVERY_FALLBACK`; dropped once `--jars`/`--coord` supply the
+dependencies, issue #337), unnameable class names (a class file
 whose own name carries an empty `$`-separated segment — JFR `Exception$JB$$Assertion` shapes —
 skipped with `UNNAMEABLE_CLASS`, never `CORRUPT_CLASS`), a jar-in-jar library that could not
 be opened (`NESTED_JAR_SKIPPED`), sealed/hidden classes —

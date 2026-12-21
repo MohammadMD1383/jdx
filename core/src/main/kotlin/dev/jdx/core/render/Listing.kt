@@ -258,7 +258,7 @@ public data class MemberListing(
  * first-row order for the flat [MemberSort.NAME]), sorted inside each group
  * per the sort order, Object optionally collapsed, tail truncated to whole
  * rows. Missing supertypes become [WarningCode.UNRESOLVED_SUPERTYPE]
- * warnings — labelled, never silent holes.
+ * warnings — labelled, never silent holes — except `java.lang.Object`.
  */
 public fun buildMemberListing(
     target: ClassInfo,
@@ -266,7 +266,9 @@ public fun buildMemberListing(
     provenance: List<Provenance>,
     options: MemberListingOptions = MemberListingOptions(),
 ): MemberListing {
-    val warnings = resolved.missingSupertypes.map { missing ->
+    // `java.lang.Object` is skipped like `hierarchy` does (issue #337): it is only
+    // ever missing under `--no-jdk`, where its absence is what the flag asked for.
+    val warnings = resolved.missingSupertypes.filter { it.binaryName != "java.lang.Object" }.map { missing ->
         Warning(
             code = WarningCode.UNRESOLVED_SUPERTYPE,
             message = "supertype ${missing.binaryName} is not in the workspace" +

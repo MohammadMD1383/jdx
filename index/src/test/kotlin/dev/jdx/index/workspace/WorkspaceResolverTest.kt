@@ -30,6 +30,7 @@ class WorkspaceResolverTest {
         discoveredJars: List<String> = emptyList(),
         discoveredSelection: String? = null,
         discoveredWarnings: List<Warning> = emptyList(),
+        explicitCoords: List<String> = emptyList(),
     ): WorkspaceResolver.Result<WorkspaceResolver.ResolvedRoots, WorkspaceResolver.ResolutionFailure> =
         WorkspaceResolver.resolve(
             explicitJars = explicitJars,
@@ -42,6 +43,7 @@ class WorkspaceResolverTest {
             discoveredJars = discoveredJars,
             discoveredSelection = discoveredSelection,
             discoveredWarnings = discoveredWarnings,
+            explicitCoords = explicitCoords,
         )
 
     private fun success(
@@ -155,6 +157,25 @@ class WorkspaceResolverTest {
         )
         resolved.jarSpecs shouldBe listOf("cli.jar", "build/classes", "dep.jar")
         resolved.workspaceName shouldBe null
+    }
+
+    @Test
+    fun `explicit jars or coords drop the discovery fallback warning but keep others`() {
+        // Issue #337: "pass --jars for dependencies" is wrong advice once --jars was passed.
+        val fallback = Warning(WarningCode.PROJECT_DISCOVERY_FALLBACK, "no coordinates (pass --jars)")
+        val other = Warning(WarningCode.NESTED_JAR_SKIPPED, "bad nested jar")
+        for ((jars, coords) in listOf(listOf("cli.jar") to emptyList(), emptyList<String>() to listOf("g:a:1"))) {
+            val resolved = success(
+                resolve(
+                    explicitJars = jars,
+                    explicitCoords = coords,
+                    discoveredJars = listOf("build/classes"),
+                    discoveredSelection = "auto-discovered project at '/repo' (nearest build file: build.gradle)",
+                    discoveredWarnings = listOf(fallback, other),
+                ),
+            )
+            resolved.warnings shouldBe listOf(other)
+        }
     }
 
     @Test

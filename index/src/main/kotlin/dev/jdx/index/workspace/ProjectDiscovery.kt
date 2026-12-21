@@ -405,6 +405,15 @@ public object ProjectDiscovery {
         )
     }
 
+    /**
+     * The discovery warnings to show beside explicit roots (issue #337): once the
+     * caller passed `--jars` or `--coord`, the dependency set is theirs, so
+     * [WarningCode.PROJECT_DISCOVERY_FALLBACK] — whose whole advice is "pass --jars
+     * for dependencies" — is noise on every call and is dropped. Other warnings pass.
+     */
+    public fun warningsBeside(warnings: List<Warning>, hasExplicitRoots: Boolean): List<Warning> =
+        if (hasExplicitRoots) warnings.filter { it.code != WarningCode.PROJECT_DISCOVERY_FALLBACK } else warnings
+
     /** One auto-discovered project's jars, selection trail, and resolution warnings. */
     public data class QueryRoots(
         public val jars: List<String>,
