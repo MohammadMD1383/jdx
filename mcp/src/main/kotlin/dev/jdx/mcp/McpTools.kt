@@ -1323,6 +1323,19 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
                 values = listOf("all", "suspicious", "breaking"),
                 default = "all",
             ),
+            stringParam(
+                name = "package",
+                description = "Only compare types in these packages, comma-separated. A plain name covers " +
+                    "the package and every package below it. A glob (*, ?) is matched against the whole " +
+                    "package name. Narrows the tally and failOn too; result.scope.outOfScope counts what " +
+                    "it left out.",
+                examples = listOf("net.fabricmc.fabric.api"),
+            ),
+            stringParam(
+                name = "excludePackage",
+                description = "Leave out types in these packages, comma-separated, same rules as package.",
+                examples = listOf("*.mixin,*.impl"),
+            ),
             enumParam(
                 name = "failOn",
                 description = "When the call is an error. none (default) is code 0 whenever the comparison " +

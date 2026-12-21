@@ -42,13 +42,24 @@ The same comparison, run here against two Gson versions:
 $ jdx diff com.google.code.gson:gson:2.11.0 com.google.code.gson:gson:2.14.0 --fetch --limit 8
 ```
 
-The header names both sides and the surface (`public surface` or `all surface`). A file side is labeled with its file name, never the absolute path. A coordinate side is labeled with `group:artifact:version`. Two `source:` lines say `bytecode`: a diff reads class files and nothing else. No sources jar is paired, and nothing is decompiled.
+The header names both sides and the surface (`public surface` or `all surface`). A file side is labeled with its file name, never the absolute path. When both files have the same name, as Loom's `26.3/minecraft-common.jar` and `26.4/minecraft-common.jar` do, each label grows by parent folders until the two differ. A coordinate side is labeled with `group:artifact:version`. Two `source:` lines say `bytecode`: a diff reads class files and nothing else. No sources jar is paired, and nothing is decompiled.
 
 The report closes with `next: jdx members <type>`. That type is the class of the first breaking finding, or of the first finding when nothing is breaking. The hint names the type. It does not pass a jar, because `diff` does not leave a classpath behind. Warnings are printed on stderr. A multi-release jar warns `MULTI_RELEASE_VARIANT` when a versioned class is the one read. Those lines are not findings.
 
 A member's identity is its name plus its erased parameter list, so a covariant return is one `RETURN_TYPE_CHANGED`, not a removal plus an addition. A removal paired with one matching addition is one retyped signature (`PARAMETER_TYPE_CHANGED`, or `FIELD_TYPE_CHANGED` for a field). An ambiguous pairing is never guessed: two removals of one shape stay two removals. The full rule list is in [API diff for upgrades](api-diff.md).
 
 `diff` only sees types inside the two artifacts you named. A closed list of JDK roots is skipped when a removed member might have moved upward: `java.lang.Object`, `java.lang.Enum`, `java.lang.Record`, `java.lang.Throwable`, `java.lang.annotation.Annotation`, `java.lang.constant.Constable`, and `java.lang.constant.ConstantDesc`. Any other supertype that is not in the new jar stays a breaking `MEMBER_REMOVED`, and the detail names that supertype and says inheritance was not checked. A method that moved onto a Minecraft superclass is that case when you diff two mod jars and do not pass the Minecraft jar. Diff the two mapped Minecraft jars when the question is about Minecraft, and the two mod jars when the question is about the mod.
+
+## Only the packages you care about
+
+`--package` keeps types in the named packages and `--exclude-package` drops them. Both repeat. A plain name covers the package and every package below it. A glob is matched against the package or any parent, so `'*.mixin'` drops every `mixin` package. A Fabric API module jar ships its `mixin` and `impl` packages next to the API, and those are not API:
+
+```bash
+jdx diff fabric-item-api-v1-14.7.0.jar fabric-item-api-v1-15.0.6.jar --exclude-package '*.mixin' --exclude-package '*.impl'
+jdx diff "$OLD_MAPPED_JAR" "$NEW_MAPPED_JAR" --package net.minecraft.world.entity --severity breaking
+```
+
+Unlike `--severity`, the scope changes the comparison: the tally and `--fail-on` count only the findings inside it. A line under the tally says how many findings it left out, and `--json` has the same number as `result.scope.outOfScope`.
 
 ## Private members and the gate
 

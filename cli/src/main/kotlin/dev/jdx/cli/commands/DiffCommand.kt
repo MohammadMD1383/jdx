@@ -11,6 +11,7 @@ import com.github.ajalt.clikt.parameters.types.choice
 import com.github.ajalt.clikt.parameters.types.int
 import dev.jdx.cli.effectiveJson
 import dev.jdx.core.diff.ApiSurface
+import dev.jdx.core.diff.DiffScope
 import dev.jdx.core.diff.FailOn
 import dev.jdx.core.diff.SeverityFilter
 import dev.jdx.core.render.DEFAULT_DIFF_LIMIT
@@ -79,6 +80,21 @@ class DiffCommand(
             "and suspicious), or breaking only. The per-severity tally always describes " +
             "the whole comparison, never only what was printed.",
     ).choice("all", "suspicious", "breaking", ignoreCase = true).default("all")
+
+    private val packages by option(
+        "--package",
+        help = "Only compare types in packages matching this pattern (repeatable). A plain " +
+            "name covers that package and every package below it; a glob (*, ?, [...]) is " +
+            "matched against the whole package name. Narrows the tally and --fail-on too, " +
+            "and the report says how many findings it left out.",
+    ).multiple()
+
+    private val excludePackages by option(
+        "--exclude-package",
+        help = "Leave out types in packages matching this pattern (repeatable, same rules " +
+            "as --package), e.g. --exclude-package '*.mixin' --exclude-package '*.impl' " +
+            "for packages that are not API.",
+    ).multiple()
 
     private val failOn by option(
         "--fail-on",
@@ -153,6 +169,7 @@ class DiffCommand(
                 failOn = failOnMode,
                 maxFindings = limit,
                 release = release,
+                scope = DiffScope(packages = packages, excludePackages = excludePackages),
             ),
         )
         ReadCommandSupport.finish(outcome, "diff", json, noColor, terminate)
