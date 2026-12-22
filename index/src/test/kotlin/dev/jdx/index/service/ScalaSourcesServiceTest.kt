@@ -41,7 +41,7 @@ class ScalaSourcesServiceTest {
         val roots = roots(3)
         for ((ref, text) in listOf(
             "Overloads#curried" to "def curried(a: Int)(b: Int)(c: => Int): Int = a + b + c",
-            "Overloads#put(Int)" to "def put(x: Int): String = prefix + x",
+            "Overloads#put(java.lang.String)" to "def put(x: String): String = prefix + x",
             "Shape\$Builder#withSize" to "def withSize(size: Int = 10): Builder = { this.size = size; this }",
             "Shape#largest" to "rest.foldLeft(first)((a, b) => ord.max(a, b))",
             "Shape#label" to "sealed abstract class Shape(val label: String) {",
