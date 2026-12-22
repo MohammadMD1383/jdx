@@ -81,9 +81,10 @@ via `JsonEscape` — reuse it, never a second escaper). `explicitApi()` is on.
   `#` or `::`. `MemberSymbolRef.parameterTypes`: `null` = all overloads, `[]` = zero
   params (`Gson#toString()` ≠ `Gson#toString`).
 - `(...)` means parameters unspecified. Any `*` in a member-less ref is a package glob.
-- Two Scala shapes keep a `$` inside a segment (issue #30, `model/ScalaNames`,
-  `splitNestingSegments`): the trailing `$` of an object class (`Foo$`) and a leading
-  operator name (`$colon$colon`). Any other empty segment is still unnameable. `$` is legal
+- Three Scala shapes keep a `$` inside a segment (issues #30, #354, `model/ScalaNames`,
+  `splitNestingSegments`): the trailing `$` of an object class (`Foo$`), a leading operator
+  name (`$colon$colon`), and the `$` of an object before `anon`/`anonfun`/an operator word
+  (`Foo$$anon$1`). Any other empty segment (Kotlin `$$inlined$`, JFR) is still unnameable. `$` is legal
   in a *member* name. An all-operator member name (`List#::`) parses to its encoded spelling.
 - Kotlin nullability markers (`String?`, `int[]?`) are accepted on paste and stripped
   (issue #13); canonical print never emits `?`. Signature *display* text may still

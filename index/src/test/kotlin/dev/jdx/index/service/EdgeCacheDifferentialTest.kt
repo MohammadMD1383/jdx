@@ -521,7 +521,7 @@ class EdgeCacheDifferentialTest {
     }
 
     @Test
-    fun `scala object, operator and unnameable names answer identically cache-off, cold and warm`() {
+    fun `scala object, operator and anonymous class names answer identically cache-off, cold and warm`() {
         assumeTrue(ScalaFixtureJars.available(), "no Scala fixture corpus")
         val base = "dev.jdx.scalafix"
         for (version in listOf(2, 3)) {
@@ -545,10 +545,9 @@ class EdgeCacheDifferentialTest {
                 ),
             )
             answers.map { it.exitCode } shouldBe List(answers.size) { 0 }
-            // The type-level query reports every class it could not name, and only those.
-            val unnameable = warningSubjects(answers[0], WarningCode.UNNAMEABLE_CLASS)
-            unnameable.contains("$base.Anonymous\$\$anon\$1") shouldBe true
-            unnameable.all { "$$" in it.orEmpty() } shouldBe true
+            // Every class scalac wrote has a name, the anonymous one included (issue #354).
+            for (answer in answers) warningSubjects(answer, WarningCode.UNNAMEABLE_CLASS) shouldBe emptyList()
+            answers[3].renderText(false) shouldContain "$base.Anonymous\$\$anon\$1#run()"
             answers[1].renderText(false) shouldContain "$base.\$bar\$greater#run()"
             for (answer in answers) warningSubjects(answer, WarningCode.SCALA_SIGNATURE_UNREADABLE) shouldBe emptyList()
 
@@ -562,9 +561,7 @@ class EdgeCacheDifferentialTest {
             )
             trees[0].renderText(false) shouldContain "$base.Unit1$"
             for (tree in trees) {
-                val subjects = (tree as ServiceOutcome.Hierarchy).listing.warnings
-                    .filter { it.code == WarningCode.UNNAMEABLE_CLASS }.map { it.subject }
-                subjects.contains("$base.Anonymous\$\$anon\$1") shouldBe true
+                (tree as ServiceOutcome.Hierarchy).listing.warnings.filter { it.code == WarningCode.UNNAMEABLE_CLASS } shouldBe emptyList()
             }
         }
     }
