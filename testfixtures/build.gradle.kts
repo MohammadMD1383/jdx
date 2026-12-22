@@ -235,12 +235,14 @@ val scala3Compiler = configurations.create("scala3Compiler")
 fun registerScalaJar(version: String, compiler: Configuration, mainClassName: String): TaskProvider<Jar> {
     val classesDir = layout.buildDirectory.dir("classes/scala$version")
     val sources = fileTree("src/scalaShared") + fileTree("src/scala$version")
+    // A plain file collection: a `Configuration` cannot enter the configuration cache.
+    val compilerClasspath = files(compiler)
     val compile = tasks.register<JavaExec>("compileScala$version") {
         description = "Compiles the Scala $version fixtures with the real compiler."
         inputs.files(sources).withPropertyName("scalaSources").withPathSensitivity(PathSensitivity.RELATIVE)
         outputs.dir(classesDir)
         outputs.cacheIf { true }
-        classpath = compiler
+        classpath = compilerClasspath
         mainClass.set(mainClassName)
         javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
         // Sorted: the compiler's own output order must not depend on the filesystem.
@@ -248,7 +250,7 @@ fun registerScalaJar(version: String, compiler: Configuration, mainClassName: St
             CommandLineArgumentProvider {
                 listOf(
                     "-d", classesDir.get().asFile.path,
-                    "-classpath", compiler.files.joinToString(File.pathSeparator),
+                    "-classpath", compilerClasspath.files.joinToString(File.pathSeparator),
                     "-nowarn",
                 ) + sources.files.map { it.path }.sorted()
             },

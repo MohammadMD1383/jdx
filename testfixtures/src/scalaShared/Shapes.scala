@@ -43,7 +43,7 @@ object Shape {
 /** A trait with abstract, concrete, generic, by-name and symbolic members. */
 trait Repo[F[_], +A, -K] {
   type Id
-  def find(key: K): F[Option[A]]
+  def find(key: K): Option[A]
   def orElse[B >: A](key: K, default: => B): F[B]
   def each(f: A => Unit): Unit
   def both(f: (Int, String) => Boolean): Map[String, List[Int]] = Map.empty
