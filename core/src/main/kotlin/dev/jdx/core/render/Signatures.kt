@@ -10,6 +10,7 @@ import dev.jdx.core.model.FieldSignature
 import dev.jdx.core.model.FormalTypeParameter
 import dev.jdx.core.model.JvmPrimitive
 import dev.jdx.core.model.KotlinMethodView
+import dev.jdx.core.model.KotlinPropertyView
 import dev.jdx.core.model.MethodInfo
 import dev.jdx.core.model.MethodSignature
 import dev.jdx.core.model.ReferenceTypeSignature
@@ -44,13 +45,14 @@ public object SignatureLines {
      * type, and the parameter list without the hidden `Continuation`. `null`
      * (Java, unmapped Kotlin) renders exactly as before. Views never apply to
      * constructors. T-078 default args suffix defaulted params with `= ...`.
+     * A Scala view (issue #30) replaces the line, constructors included.
      */
     public fun methodLine(
         member: MethodInfo,
         substituted: MethodSignature? = null,
         declaringSimpleName: String? = null,
         kotlinView: KotlinMethodView? = null,
-    ): String = buildString {
+    ): String = kotlinView?.declaration ?: buildString {
         appendModifiers(member.access, forMethod = true)
         val view = if (member.name == "<init>") null else kotlinView
         if (view?.markSuspend == true) append("suspend ")
@@ -101,6 +103,14 @@ public object SignatureLines {
         append(' ')
         append(propertyName)
     }
+
+    /** The row text of a folded property: its Scala declaration, or the Kotlin layout. */
+    public fun propertyLine(view: KotlinPropertyView): String = view.declaration ?: propertyLine(
+        access = view.access,
+        isVar = view.isVar,
+        typeText = view.displayType ?: "java.lang.Object",
+        propertyName = view.propertyName,
+    )
 
     /** Source-style text for an erased type: `$`-joined classes, `[]` per dimension. */
     public fun renderTypeName(name: TypeName): String = when (name) {

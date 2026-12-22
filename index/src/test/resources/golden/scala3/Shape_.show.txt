@@ -1,0 +1,8 @@
+object dev.jdx.scalafix.Shape$
+  public final object Shape$
+  extends java.lang.Object
+  implements scala.deriving.Mirror$Sum, java.io.Serializable
+  scala: object Shape extends scala.deriving.Mirror.Sum
+  members: 1 constructor, 14 methods, 6 fields, 4 properties
+source: scala-fixtures.jar (bytecode)
+next: jdx members dev.jdx.scalafix.Shape$ --inherited

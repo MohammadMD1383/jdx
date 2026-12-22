@@ -1,0 +1,11 @@
+members of dev.jdx.scalafix.Holder
+constructors declared on dev.jdx.scalafix.Holder:
+  constructor def this(held: T)
+methods declared on dev.jdx.scalafix.Holder:
+  method def get: T
+  method public boolean specInstance$()
+  method public int get$mcI$sp()
+  method public int held$mcI$sp()
+properties declared on dev.jdx.scalafix.Holder:
+  property val held: T
+source: scala-fixtures.jar (bytecode)

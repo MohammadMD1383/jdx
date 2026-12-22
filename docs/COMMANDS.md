@@ -183,5 +183,16 @@ Run `jdx kotlin install` to fetch the sidecar set (SHA-1 checked) from Maven Cen
 `KmPackage` the same way classes use `KmClass` (`suspend`, properties, `@JvmName`);
 a multi-file facade umbrella merges its parts when the jar is open. Corrupt metadata
 still falls back to the JVM projection.
+
+## Scala note
+
+Scala classes print Scala declarations (`def curried(a: Int)(b: Int): Int`, `val label: …`,
+`implicit`/`using` lists, by-name and default parameters, `given`, `extension`), read from the
+Scala 2 pickle or the Scala 3 `.tasty` file in the jar. Nothing to install. `--view kotlin` is
+the default *language* view, so it covers Scala too, and `--view jvm` shows the class file.
+Refs keep their class-file spelling (`List#$colon$colon(…)`), and `List#::` is accepted on input.
+An object is the type `Foo$`; on `Foo` itself, `static` marks forwarders to it. When a signature
+is missing, corrupt or newer than jdx reads, a `SCALA_SIGNATURE_UNREADABLE` warning says so and
+the JVM view is shown. `.scala` sources are not parsed: `body` and `source` reconstruct.
 Nullability from `@Metadata` (`String?`, `List<String?>`, boxed `Integer?`) renders on
 method params/returns and properties; canonical symbol refs strip the `?` marker.

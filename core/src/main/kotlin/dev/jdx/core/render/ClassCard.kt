@@ -31,6 +31,7 @@ public data class ClassCard(
         interfacesLine(info)?.let { lines.add("  $it") }
         if (info.deprecated) lines.add("  deprecated")
         if (info.isKotlin) lines.add("  kotlin")
+        if (info.isScala) lines.add("  scala" + (info.scalaDeclaration?.let { ": $it" } ?: ""))
         lines.add("  ${countLine(counts)}")
         for (warning in warnings) lines.add("warning ${warning.code}: ${warning.message}")
         lines.add(provenanceText())
@@ -62,6 +63,8 @@ public data class ClassCard(
             append(",\"counts\":").append(counts.toJson())
             if (info.deprecated) append(",\"deprecated\":true")
             if (info.isKotlin) append(",\"kotlin\":true")
+            if (info.isScala) append(",\"scala\":true")
+            info.scalaDeclaration?.let { append(",\"scalaDeclaration\":").append(JsonEscape.quote(it)) }
             append("}")
         }
         return envelopeJson(

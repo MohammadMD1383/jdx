@@ -1,0 +1,13 @@
+members of dev.jdx.scalafix.Repo
+methods declared on dev.jdx.scalafix.Repo:
+  method abstract def each(f: A => Unit): Unit
+  method abstract def find(key: K): scala.Option[A]
+  method abstract def idOf(key: K): Id
+  method abstract def orElse[B >: A](key: K, default: => B): F[B]
+  method def +(n: Int): Int
+  method def ::[B](b: B): scala.collection.immutable.List[B]
+  method def both(f: (Int, java.lang.String) => Boolean): scala.collection.immutable.Map[java.lang.String, scala.collection.immutable.List[Int]]
+properties declared on dev.jdx.scalafix.Repo:
+  property abstract val size: Int
+  property var limit: Int
+source: scala-fixtures.jar (bytecode)

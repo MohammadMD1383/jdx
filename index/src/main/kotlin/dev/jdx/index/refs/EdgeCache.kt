@@ -3,6 +3,7 @@ package dev.jdx.index.refs
 import dev.jdx.core.model.JvmDescriptor
 import dev.jdx.core.model.ReferenceEdge
 import dev.jdx.core.model.ReferenceKind
+import dev.jdx.core.model.ScalaNames
 import dev.jdx.core.model.TypeKind
 import dev.jdx.core.model.TypeName
 import dev.jdx.core.model.Warning
@@ -14,6 +15,7 @@ import dev.jdx.index.artifact.ArtifactRoot
 import dev.jdx.index.artifact.NestedJarArtifact
 import dev.jdx.index.asm.AsmClassReader
 import dev.jdx.index.kotlin.KotlinMetadataReader
+import dev.jdx.index.scala.ScalaViews
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -1363,7 +1365,7 @@ internal class EdgeCache(internal val dir: Path) {
          * The classes that decide what a cache file holds: the extractor and edge model, and
          * (for stored metadata warnings) [AsmClassReader], the name and descriptor parsers
          * that reject a class, and ASM's `ClassReader`, which rules on class versions. The
-         * lambda and Kotlin metadata readers and [TypeKind] decide [SupertypeCache]'s rows.
+         * lambda, Kotlin metadata and Scala readers and [TypeKind] decide [SupertypeCache]'s rows.
          */
         internal val stampedClassNames: List<String> = listOf(
             ReferenceExtractor::class.java.name,
@@ -1374,11 +1376,14 @@ internal class EdgeCache(internal val dir: Path) {
             JvmDescriptor::class.java.name,
             TypeName.ClassType::class.java.name,
             "dev.jdx.core.model.TypeNameKt", // typeNameFromBinaryName
+            "dev.jdx.core.model.ScalaNamesKt", // splitNestingSegments: which `$` names are nameable
+            ScalaNames::class.java.name, // the operator words that split relies on
             ClassReader::class.java.name,
             LambdaExtractor::class.java.name,
             TypeKind::class.java.name,
             KotlinMetadataReader::class.java.name,
             KotlinClassMetadata::class.java.name,
+            ScalaViews::class.java.name, // isScala and isObject decide the `object` kind
         )
 
         /** The class-file bytes of [className], or `null` when this build does not carry them. */

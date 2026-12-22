@@ -1,0 +1,6 @@
+interface dev.jdx.scalafix.Show
+  public abstract interface Show
+  scala: trait Show[A]
+  members: 0 constructors, 5 methods, 0 fields
+source: scala-fixtures.jar (bytecode)
+next: jdx members dev.jdx.scalafix.Show --inherited

@@ -1,0 +1,7 @@
+members of dev.jdx.scalafix.Scala2Only
+methods declared on dev.jdx.scalafix.Scala2Only:
+  method static def compound(x: dev.jdx.scalafix.Shape with scala.Serializable): Int
+  method static def exists(x: scala.collection.immutable.List[T] forSome { type T <: dev.jdx.scalafix.Shape }): Int
+  method static implicit def RichShape(shape: dev.jdx.scalafix.Shape): dev.jdx.scalafix.Scala2Only.RichShape
+  method static implicit def intToCircle(n: Int): dev.jdx.scalafix.Circle
+source: scala-fixtures.jar (bytecode)

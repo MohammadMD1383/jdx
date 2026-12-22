@@ -68,7 +68,7 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
   content stamp, class dir real path + listing hash, or `java.home` + runtime version
   for `jrt:/`; invalidated by size/mtime + format (`FORMAT_VERSION = 2`) + a hash of
   every class that decides edges or stored warnings (`stampedClassNames`: extractor,
-  `AsmClassReader`, name/descriptor parsers, ASM's `ClassReader` — add new ones there), CRC32 + section-directory checked before use, with
+  `AsmClassReader`, name/descriptor parsers, Kotlin and Scala kind readers, ASM's `ClassReader` — add new ones there), CRC32 + section-directory checked before use, with
   decode-before-visit validation so any cache failure falls back to the live scan.
   Format v2 stores a random-access UTF-8 string pool, a sorted `toOwner` target index
   pointing into target-grouped edge buckets, a sorted `throws`/annotation metadata
@@ -116,6 +116,19 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
   nullability on params/returns via `KmType.isNullable` — issue #13; sparse views,
   boxed nullable primitives), `KotlinSidecarFetch` (7-artifact table, SHA-1,
   skip-present/resume).
+- `scala/` (issue #30) — the Scala view. `PickleUnit` (Scala 2) and `TastyUnit` (Scala 3)
+  are hand-written readers that both produce `ScalaModel`; `ScalaMembers` ties declarations to
+  JVM methods; `ScalaTypeText` prints. `ScalaViews` is the never-throws edge: inside,
+  `ScalaFormatException` means corrupt (whole class → JVM view + `SCALA_SIGNATURE_UNREADABLE`),
+  `ScalaUnsupportedException` means one member keeps its JVM line. Rules: neither format holds
+  JVM descriptors, so a pair is made only when it is the only possible one both ways; anything
+  outside the file (alias, value class) is `POSSIBLE`, never `MATCH`; all recursion spends
+  `ScalaBudget`. `AsmClassReader.read` decodes only when given `ScalaSiblings`, which
+  `JdxService.Workspace(scalaViews = true)` passes for `show`/`members`/`outline`/`signature`/
+  `body`. Graph queries and whole-artifact scans never do: they load a different set of classes
+  with the edge cache warm, so a signature warning there would break its byte-identity rule; `isScala` and the `object`
+  kind come from the class file alone. A new Scala release: bump `scala3` in the catalog,
+  diff `TastyFormat.scala` for new tags, then raise `MAX_MINOR_VERSION`.
 - `usages/SourceUsages` — textual whole-word mentions (`ref` kind, file:line).
 - `mappings/MappingService` — `jdx mappings` (issue #230): reads one mapping
   file (UTF-8, `Files.isRegularFile`), parses it with core `MappingReader`, runs

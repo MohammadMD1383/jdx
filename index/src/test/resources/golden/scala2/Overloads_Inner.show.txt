@@ -1,0 +1,7 @@
+class dev.jdx.scalafix.Overloads$Inner
+  public class Inner
+  extends java.lang.Object
+  scala: class Inner(val depth: Int)
+  members: 1 constructor, 3 methods, 2 fields, 1 property
+source: scala-fixtures.jar (bytecode)
+next: jdx members dev.jdx.scalafix.Overloads$Inner --inherited

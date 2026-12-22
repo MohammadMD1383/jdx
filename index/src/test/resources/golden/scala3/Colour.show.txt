@@ -1,0 +1,8 @@
+enum dev.jdx.scalafix.Colour
+  public abstract enum Colour
+  extends java.lang.Object
+  implements scala.reflect.Enum
+  scala: enum Colour(val rgb: Int)
+  members: 1 constructor, 7 methods, 1 field, 1 property
+source: scala-fixtures.jar (bytecode)
+next: jdx members dev.jdx.scalafix.Colour --inherited

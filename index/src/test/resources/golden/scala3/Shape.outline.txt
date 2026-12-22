@@ -1,0 +1,21 @@
+members of dev.jdx.scalafix.Shape
+constructors declared on dev.jdx.scalafix.Shape:
+  constructor def this(label: java.lang.String)
+methods declared on dev.jdx.scalafix.Shape:
+  method abstract def area: Double
+  method abstract def scale(by: Double): dev.jdx.scalafix.Shape
+  method def reveal: Int
+  method private[scalafix] def packaged(n: Int): Int
+  method protected def secret(): Int
+  method static def apply(radius: Double): dev.jdx.scalafix.Shape
+  method static def largest[A <: dev.jdx.scalafix.Shape](first: A, rest: A*)(implicit ord: scala.math.Ordering[A]): A
+  method static def ordinal(x$0: MirroredMonoType): Int
+fields declared on dev.jdx.scalafix.Shape:
+  field private final int hidden
+properties declared on dev.jdx.scalafix.Shape:
+  property static implicit val byArea: scala.math.Ordering[dev.jdx.scalafix.Shape]
+  property static lazy val origin: (Int, Int)
+  property static val Default: dev.jdx.scalafix.Shape
+  property static var counter: Int
+  property val label: java.lang.String
+source: scala-fixtures.jar (bytecode)
