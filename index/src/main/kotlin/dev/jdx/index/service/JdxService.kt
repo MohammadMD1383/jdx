@@ -2,6 +2,7 @@ package dev.jdx.index.service
 
 import dev.jdx.core.diff.ApiDiffer
 import dev.jdx.core.diff.ApiSurface
+import dev.jdx.core.diff.ConsumerUses
 import dev.jdx.core.diff.DiffScope
 import dev.jdx.core.diff.FailOn
 import dev.jdx.core.diff.SeverityFilter
@@ -172,6 +173,7 @@ import dev.jdx.index.asm.ClassReadResult
 import dev.jdx.index.cache.CacheService
 import dev.jdx.index.diff.ApiSnapshotResult
 import dev.jdx.index.diff.ArtifactSnapshots
+import dev.jdx.index.diff.ConsumerFacts
 import dev.jdx.index.diff.sortedDiffWarnings
 import dev.jdx.index.maven.MavenCoords
 import dev.jdx.index.maven.MavenResolveFn
@@ -2801,6 +2803,11 @@ public object JdxService {
         public val release: Int? = null,
         /** `--package`/`--exclude-package` (issue #338): narrows counts and gate, not just print. */
         public val scope: DiffScope = DiffScope.ALL,
+        /**
+         * `--used-by` specs (issue #338): jars, class directories or globs whose
+         * bytecode decides which findings are kept. Empty keeps every finding.
+         */
+        public val usedBy: List<String> = emptyList(),
     )
 
     /**
@@ -2877,8 +2884,22 @@ public object JdxService {
         } else {
             oldResolved to newResolved
         }
+        val consumers = when (val read = readConsumers(options.usedBy, query)) {
+            is Consumers.Failed -> return read.outcome
+            is Consumers.Ready -> read
+        }
         val before = snapshotOf(oldSide, options)
         val after = snapshotOf(newSide, options)
+        val uses = if (options.usedBy.isEmpty()) {
+            null
+        } else {
+            ConsumerUses(
+                edges = consumers.facts.flatMap { it.edges },
+                classes = consumers.facts.flatMap { it.classes },
+                old = before.snapshot,
+                lambdas = consumers.facts.flatMap { it.lambdas },
+            )
+        }
         return ServiceOutcome.Diff(
             buildDiffReport(
                 diff = ApiDiffer.diff(before.snapshot, after.snapshot),
@@ -2888,6 +2909,8 @@ public object JdxService {
                 failOn = options.failOn,
                 maxFindings = options.maxFindings,
                 scope = options.scope,
+                uses = uses,
+                usedBy = consumers.labels,
                 // Two entries, old first: a diff can always supply the provenance
                 // of its own inputs, and it is the one fact the report needs to
                 // be readable.
@@ -2907,10 +2930,47 @@ public object JdxService {
                 // a self-diff (same label twice) still dedupes in distinct().
                 warnings = sortedDiffWarnings(
                     before.warnings.map { it.copy(message = "in ${oldSide.label}: ${it.message}") } +
-                        after.warnings.map { it.copy(message = "in ${newSide.label}: ${it.message}") },
+                        after.warnings.map { it.copy(message = "in ${newSide.label}: ${it.message}") } +
+                        consumers.facts.flatMap { it.warnings },
                 ),
             ),
         )
+    }
+
+    /** The `--used-by` roots, read, or the exit-coded outcome a bad spec produces. */
+    private sealed interface Consumers {
+        data class Ready(val labels: List<String>, val facts: List<ConsumerFacts>) : Consumers
+        data class Failed(val outcome: ServiceOutcome.Failure) : Consumers
+    }
+
+    /**
+     * Expands and reads every `--used-by` spec with the `--jars` rules (globs,
+     * `~`, class directories). A spec that names nothing is exit 3; an unreadable
+     * artifact throws [ArtifactReadException] (exit 5) like a diff side does.
+     */
+    private fun readConsumers(specs: List<String>, query: String): Consumers {
+        val labels = mutableListOf<String>()
+        val facts = mutableListOf<ConsumerFacts>()
+        for (raw in specs) {
+            val spec = raw.trim()
+            if (spec.isEmpty()) {
+                return Consumers.Failed(failure(3, query, "usage error: --used-by is empty; pass a jar, class directory or glob"))
+            }
+            val paths = try {
+                expandJarSpec(spec)
+            } catch (e: ArtifactReadException) {
+                if (hasGlobChars(spec)) {
+                    return Consumers.Failed(failure(3, query, "usage error: --used-by '$spec' matches no artifact"))
+                }
+                throw e
+            }
+            for (path in paths) {
+                val label = labelOf(path)
+                labels.add(label)
+                facts.add(ArtifactLoader.open(path).use { root -> ArtifactSnapshots.consumer(root, label) })
+            }
+        }
+        return Consumers.Ready(labels, facts)
     }
 
     /** Reads one resolved side and closes its root. Bytecode only — see [diff]. */

@@ -578,13 +578,22 @@ next: jdx members com.google.gson.stream.JsonReader
 Flags: `--visibility public|all` (default `public`; `all` compares every declared
 member, for refactors and mod/mixin work), `--include-synthetic`, `--severity
 all|suspicious|breaking`, `--fail-on none|breaking|any`, `--package P` / `--exclude-package P`
-*(repeatable; issue #338)*, `--limit N` *(default 200)*, `--fetch`, `--repo`, `--json`, `--no-color`.
+*(repeatable; issue #338)*, `--used-by SPEC` *(repeatable; issue #338)*, `--limit N` *(default 200)*, `--fetch`, `--repo`, `--json`, `--no-color`.
 
 **Scope.** `--package` and `--exclude-package` narrow the comparison itself, unlike
 `--severity`: the tally and the `--fail-on` gate count only in-scope findings, and a line
 (`result.scope.outOfScope` in JSON) says how many were left out. A pattern covers a package
 and every package below it; a glob (`*` spans dots) is matched against the package or any
-ancestor, so `--exclude-package '*.mixin'` drops `net.fabricmc.fabric.mixin.item`. Two
+ancestor, so `--exclude-package '*.mixin'` drops `net.fabricmc.fabric.mixin.item`.
+`--used-by` (a jar, class directory or glob, repeatable) is scope too: only findings the
+consumer's bytecode touches stay, matched on JVM identity — a call or field access whose
+name and erased descriptor match and whose owner is or inherits the finding's type, an
+override in a subclass, a consumer class or lambda left without an implementation when a
+method is added to an interface or becomes abstract, a type mention / supertype / annotation / descriptor mention for a
+type finding, and Mixin classes (`@Mixin` targets count as supertypes; `method = "..."`
+selectors and `@At(target = "...")` strings match; wildcards are not expanded). Each kept
+finding lists its `used by` sites (text caps at 3 per finding, `--json`
+`findings[].usedBy` lists all). Two
 sides with the same file name are labelled by the shortest distinguishing path suffix
 (`26.3/minecraft-common.jar -> 26.4/minecraft-common.jar`), never the absolute path.
 
@@ -1664,7 +1673,7 @@ resources [pattern] [--cat] [--max-lines] [--regex] [--ignore-case] [--in] [--ex
           (non-class resource paths; --cat = unique-match text; empty pattern lists all; issue #25)
 diff      <old> <new> [--visibility public|all] [--include-synthetic]
           [--severity all|suspicious|breaking] [--fail-on none|breaking|any]
-          [--package P]… [--exclude-package P]… [--limit N] [--fetch] [--repo] [--json] [--no-color]
+          [--package P]… [--exclude-package P]… [--used-by SPEC]… [--limit N] [--fetch] [--repo] [--json] [--no-color]
           (no --jars/-w/--no-jdk/--no-daemon: a diff names its own two artifacts)
 ws        create|list|info|remove|add|use   --auto --jars --src --coord --repo --jdk
 index     --force -w

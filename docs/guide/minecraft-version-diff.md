@@ -61,6 +61,21 @@ jdx diff "$OLD_MAPPED_JAR" "$NEW_MAPPED_JAR" --package net.minecraft.world.entit
 
 Unlike `--severity`, the scope changes the comparison: the tally and `--fail-on` count only the findings inside it. A line under the tally says how many findings it left out, and `--json` has the same number as `result.scope.outOfScope`.
 
+## Only what your mod uses
+
+`--used-by` answers "which of these changes hit my mod?". Pass the mod's compiled classes (or its jar). Only findings that the mod's bytecode touches stay, and each one lists where it is used:
+
+```bash
+jdx diff "$OLD_MAPPED_JAR" "$NEW_MAPPED_JAR" --used-by build/classes/java/main --severity breaking --fail-on breaking
+```
+
+```text
+breaking  MEMBER_REMOVED  net.minecraft.world.entity.player.Inventory#placeItemBackInInventory(net.minecraft.world.item.ItemStack)
+  used by mod.Uses#put(net.minecraft.world.entity.player.Inventory, net.minecraft.world.item.ItemStack) (call)  Uses.java:6
+```
+
+Matching uses the JVM identity, not names. A call to `Entity#is(int)` matches only when the owner is `Entity` or a subclass of it, so a call to `ItemStack#is` with the same name does not count. A call through `ServerPlayer` does match a member that `Player` declares. Overrides, field reads and writes, `extends`/`implements`, annotations and types in your own signatures count too. A `@Mixin(Player.class)` class counts as a subclass of `Player`: its `@Shadow` members, `method = "..."` injector selectors and `@At(target = "...")` strings match. Wildcard selectors are not expanded. Kotlin classes are read from bytecode like Java ones. If nothing matches, the report is empty and `--fail-on breaking` exits 0.
+
 ## Private members and the gate
 
 `--visibility all` compares every declared type and member, including package-private and private. That is the surface a mixin targets. The default `public` hides it. `--include-synthetic` also compares bridge and synthetic members, which are hidden by default.

@@ -164,12 +164,14 @@ public object ApiDiffer {
                         // A field's canonical ref carries no type, so "now: <ref>" would
                         // print the same string twice. The types are the whole news.
                         detail = "${oldKey.type.binaryName} -> ${(newKey as ApiFieldKey).type.binaryName}",
+                        member = oldKey,
                     )
                     is ApiMethodKey -> DiffFinding(
                         rule = PARAMETER_TYPE_CHANGED,
                         type = oldType.binaryName,
                         ref = oldMembers.getValue(oldKey).canonicalRef,
                         detail = "now: " + newMembers.getValue(newKey).canonicalRef,
+                        member = oldKey,
                     )
                 }
             },
@@ -204,6 +206,7 @@ public object ApiDiffer {
                         } else {
                             "JVM name ${oldKey.name} -> ${newKey.name}"
                         },
+                        member = oldKey,
                     )
                 }
             },
@@ -219,6 +222,7 @@ public object ApiDiffer {
                         type = oldType.binaryName,
                         ref = ref,
                         detail = "declared by ${inherited.declaringType}",
+                        member = key,
                     ),
                 )
                 is Inheritance.Unchecked -> findings.add(
@@ -228,6 +232,7 @@ public object ApiDiffer {
                         ref = ref,
                         detail = "supertype ${inherited.missingType} is not in " +
                             "${new.artifact}; inheritance not checked",
+                        member = key,
                     ),
                 )
                 is Inheritance.Gone -> findings.add(
@@ -235,6 +240,7 @@ public object ApiDiffer {
                         rule = if (isEnumConstant(oldType, key, member)) ENUM_CONSTANT_REMOVED else MEMBER_REMOVED,
                         type = oldType.binaryName,
                         ref = ref,
+                        member = key,
                     ),
                 )
             }
@@ -247,7 +253,7 @@ public object ApiDiffer {
             } else {
                 MEMBER_ADDED
             }
-            findings.add(DiffFinding(rule, oldType.binaryName, member.canonicalRef))
+            findings.add(DiffFinding(rule, oldType.binaryName, member.canonicalRef, member = key))
         }
 
         for (key in oldMembers.keys) {
@@ -352,7 +358,7 @@ public object ApiDiffer {
         val findings = mutableListOf<DiffFinding>()
         val ref = old.canonicalRef
         fun emit(rule: CompatRule, detail: String = "") {
-            findings.add(DiffFinding(rule, oldType.binaryName, ref, detail))
+            findings.add(DiffFinding(rule, oldType.binaryName, ref, detail, old.key))
         }
 
         val shapeChanged = old.returnType != new.returnType
@@ -380,7 +386,7 @@ public object ApiDiffer {
         }
         parameterNameFindings(oldType, old.parameterNames, new.parameterNames) { rule, detail -> emit(rule, detail) }
         kotlinMethodFindings(old, new) { rule, detail -> emit(rule, detail) }
-        findings.addAll(annotationFindings(old.annotations, new.annotations, oldType.binaryName, ref))
+        findings.addAll(annotationFindings(old.annotations, new.annotations, oldType.binaryName, ref, old.key))
         if (!old.deprecated && new.deprecated) emit(DEPRECATED_ADDED)
         if (old.deprecated && !new.deprecated) emit(DEPRECATED_REMOVED)
         return findings
@@ -390,7 +396,7 @@ public object ApiDiffer {
         val findings = mutableListOf<DiffFinding>()
         val ref = old.canonicalRef
         fun emit(rule: CompatRule, detail: String = "") {
-            findings.add(DiffFinding(rule, oldType.binaryName, ref, detail))
+            findings.add(DiffFinding(rule, oldType.binaryName, ref, detail, old.key))
         }
 
         accessFindings(
@@ -406,7 +412,7 @@ public object ApiDiffer {
         }
         if (old.genericSignature != new.genericSignature) emit(GENERIC_SIGNATURE_CHANGED, "")
         kotlinFieldFindings(old, new) { rule, detail -> emit(rule, detail) }
-        findings.addAll(annotationFindings(old.annotations, new.annotations, oldType.binaryName, ref))
+        findings.addAll(annotationFindings(old.annotations, new.annotations, oldType.binaryName, ref, old.key))
         if (!old.deprecated && new.deprecated) emit(DEPRECATED_ADDED)
         if (old.deprecated && !new.deprecated) emit(DEPRECATED_REMOVED)
         return findings

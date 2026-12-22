@@ -2,6 +2,7 @@ package dev.jdx.core.render
 
 import dev.jdx.core.diff.ApiDiff
 import dev.jdx.core.diff.ApiSurface
+import dev.jdx.core.diff.ConsumerUses
 import dev.jdx.core.diff.DIFF_FINDING_ORDER
 import dev.jdx.core.diff.DiffCounts
 import dev.jdx.core.diff.DiffFinding
@@ -10,6 +11,7 @@ import dev.jdx.core.diff.DiffScope
 import dev.jdx.core.diff.DiffSeverity
 import dev.jdx.core.diff.FailOn
 import dev.jdx.core.diff.SeverityFilter
+import dev.jdx.core.diff.UseSite
 import dev.jdx.core.model.Provenance
 import dev.jdx.core.model.Warning
 
@@ -52,6 +54,10 @@ public data class DiffReport(
     public val scope: DiffScope = DiffScope.ALL,
     /** Findings the [scope] left out of the comparison, for the "outside scope" line. */
     public val outOfScope: Int = 0,
+    /** `--used-by` consumer labels (issue #338); empty when the flag was not given. */
+    public val usedBy: List<String> = emptyList(),
+    /** Per shown finding, where the `--used-by` consumers touch it; empty without the flag. */
+    public val sites: Map<DiffFinding, List<UseSite>> = emptyMap(),
 ) {
     /** The envelope's `query`: both sides, so one line identifies the comparison. */
     public val query: String get() = "$oldArtifact -> $newArtifact"
@@ -73,7 +79,16 @@ public data class DiffReport(
         if (identical) {
             out.add("no differences (${counts.typesNew} types compared)")
         } else {
-            for (finding in findings) out.add(findingTextLine(finding))
+            for (finding in findings) {
+                out.add(findingTextLine(finding))
+                val used = sites[finding].orEmpty()
+                for (site in used.take(MAX_SITES_PER_FINDING)) {
+                    out.add("  used by ${site.from} (${site.kind})" + (site.location?.let { "  $it" } ?: ""))
+                }
+                if (used.size > MAX_SITES_PER_FINDING) {
+                    out.add("  + ${used.size - MAX_SITES_PER_FINDING} more sites (--json lists all)")
+                }
+            }
             truncation?.let { out.add("${it.shown} of ${it.total} findings shown (${it.hint} to see more)") }
             if (hiddenBySeverity > 0) {
                 out.add("$hiddenBySeverity findings below --severity ${severityFilter.wireName}")
@@ -107,7 +122,8 @@ public data class DiffReport(
 
     /** The scope as the flags that set it, so the line says how to widen it. */
     private fun scopeText(): String = (
-        scope.packages.map { "--package $it" } + scope.excludePackages.map { "--exclude-package $it" }
+        scope.packages.map { "--package $it" } + scope.excludePackages.map { "--exclude-package $it" } +
+            usedBy.map { "--used-by $it" }
         ).joinToString(" ")
 
     private fun gateText(): String = when (gate.mode) {
@@ -151,11 +167,13 @@ public data class DiffReport(
             append(",\"includeSynthetic\":").append(includeSynthetic)
             append(",\"identical\":").append(identical)
             append(",\"counts\":").append(countsJson(counts))
-            if (!scope.isUnscoped) {
+            if (!scope.isUnscoped || usedBy.isNotEmpty()) {
                 append(",\"scope\":{\"packages\":[")
                 append(scope.packages.joinToString(",") { JsonEscape.quote(it) })
                 append("],\"excludePackages\":[")
                 append(scope.excludePackages.joinToString(",") { JsonEscape.quote(it) })
+                append("],\"usedBy\":[")
+                append(usedBy.joinToString(",") { JsonEscape.quote(it) })
                 append("],\"outOfScope\":").append(outOfScope).append("}")
             }
             append(",\"gate\":{\"mode\":").append(JsonEscape.quote(gate.mode.name.lowercase()))
@@ -168,7 +186,9 @@ public data class DiffReport(
                         ",\"rule\":" + JsonEscape.quote(finding.rule.name) +
                         ",\"type\":" + JsonEscape.quote(finding.type) +
                         ",\"ref\":" + JsonEscape.quote(finding.ref) +
-                        ",\"detail\":" + JsonEscape.quote(finding.detail) + "}"
+                        ",\"detail\":" + JsonEscape.quote(finding.detail) +
+                        (if (usedBy.isEmpty()) "" else ",\"usedBy\":[" + sites[finding].orEmpty().joinToString(",", transform = ::siteJson) + "]") +
+                        "}"
                 },
             )
             append("]}")
@@ -183,6 +203,16 @@ public data class DiffReport(
             provenance = provenance,
         )
     }
+}
+
+/** Text-mode cap on `used by` lines under one finding; JSON lists every site. */
+public const val MAX_SITES_PER_FINDING: Int = 3
+
+private fun siteJson(site: UseSite): String = buildString {
+    append("{\"from\":").append(JsonEscape.quote(site.from))
+    append(",\"kind\":").append(JsonEscape.quote(site.kind))
+    site.location?.let { append(",\"location\":").append(JsonEscape.quote(it)) }
+    append("}")
 }
 
 /** The wire spelling of a severity, as the header, the finding lines and JSON print it. */
@@ -219,10 +249,22 @@ public fun buildDiffReport(
     provenance: List<Provenance> = emptyList(),
     warnings: List<Warning> = emptyList(),
     scope: DiffScope = DiffScope.ALL,
+    uses: ConsumerUses? = null,
+    usedBy: List<String> = emptyList(),
 ): DiffReport {
     // The scope narrows the comparison itself, before counting: an out-of-scope
     // finding is not part of the answer, so neither the tally nor the gate sees it.
-    val inScope = diff.copy(findings = diff.findings.filter(scope::includes))
+    // `--used-by` is part of the scope: a finding no consumer touches is out of it.
+    val sitesByFinding = LinkedHashMap<DiffFinding, List<UseSite>>()
+    val inScope = diff.copy(
+        findings = diff.findings.filter { finding ->
+            if (!scope.includes(finding)) return@filter false
+            if (uses == null) return@filter true
+            val found = uses.sitesFor(finding)
+            if (found.isNotEmpty()) sitesByFinding[finding] = found
+            found.isNotEmpty()
+        },
+    )
     val counts = DiffCounts.of(inScope)
     val ordered = inScope.ordered
     val shown = ordered.filter { it.severity <= severityFilter.threshold }
@@ -249,5 +291,7 @@ public fun buildDiffReport(
         provenance = provenance,
         scope = scope,
         outOfScope = diff.findings.size - inScope.findings.size,
+        usedBy = usedBy,
+        sites = kept.associateWith { sitesByFinding[it].orEmpty() }.filterValues { it.isNotEmpty() },
     )
 }
