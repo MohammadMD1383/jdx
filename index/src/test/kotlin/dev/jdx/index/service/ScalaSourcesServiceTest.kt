@@ -1,0 +1,122 @@
+package dev.jdx.index.service
+
+import dev.jdx.core.model.Origin
+import dev.jdx.core.model.WarningCode
+import dev.jdx.index.service.JdxService.BodyOptions
+import dev.jdx.index.service.JdxService.RootsSpec
+import dev.jdx.index.service.JdxService.ServiceOutcome
+import dev.jdx.testsupport.fixtures.ScalaFixtureJars
+import io.kotest.assertions.withClue
+import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.string.shouldContain
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+import kotlin.random.Random
+import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+
+/** `body`, `source` and `doc` over real `.scala` files, by the positions scalac recorded (issue #351). */
+@Tag("tier2")
+class ScalaSourcesServiceTest {
+
+    private val base = "dev.jdx.scalafix"
+
+    private fun roots(version: Int): RootsSpec {
+        assumeTrue(ScalaFixtureJars.available(), "no Scala fixture corpus")
+        return RootsSpec(jarSpecs = listOf(ScalaFixtureJars.jar(version).absolutePath), includeJdk = false)
+    }
+
+    private fun body(ref: String, roots: RootsSpec, options: BodyOptions = BodyOptions()) =
+        withClue(ref) { (JdxService.body("$base.$ref", roots, options) as ServiceOutcome.Body).block }
+
+    @Test
+    fun `scala 3 bodies are the source text`() {
+        val roots = roots(3)
+        for ((ref, text) in listOf(
+            "Overloads#curried" to "def curried(a: Int)(b: Int)(c: => Int): Int = a + b + c",
+            "Overloads#put(Int)" to "def put(x: Int): String = prefix + x",
+            "Shape\$Builder#withSize" to "def withSize(size: Int = 10): Builder = { this.size = size; this }",
+            "Shape#largest" to "rest.foldLeft(first)((a, b) => ord.max(a, b))",
+            "Shape#label" to "sealed abstract class Shape(val label: String) {",
+            "Shape#counter" to "var counter: Int = 0",
+            "Overloads#<init>" to "class Overloads(prefix: String) {",
+            "Scala3Only#second" to "def second: Option[A] = xs.drop(1).headOption",
+            "Scala3Only\$package#topLevel" to "def topLevel(n: Int, by: Int = 2): Int = n * by",
+        )) {
+            val block = body(ref, roots)
+            block.renderText() shouldContain text
+            block.provenance.single().origin shouldBe Origin.SOURCES
+        }
+    }
+
+    @Test
+    fun `a member the compiler made up is reconstructed`() {
+        body("Circle#hashCode", roots(3)).provenance.single().origin shouldNotBe Origin.SOURCES
+    }
+
+    @Test
+    fun `scala 2 records no positions and still reconstructs`() {
+        body("Overloads#curried", roots(2)).provenance.single().origin shouldNotBe Origin.SOURCES
+    }
+
+    @Test
+    fun `source shows the whole scala file`() {
+        val outcome = JdxService.source("$base.Repo", roots(3))
+        outcome.exitCode shouldBe 0
+        outcome.renderText(false) shouldContain "trait Repo[F[_], +A, -K] {"
+    }
+
+    @Test
+    fun `scaladoc needs no sources jar`(@TempDir temp: Path) {
+        assumeTrue(ScalaFixtureJars.available(), "no Scala fixture corpus")
+        val alone = Files.copy(ScalaFixtureJars.jar(3).toPath(), temp.resolve("alone.jar"))
+        val roots = RootsSpec(jarSpecs = listOf(alone.toString()), includeJdk = false)
+        JdxService.doc("$base.Shape", roots).renderText(false) shouldContain "A sealed family with a case class, a case object and a companion."
+        JdxService.doc("$base.Shape\$Builder", roots).renderText(false) shouldContain "A type that lives only inside an object."
+        val undocumented = JdxService.doc("$base.Shape#area", roots)
+        undocumented.exitCode shouldBe 1
+        undocumented.renderText(false) shouldContain "no scaladoc comment"
+        JdxService.doc("$base.Shape", roots(2)).renderText(false) shouldContain "Scala 2 class files do not keep it"
+    }
+
+    @Test
+    fun `an edited source file is refused, wherever the edit is`(@TempDir temp: Path) {
+        assumeTrue(ScalaFixtureJars.available(), "no Scala fixture corpus")
+        val jar = Files.copy(ScalaFixtureJars.jar(3).toPath(), temp.resolve("edited.jar"))
+        val roots = RootsSpec(jarSpecs = listOf(jar.toString()), includeJdk = false)
+        val random = Random(351)
+        repeat(12) { round ->
+            rewriteSources(temp.resolve("edited-sources.jar")) { text ->
+                val at = random.nextInt(text.length)
+                if (round % 2 == 0) text.substring(0, at) + "x" + text.substring(at) else text.removeRange(at, at + 1)
+            }
+            val block = body("Overloads#curried", roots)
+            withClue("round $round") {
+                block.provenance.single().origin shouldNotBe Origin.SOURCES
+                block.warnings.map { it.code } shouldContain WarningCode.SOURCES_VERSION_MISMATCH
+            }
+        }
+        rewriteSources(temp.resolve("edited-sources.jar")) { it }
+        body("Overloads#curried", roots).provenance.single().origin shouldBe Origin.SOURCES
+    }
+
+    private fun rewriteSources(target: Path, edit: (String) -> String) {
+        ZipFile(ScalaFixtureJars.sourcesJar(3)).use { zip ->
+            ZipOutputStream(Files.newOutputStream(target)).use { out ->
+                for (entry in zip.entries().asSequence().filter { it.name.endsWith(".scala") }) {
+                    val text = zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
+                    out.putNextEntry(ZipEntry(entry.name))
+                    out.write((if (entry.name.endsWith("Shapes.scala")) edit(text) else text).toByteArray())
+                    out.closeEntry()
+                }
+            }
+        }
+    }
+}

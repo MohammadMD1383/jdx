@@ -66,6 +66,8 @@ internal data class ScalaMember(
     val result: ScalaType,
     /** How many leading [clauses] belong to a Scala 3 `extension (…)` header; 0 for others. */
     val extensionClauses: Int = 0,
+    /** Where a `.tasty` file defines it, for its source position; -1 when unknown. */
+    val address: Int = -1,
 ) {
     val parameters: List<ScalaParameter>
         get() = clauses.filterIsInstance<ScalaClause.Terms>().flatMap { it.parameters }
@@ -88,6 +90,8 @@ internal data class ScalaParameter(
     val modifier: String = "",
     /** A class parameter that is also a member, whether or not the source had to say `val`. */
     val isMember: Boolean = false,
+    /** As [ScalaMember.address]. */
+    val address: Int = -1,
 )
 
 /** A Scala type, enough of it to print and to compare with an erased JVM type. */

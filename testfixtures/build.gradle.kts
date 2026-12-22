@@ -270,6 +270,17 @@ fun registerScalaJar(version: String, compiler: Configuration, mainClassName: St
 val scala2Jar = registerScalaJar("2", scala2Compiler, "scala.tools.nsc.Main")
 val scala3Jar = registerScalaJar("3", scala3Compiler, "dotty.tools.dotc.Main")
 
+// Each jar's `-sources.jar` beside it, which is where source pairing looks (issue #351).
+val scalaSourceJars = listOf("2", "3").map { version ->
+    tasks.register<Jar>("scala${version}SourcesJar") {
+        archiveBaseName.set("scala-fixtures-$version")
+        archiveClassifier.set("sources")
+        destinationDirectory.set(layout.buildDirectory.dir("scala-fixtures"))
+        from("src/scalaShared", "src/scala$version")
+        into("dev/jdx/scalafix")
+    }
+}
+
 val scalaLibraries = tasks.register<Sync>("scalaLibraries") {
     description = "Copies both scala-library jars beside the fixtures as a real-world corpus."
     into(layout.buildDirectory.dir("scala-libraries"))
@@ -281,7 +292,7 @@ val scalaLibraries = tasks.register<Sync>("scalaLibraries") {
 // task produces it on a clean check without a fifth jar property
 // (verifyFixtureCorpusWiring asserts exactly jar, sourcesJar, diffV1Jar, diffV2Jar).
 tasks.named<Jar>("jar") {
-    dependsOn(mrJar, scala2Jar, scala3Jar, scalaLibraries)
+    dependsOn(mrJar, scala2Jar, scala3Jar, scalaLibraries, scalaSourceJars)
 }
 tasks.named("build") {
     dependsOn(mrJar)

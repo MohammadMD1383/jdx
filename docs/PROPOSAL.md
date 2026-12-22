@@ -202,7 +202,7 @@ turns, and golden-file testing is possible.
 - **N4** Not a general decompiler UI. Decompilation is a means to answer questions.
 - **N5** Not multi-language. JVM only: Java, Kotlin, Scala *signatures* (§12.3, issue #30), and
   the JVM projection of anything else — Groovy/Clojure classes are readable as bytecode, but get
-  no language-specific view. No Scala *sources*: `.scala` files are not parsed.
+  no language-specific view. No Scala *sources*: `.scala` files are not parsed; Scala 3 bodies are cut by recorded positions.
 
 ---
 
@@ -1007,7 +1007,11 @@ static def largest[A <: a.Shape](first: A, rest: A*)(implicit ord: scala.math.Or
   is capped at 200 and total work per file at two million nodes.
 - **Not shown:** refinement members (`{ ... }`), match-type cases (`match { ... }`), and
   annotations on types. An inherited member keeps its declaring type's type parameters
-  (issue #352). `.scala` sources are not read (issue #351).
+  (issue #352). Sources: a Scala 3
+  `.tasty` file records where every definition sits and its scaladoc, so `body` and `source` cut the
+  real `.scala` text and `doc` needs no sources jar (issue #351). The recorded length of every line
+  must match the file, or it warns `SOURCES_VERSION_MISMATCH` and reconstructs. A Scala 2 class file
+  records neither: `body` reconstructs and `doc` says so.
 
 ---
 

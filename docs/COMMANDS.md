@@ -193,6 +193,8 @@ the default *language* view, so it covers Scala too, and `--view jvm` shows the 
 Refs keep their class-file spelling (`List#$colon$colon(…)`), and `List#::` is accepted on input.
 An object is the type `Foo$`; on `Foo` itself, `static` marks forwarders to it. When a signature
 is missing, corrupt or newer than jdx reads, a `SCALA_SIGNATURE_UNREADABLE` warning says so and
-the JVM view is shown. `.scala` sources are not parsed: `body` and `source` reconstruct.
+the JVM view is shown. For Scala 3, `body` and `source` show the real `.scala` text from a paired
+sources jar, and `doc` shows scaladoc straight from the binary jar. For Scala 2 they reconstruct,
+and `doc` has nothing to show.
 Nullability from `@Metadata` (`String?`, `List<String?>`, boxed `Integer?`) renders on
 method params/returns and properties; canonical symbol refs strip the `?` marker.
