@@ -99,11 +99,17 @@ public object ScalaNames {
 
 /**
  * Splits the package-free part of a binary name into nesting segments. `$`
- * separates nesting, with two Scala shapes kept whole because splitting them
- * would leave an empty segment (issue #30):
+ * separates nesting, with three Scala shapes kept whole because splitting them
+ * would leave an empty segment (issues #30, #354):
  *
  *  - one trailing `$` belongs to the last segment (`Foo$`, `Outer$Inner$`);
- *  - a leading run of operator words is one segment (`$colon$colon`).
+ *  - a leading run of operator words is one segment (`$colon$colon`);
+ *  - a `$$` before a name only scalac writes there ends the segment on its left:
+ *    `Foo$$anon$1` is `Foo$`, `anon`, `1`, and `package$$colon$plus$` is `package$`,
+ *    `colon`, `plus$`.
+ *
+ * Other `$$` names stay unnameable on purpose. Kotlin's `Host$go$$inlined$map$1` and
+ * JFR's `Exception$JB$$Assertion` are not Scala, and their warning is pinned behaviour.
  *
  * Joining the result with `$` always gives the input back. Any other empty
  * segment is returned as an empty string for the caller to reject.
@@ -117,9 +123,21 @@ internal fun splitNestingSegments(classPart: String): List<String> {
         pieces.subList(0, run).clear()
         pieces.add(0, symbolic)
     }
+    var at = 1
+    while (at < pieces.size - 1) {
+        if (pieces[at].isEmpty() && pieces[at - 1].isNotEmpty() && isScalaNestedName(pieces[at + 1])) {
+            pieces.removeAt(at)
+            pieces[at - 1] = pieces[at - 1] + "$"
+        }
+        at++
+    }
     if (pieces.size > 1 && pieces.last().isEmpty() && pieces[pieces.size - 2].isNotEmpty()) {
         pieces.removeAt(pieces.size - 1)
         pieces[pieces.size - 1] = pieces.last() + "$"
     }
     return pieces
 }
+
+/** A name scalac puts straight after an object's own `$`: an anonymous class or a symbolic one. */
+private fun isScalaNestedName(piece: String): Boolean =
+    piece == "anon" || piece == "anonfun" || ScalaNames.isOperatorWord(piece)

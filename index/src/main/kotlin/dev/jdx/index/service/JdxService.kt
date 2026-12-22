@@ -1529,7 +1529,7 @@ public object JdxService {
                 )
             }
 
-            val workspace = Workspace(opened, providers, warnings, scalaViews = true)
+            val workspace = Workspace(opened, providers, warnings, languageViews = true)
             val target = workspace.load(binary)
             if (target == null) {
                 // The entry exists but its bytes cannot serve the query.
@@ -1626,7 +1626,7 @@ public object JdxService {
      * Reads supertypes the caller did not ask about, so their warnings are dropped.
      */
     private fun withMixedInMembers(target: ClassInfo, opened: List<OpenRoot>, providers: Map<String, List<Int>>): ClassInfo =
-        Workspace(opened, providers, mutableListOf(), scalaViews = true).scalaInheritance(target)?.view(target) ?: target
+        Workspace(opened, providers, mutableListOf(), languageViews = true).scalaInheritance(target)?.view(target) ?: target
 
     // -- workspace: lazy per-class loading over open roots ----------------------
 
@@ -1642,11 +1642,11 @@ public object JdxService {
         private val providers: Map<String, List<Int>>,
         private val warnings: MutableList<Warning>,
         /**
-         * Whether to decode Scala signatures (issue #30): only for the queries that print
+         * Whether to build the Scala and Groovy views (issue #30): only for the queries that print
          * declarations. Graph queries print none, and must not: how many classes they load
          * depends on the edge cache, so a broken signature would warn cold and not warm.
          */
-        private val scalaViews: Boolean = false,
+        private val languageViews: Boolean = false,
     ) {
         private val cache = mutableMapOf<String, ClassInfo?>()
         private val reported = mutableSetOf<String>()
@@ -1668,7 +1668,7 @@ public object JdxService {
 
         /** Scala views as seen from [target] (issue #352); `null` for any other language. */
         fun scalaInheritance(target: ClassInfo): ScalaInheritance? {
-            if (!scalaViews || !target.isScala) return null
+            if (!languageViews || !target.isScala) return null
             return ScalaInheritance(target, ::load) { internalName ->
                 providers[internalName.replace('/', '.')]?.firstOrNull()?.let { ScalaViews.unitOf(internalName, scalaSiblingsOf(opened[it])) }
             }
@@ -1713,7 +1713,7 @@ public object JdxService {
                     null
                 }
             }
-            return when (val read = AsmClassReader.read(bytes, hint, partResolver, if (scalaViews) scalaSiblingsOf(open) else null)) {
+            return when (val read = AsmClassReader.read(bytes, hint, partResolver, if (languageViews) scalaSiblingsOf(open) else null)) {
                 is ClassReadResult.Ok -> {
                     // Once per artifact: an unsupported format affects every class in it, and a
                     // class loads its supertypes too, so per-class lines would bury the answer.
@@ -7290,7 +7290,7 @@ public object JdxService {
                 )
             }
 
-            val workspace = Workspace(opened, providers, warnings, scalaViews = true)
+            val workspace = Workspace(opened, providers, warnings, languageViews = true)
             val loaded = workspace.load(binary)
             if (loaded == null) {
                 return failure(
@@ -7305,7 +7305,7 @@ public object JdxService {
                 target,
                 memberRef,
                 jvmView = options.view == MemberView.JVM,
-                foldScalaAccessors = true,
+                foldAccessors = true,
             )
                 .filter { match -> options.includeSynthetic || !isSyntheticMember(match) }
             if (bytecodeMatches.isEmpty()) {
@@ -8361,7 +8361,7 @@ public object JdxService {
                 )
             }
 
-            val workspace = Workspace(opened, providers, warnings, scalaViews = true)
+            val workspace = Workspace(opened, providers, warnings, languageViews = true)
             val loaded = workspace.load(binary)
             if (loaded == null) {
                 return failure(
@@ -8861,12 +8861,12 @@ public object JdxService {
     }
 
     /**
-     * The sources `body` and `source` can slice for [target]. A Scala class has none
-     * (no `.scala` parser, issue #30): it goes down the reconstruction ladder instead of
+     * The sources `body` and `source` can slice for [target]. A Scala or Groovy class
+     * has none (no parser for either, issue #30): it goes down the reconstruction ladder instead of
      * failing on a sources jar whose files are there but unreadable.
      */
     private fun sliceableSourcesFor(open: OpenRoot, target: ClassInfo): dev.jdx.sources.SourceRoot? =
-        if (target.isScala) null else openSourcesFor(open)
+        if (target.isScala || target.isGroovy) null else openSourcesFor(open)
 
     private fun openSourcesFor(open: OpenRoot): dev.jdx.sources.SourceRoot? = when (val root = open.root) {
         is dev.jdx.index.artifact.JarArtifact -> root.openSources()
@@ -10165,10 +10165,10 @@ public object JdxService {
         // `--view jvm` (T-037): JVM-exact matching only — no property alias,
         // no Kotlin declaration-name aliases (true `javap` parity).
         jvmView: Boolean = false,
-        // Scala (issue #30): report a `val`/`var` as the property it is instead of
-        // its accessor method. Only `signature` wants that; every other command
-        // needs the method, whose name the property shares.
-        foldScalaAccessors: Boolean = false,
+        // Scala and Groovy (issue #30): report a `val`/`var` as the property it is instead of
+        // the accessor or field. Only `signature` wants that; every other command
+        // needs the member that exists in the class file.
+        foldAccessors: Boolean = false,
     ): List<BytecodeMember> {
         if (ref.name == "<clinit>") return emptyList()
         val scalaView = target.isScala && !jvmView
@@ -10182,7 +10182,10 @@ public object JdxService {
         // T-078 property alias: a bare `Owner#name` naming a folded Kotlin property
         // resolves to the property view (JVM exact first — accessors still match
         // below when the query spells `getX`; property alias second).
-        if (!jvmView && !scalaView && wanted == null && ref.returnType == null && ref.name in target.kotlinProperties) {
+        // A Groovy property folds for `signature` only: `body` wants the field behind it,
+        // which is what both the reconstruction and `javap` can show.
+        val foldsProperty = !scalaView && (!target.isGroovy || foldAccessors)
+        if (!jvmView && foldsProperty && wanted == null && ref.returnType == null && ref.name in target.kotlinProperties) {
             val view = target.kotlinProperties.getValue(ref.name)
             return listOf(BytecodeMember.Property(view))
         }
@@ -10206,7 +10209,7 @@ public object JdxService {
             preferSameArrays(methods.filter { methodMatchesParams(it, wanted, views) }, wanted)
                 .map { BytecodeMember.Method(it) }
         }
-        val all = methodCandidates.map { if (scalaView && foldScalaAccessors) foldScalaAccessor(target, it) else it } + fields
+        val all = methodCandidates.map { if (scalaView && foldAccessors) foldScalaAccessor(target, it) else it } + fields
         val returnType = ref.returnType
         if (wanted != null && returnType != null && all.size > 1) {
             val wantKey = bodyTypeKey(returnType)

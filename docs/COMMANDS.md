@@ -183,6 +183,8 @@ Run `jdx kotlin install` to fetch the sidecar set (SHA-1 checked) from Maven Cen
 `KmPackage` the same way classes use `KmClass` (`suspend`, properties, `@JvmName`);
 a multi-file facade umbrella merges its parts when the jar is open. Corrupt metadata
 still falls back to the JVM projection.
+Nullability from `@Metadata` (`String?`, `List<String?>`, boxed `Integer?`) renders on
+method params/returns and properties; canonical symbol refs strip the `?` marker.
 
 ## Scala note
 
@@ -197,5 +199,11 @@ the JVM view is shown. For Scala 3, `body` and `source` show the real `.scala` t
 sources jar, and `doc` shows scaladoc straight from the binary jar. For Scala 2 a
 lexer finds the declaration in the sources jar, and the output says it is lexer output. When it
 cannot be sure of exactly one, a `SCALA_LEXER_DEGRADED` warning says why and `body` reconstructs.
-Nullability from `@Metadata` (`String?`, `List<String?>`, boxed `Integer?`) renders on
-method params/returns and properties; canonical symbol refs strip the `?` marker.
+
+## Groovy note
+
+Groovy classes show what the author wrote rather than what groovyc added: properties fold, the
+overloads made for default arguments become one method with `= ...`, `getMetaClass`/`setMetaClass`
+hide, and a trait's implemented methods are not called `abstract`. `def` prints as
+`java.lang.Object` and `@CompileStatic` is not reported, because the class file records neither.
+`--view jvm` shows the class file. `.groovy` sources are not parsed.

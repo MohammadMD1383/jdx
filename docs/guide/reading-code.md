@@ -213,3 +213,9 @@ file. Scala 3 records where each definition sits, so `body` shows its real sourc
 jar and `doc` works from the binary jar alone. For Scala 2, a lexer finds the declaration in the
 sources jar and the slice is labelled as lexer output. If it cannot tie the member to
 exactly one declaration, `body` says why and shows a labelled reconstruction.
+
+## Groovy
+
+Groovy classes print without what the compiler added: a property is one row, a method with default
+arguments is one row with `= ...`, and the `metaClass` methods are hidden. Use `--view jvm` when you
+need the real getters or overloads, for example to read a stack trace.

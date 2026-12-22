@@ -1,0 +1,6 @@
+interface dev.jdx.groovyfix.Flying
+  public abstract interface Flying
+  groovy trait
+  members: 0 constructors, 5 methods, 0 fields, 1 property
+source: groovy-fixtures.jar (bytecode)
+next: jdx members dev.jdx.groovyfix.Flying --inherited

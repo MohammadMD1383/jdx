@@ -30,6 +30,10 @@ Yes. Kotlin binaries are read through their `@Metadata`, so jdx shows real Kotli
 
 Yes. For Scala 2 and Scala 3 libraries jdx prints the Scala declaration: curried, `implicit` and `using` parameter lists, by-name and default parameters, `given` and `extension`. There is nothing to install. For Scala 3, `jdx body` shows the real source from the sources jar and `jdx doc` shows the scaladoc. For Scala 2, a lexer finds the member in the sources jar and the output says so; when it is not sure, you get a labelled decompilation and the reason. See [Reading code](guide/reading-code.md#scala).
 
+## Does it support Groovy?
+
+As far as the bytecode allows. jdx folds Groovy properties, joins the overloads generated for default arguments, marks traits, and hides the generated `metaClass` methods. A `def` type prints as `java.lang.Object`, because that is all the class file keeps. `.groovy` source files are not parsed. See [Reading code](guide/reading-code.md#groovy).
+
 ## Does it work on my Gradle or Maven project?
 
 Yes. Run it inside the project and it discovers the project's sources and dependency jars from the Gradle and Maven caches, without running Gradle or Maven. You can also name a classpath once as a workspace. See [Classpath & workspaces](guide/classpath.md).

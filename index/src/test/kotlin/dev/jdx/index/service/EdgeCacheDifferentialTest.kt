@@ -7,6 +7,7 @@ import dev.jdx.index.asm.buildClass
 import dev.jdx.index.refs.EdgeCache
 import dev.jdx.index.service.JdxService.RootsSpec
 import dev.jdx.index.service.JdxService.ServiceOutcome
+import dev.jdx.testsupport.fixtures.GroovyFixtureJars
 import dev.jdx.testsupport.fixtures.ScalaFixtureJars
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
@@ -523,7 +524,7 @@ class EdgeCacheDifferentialTest {
     }
 
     @Test
-    fun `scala object, operator and unnameable names answer identically cache-off, cold and warm`() {
+    fun `scala object, operator and anonymous class names answer identically cache-off, cold and warm`() {
         assumeTrue(ScalaFixtureJars.available(), "no Scala fixture corpus")
         val base = "dev.jdx.scalafix"
         for (version in listOf(2, 3)) {
@@ -547,10 +548,9 @@ class EdgeCacheDifferentialTest {
                 ),
             )
             answers.map { it.exitCode } shouldBe List(answers.size) { 0 }
-            // The type-level query reports every class it could not name, and only those.
-            val unnameable = warningSubjects(answers[0], WarningCode.UNNAMEABLE_CLASS)
-            unnameable.contains("$base.Anonymous\$\$anon\$1") shouldBe true
-            unnameable.all { "$$" in it.orEmpty() } shouldBe true
+            // Every class scalac wrote has a name, the anonymous one included (issue #354).
+            for (answer in answers) warningSubjects(answer, WarningCode.UNNAMEABLE_CLASS) shouldBe emptyList()
+            answers[3].renderText(false) shouldContain "$base.Anonymous\$\$anon\$1#run()"
             answers[1].renderText(false) shouldContain "$base.\$bar\$greater#run()"
             for (answer in answers) warningSubjects(answer, WarningCode.SCALA_SIGNATURE_UNREADABLE) shouldBe emptyList()
 
@@ -564,9 +564,7 @@ class EdgeCacheDifferentialTest {
             )
             trees[0].renderText(false) shouldContain "$base.Unit1$"
             for (tree in trees) {
-                val subjects = (tree as ServiceOutcome.Hierarchy).listing.warnings
-                    .filter { it.code == WarningCode.UNNAMEABLE_CLASS }.map { it.subject }
-                subjects.contains("$base.Anonymous\$\$anon\$1") shouldBe true
+                (tree as ServiceOutcome.Hierarchy).listing.warnings.filter { it.code == WarningCode.UNNAMEABLE_CLASS } shouldBe emptyList()
             }
         }
     }
@@ -804,5 +802,25 @@ class EdgeCacheDifferentialTest {
         ruinKeepingStamp(classes, listOf("p/OtherOnly.class", "p/Plain.class", "p/Other.class"))
         (live(query) == expected) shouldBe false
         withCache(dir) { assertSame(query(), expected, "warm") }
+    }
+
+    @Test
+    fun `a groovy trait answers identically cache-off, cold and warm, and stays an interface`() {
+        assumeTrue(GroovyFixtureJars.available(), "no Groovy fixture jar")
+        val roots = roots(GroovyFixtureJars.jar().toPath())
+        val base = "dev.jdx.groovyfix"
+        val answers = assertCacheInvisible(
+            "groovy",
+            listOf(
+                "interfaces" to {
+                    JdxService.search("*", roots, JdxService.SearchOptions(kind = JdxService.SearchKindFilter.INTERFACE, limit = 1000))
+                },
+                "usages" to { JdxService.usages("$base.Flying", roots) },
+                "usages of a member" to { JdxService.usages("$base.Flying#fly", roots) },
+                "hierarchy" to { JdxService.hierarchy("$base.Flying", roots) },
+            ),
+        )
+        answers[0].renderText(false) shouldContain "$base.Flying"
+        answers[3].renderText(false) shouldContain "$base.Bird"
     }
 }

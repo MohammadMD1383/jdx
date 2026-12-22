@@ -1,0 +1,25 @@
+members of dev.jdx.groovyfix.Person
+constructors declared on dev.jdx.groovyfix.Person:
+  constructor public Person()
+methods declared on dev.jdx.groovyfix.Person:
+  method public java.lang.Object a quoted name()
+  method public java.lang.Object adder(int n)
+  method public java.lang.Object greet(java.lang.Object who, int times = ..., java.lang.String sep = ...)
+  method public java.lang.Object plus(dev.jdx.groovyfix.Person other)
+  method public java.lang.String getComputed()
+  method public java.lang.String typed(java.lang.String a)
+  method public void each(groovy.lang.Closure<java.lang.String> action)
+fields declared on dev.jdx.groovyfix.Person:
+  field private java.lang.String secret
+  field protected int guarded
+  field public int open
+properties declared on dev.jdx.groovyfix.Person:
+  property boolean active
+  property final java.lang.String id
+  property int age
+  property java.lang.Object anything
+  property java.lang.String name
+  property java.util.List<java.lang.String> tags
+  property static java.lang.String kind
+warning UNRESOLVED_SUPERTYPE: supertype groovy.lang.GroovyObject is not in the workspace — members inherited from it are missing
+source: groovy-fixtures.jar (bytecode)

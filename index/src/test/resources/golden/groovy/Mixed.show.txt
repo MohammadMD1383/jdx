@@ -1,0 +1,8 @@
+class dev.jdx.groovyfix.Mixed
+  public class Mixed
+  extends java.lang.Object
+  implements groovy.lang.GroovyObject
+  groovy
+  members: 1 constructor, 6 methods, 3 fields
+source: groovy-fixtures.jar (bytecode)
+next: jdx members dev.jdx.groovyfix.Mixed --inherited

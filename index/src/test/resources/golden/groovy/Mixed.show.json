@@ -1,0 +1,1 @@
+{"jdx":1,"ok":true,"command":"show","query":"dev.jdx.groovyfix.Mixed","result":{"kind":"class","declaration":"public class Mixed","modifiers":["public"],"superclass":"java.lang.Object","interfaces":["groovy.lang.GroovyObject"],"counts":{"constructors":1,"methods":6,"fields":3},"groovy":true},"warnings":[],"provenance":[{"artifact":"groovy-fixtures.jar","origin":"bytecode"}]}
