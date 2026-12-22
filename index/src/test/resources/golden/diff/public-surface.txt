@@ -13,6 +13,7 @@ breaking  STATIC_TO_INSTANCE  dev.jdx.diffapi.Api#shared()
 breaking  ABSTRACT_ADDED  dev.jdx.diffapi.Convertible
 breaking  ABSTRACT_ADDED  dev.jdx.diffapi.Convertible#value()
 breaking  INTERFACE_METHOD_ADDED  dev.jdx.diffapi.Contract#alsoRequired()
+breaking  ABSTRACT_METHOD_ADDED  dev.jdx.diffapi.Skeleton#alsoAbstract()
 breaking  ENUM_CONSTANT_REMOVED  dev.jdx.diffapi.Signal#RED
 breaking  PARAMETER_TYPE_CHANGED  dev.jdx.diffapi.Api#retyped(java.lang.String): now: dev.jdx.diffapi.Api#retyped(int)
 breaking  PARAMETER_TYPE_CHANGED  dev.jdx.diffapi.Api#spread(java.lang.String): now: dev.jdx.diffapi.Api#spread(java.lang.String[])
@@ -49,7 +50,7 @@ info  DEPRECATED_REMOVED  dev.jdx.diffapi.Api#stale()
 info  SYNCHRONIZED_ADDED  dev.jdx.diffapi.Tuned#guarded()
 info  TRANSIENT_CHANGED  dev.jdx.diffapi.Tuned#scratch: transient removed
 info  FIELD_CONSTANT_VALUE_CHANGED  dev.jdx.diffapi.Api#LIMIT: 10 -> 20
-19 breaking · 9 suspicious · 22 informational · 1 type added · 1 type removed
+20 breaking · 9 suspicious · 22 informational · 1 type added · 1 type removed
 source: diff-fixtures-v1.jar (bytecode)
 source: diff-fixtures-v2.jar (bytecode)
 next: jdx members dev.jdx.diffapi.Departed

@@ -589,7 +589,7 @@ ancestor, so `--exclude-package '*.mixin'` drops `net.fabricmc.fabric.mixin.item
 consumer's bytecode touches stay, matched on JVM identity — a call or field access whose
 name and erased descriptor match and whose owner is or inherits the finding's type, an
 override in a subclass, a consumer class or lambda left without an implementation when a
-method is added to an interface or becomes abstract, a type mention / supertype / annotation / descriptor mention for a
+abstract method is added or one becomes abstract, a type mention / supertype / annotation / descriptor mention for a
 type finding, and Mixin classes (`@Mixin` targets count as supertypes; `method = "..."`
 selectors and `@At(target = "...")` strings match; wildcards are not expanded). Each kept
 finding lists its `used by` sites (text caps at 3 per finding, `--json`
@@ -614,6 +614,7 @@ the field type. `<clinit>` is never part of an API.
   `TYPE_KIND_CHANGED`, `TYPE_VISIBILITY_NARROWED`, `TYPE_MADE_FINAL`, `SUPERTYPE_REMOVED`,
   `MEMBER_REMOVED`, `MEMBER_VISIBILITY_NARROWED`, `MEMBER_MADE_FINAL`,
   `STATIC_TO_INSTANCE`, `INSTANCE_TO_STATIC`, `ABSTRACT_ADDED`, `INTERFACE_METHOD_ADDED`,
+  `ABSTRACT_METHOD_ADDED`,
   `ENUM_CONSTANT_REMOVED`, `PARAMETER_TYPE_CHANGED`, `RETURN_TYPE_CHANGED`,
   `FIELD_TYPE_CHANGED`.
 - **SUSPICIOUS** — binary-compatible by the letter of JLS §13.5, but recompiling, the
