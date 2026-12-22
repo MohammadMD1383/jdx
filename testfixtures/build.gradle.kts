@@ -277,11 +277,39 @@ val scalaLibraries = tasks.register<Sync>("scalaLibraries") {
     from(scala3Compiler) { include("scala-library-*.jar", "scala3-library_3-*.jar") }
 }
 
+// The Groovy fixtures (issue #30), compiled by the real groovyc. Same rules as the Scala
+// pair: a build-only compiler in its own configuration, its own directory and base name.
+val groovyCompiler = configurations.create("groovyCompiler")
+val compileGroovyFixtures = tasks.register<JavaExec>("compileGroovyFixtures") {
+    description = "Compiles the Groovy fixtures with the real compiler."
+    val compilerClasspath = files(groovyCompiler)
+    val sources = fileTree("src/groovy")
+    val classesDir = layout.buildDirectory.dir("classes/groovy-fixtures")
+    inputs.files(sources).withPropertyName("groovySources").withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(classesDir)
+    outputs.cacheIf { true }
+    classpath = compilerClasspath
+    mainClass.set("org.codehaus.groovy.tools.FileSystemCompiler")
+    javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
+    argumentProviders.add(
+        CommandLineArgumentProvider { listOf("-d", classesDir.get().asFile.path) + sources.files.map { it.path }.sorted() },
+    )
+    doFirst {
+        classesDir.get().asFile.deleteRecursively()
+        classesDir.get().asFile.mkdirs()
+    }
+}
+val groovyJar = tasks.register<Jar>("groovyJar") {
+    archiveBaseName.set("groovy-fixtures")
+    destinationDirectory.set(layout.buildDirectory.dir("groovy-fixtures"))
+    from(compileGroovyFixtures)
+}
+
 // The corpus wiring depends on :testfixtures:jar. Hanging the MR jar off that
 // task produces it on a clean check without a fifth jar property
 // (verifyFixtureCorpusWiring asserts exactly jar, sourcesJar, diffV1Jar, diffV2Jar).
 tasks.named<Jar>("jar") {
-    dependsOn(mrJar, scala2Jar, scala3Jar, scalaLibraries)
+    dependsOn(mrJar, scala2Jar, scala3Jar, scalaLibraries, groovyJar)
 }
 tasks.named("build") {
     dependsOn(mrJar)
@@ -293,4 +321,5 @@ dependencies {
     testImplementation(libs.kotest.property)
     scala2Compiler(libs.scala2.compiler)
     scala3Compiler(libs.scala3.compiler)
+    groovyCompiler(libs.groovy)
 }

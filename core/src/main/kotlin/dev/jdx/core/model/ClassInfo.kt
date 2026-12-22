@@ -64,6 +64,9 @@ public data class AnnotationInfo(
  * carries the finished Scala text in its `declaration`. [scalaDeclaration] is the
  * class's own line (`sealed abstract class Shape(val label: java.lang.String)`),
  * `null` when the signature is absent or unreadable. Neither is persisted.
+ *
+ * [isGroovy] is true when groovyc wrote the class file, [isGroovyTrait] when it is a
+ * Groovy `trait` (issue #30). Their views ride the same properties; neither is persisted.
  */
 public data class ClassInfo(
     public val name: TypeName.ClassType,
@@ -85,6 +88,8 @@ public data class ClassInfo(
     public val kotlinHiddenFields: Set<String> = emptySet(),
     public val isScala: Boolean = false,
     public val scalaDeclaration: String? = null,
+    public val isGroovy: Boolean = false,
+    public val isGroovyTrait: Boolean = false,
 ) {
     /** Fields then methods, in declaration order — the order renderers print. */
     public val members: List<MemberInfo>

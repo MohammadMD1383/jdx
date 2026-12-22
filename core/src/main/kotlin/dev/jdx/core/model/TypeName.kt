@@ -12,9 +12,10 @@ package dev.jdx.core.model
  *
  * Note on `$`: a `$` in a binary name is treated as a nesting separator. Top-level class
  * names that themselves contain `$` (obfuscated jars) are indistinguishable from nested
- * classes at the name level — an accepted, documented limitation. Two Scala shapes are
- * the exception and stay one segment (issue #30, [ScalaNames]): the trailing `$` of an
- * `object` class (`Foo$`) and a leading operator name (`$colon$colon`).
+ * classes at the name level — an accepted, documented limitation. A few Scala
+ * shapes are the exception and keep a `$` inside a segment (issue #30, `splitNestingSegments`):
+ * the trailing `$` of an `object` class (`Foo$`), a leading operator name (`$colon$colon`),
+ * and the object part of `Foo$$anon$1`.
  */
 public sealed interface TypeName {
     /** The internal/binary name (JVMS §4.2.1). For arrays this is the field descriptor. */

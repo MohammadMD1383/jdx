@@ -61,7 +61,7 @@ class SignatureCommand(
     private val view by option(
         "--view",
         help = "Declaration projection: kotlin (the default, true Kotlin declarations " +
-            "from @Metadata; Scala classes print Scala) or jvm (the raw JVM projection: JVM names, hidden " +
+            "from @Metadata; Scala and Groovy classes print their own view) or jvm (the raw JVM projection: JVM names, hidden " +
             "Continuation params, getters/setters, mangled internal names).",
     ).choice("kotlin", "jvm", ignoreCase = true).default("kotlin")
 

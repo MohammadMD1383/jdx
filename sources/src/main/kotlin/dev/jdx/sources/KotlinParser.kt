@@ -556,6 +556,7 @@ private fun kotlinParamsOf(node: Any): List<KotlinParam> {
                 name = (param.psiCall("getName") as? String) ?: "",
                 typeText = typeRef?.psiCall("getText") as? String,
                 hasDefault = (param.psiCall("hasDefaultValue") as? Boolean) == true,
+                isVararg = (param.psiCall("isVarArg") as? Boolean) == true,
             )
         } catch (_: Exception) {
             null

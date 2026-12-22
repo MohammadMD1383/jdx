@@ -520,7 +520,8 @@ internal fun matchByName(target: TypeDeclaration<*>, ref: MemberSymbolRef): List
  * their components implicitly, so arity cannot drop them; fields and enum
  * entries never match a parameterised ref at all); surviving overloads narrow further by
  * source-simple-name equality per parameter (FQ `java.lang.Object` matches
- * source `Object`), then by return type when the ref carries one (the
+ * source `Object`) at the same array dimensions (`String...` is one; the
+ * caller knows them from bytecode — issue #353), then by return type when the ref carries one (the
  * covariant/bridge disambiguator). Total disagreement with the declared
  * parameters is [JavaBodyResult.MemberNotFound], never a guess.
  */
@@ -565,13 +566,20 @@ private fun memberParamsMatch(member: BodyDeclaration<*>, wanted: List<TypeName>
     // Annotation elements take no parameters by grammar (T-079).
     if (member.isAnnotationMemberDeclaration) return wanted.isEmpty()
     val declared = when {
-        member.isMethodDeclaration -> member.asMethodDeclaration().parameters.map { it.typeAsString }
-        member.isConstructorDeclaration -> member.asConstructorDeclaration().parameters.map { it.typeAsString }
+        member.isMethodDeclaration -> member.asMethodDeclaration().parameters
+        member.isConstructorDeclaration -> member.asConstructorDeclaration().parameters
         else -> return false
     }
     if (declared.size != wanted.size) return false
-    return declared.zip(wanted).all { (source, want) -> sourceTypeKey(source) == typeKeyOf(want.simpleName) }
+    return declared.zip(wanted).all { (source, want) ->
+        // `int...` is an `int` type with a varargs flag: one dimension, like `int[]`.
+        val dims = source.type.arrayLevel + if (source.isVarArgs) 1 else 0
+        dims == arrayDimsOf(want) && sourceTypeKey(source.typeAsString) == typeKeyOf(want.simpleName)
+    }
 }
+
+/** Array dimensions of a ref's parameter type; 0 when it is no array. */
+internal fun arrayDimsOf(type: TypeName): Int = (type as? TypeName.ArrayType)?.dimensions ?: 0
 
 private fun memberReturnMatches(member: BodyDeclaration<*>, wantedSimpleName: String): Boolean {
     if (member.isMethodDeclaration) {

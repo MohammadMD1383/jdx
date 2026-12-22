@@ -1,0 +1,18 @@
+members of dev.jdx.groovyfix.Level
+constructors declared on dev.jdx.groovyfix.Level:
+  constructor private Level(java.lang.String __str, int __int)
+  constructor private Level(java.lang.String __str, int __int, java.util.LinkedHashMap __namedArgs)
+methods declared on dev.jdx.groovyfix.Level:
+  method public dev.jdx.groovyfix.Level next()
+  method public dev.jdx.groovyfix.Level previous()
+  method public int weight()
+  method public static dev.jdx.groovyfix.Level valueOf(java.lang.String name)
+  method public static final dev.jdx.groovyfix.Level[] values()
+fields declared on dev.jdx.groovyfix.Level:
+  field public static final dev.jdx.groovyfix.Level HIGH
+  field public static final dev.jdx.groovyfix.Level LOW
+  field public static final dev.jdx.groovyfix.Level MAX_VALUE
+  field public static final dev.jdx.groovyfix.Level MIN_VALUE
+warning UNRESOLVED_SUPERTYPE: supertype groovy.lang.GroovyObject is not in the workspace — members inherited from it are missing
+warning UNRESOLVED_SUPERTYPE: supertype java.lang.Enum is not in the workspace — members inherited from it are missing
+source: groovy-fixtures.jar (bytecode)

@@ -34,8 +34,8 @@ package dev.jdx.core.model
  * exactly as T-077. Indices are Kotlin positions (post-`Continuation`-strip);
  * out-of-range entries are ignored, never a throw.
  *
- * [declaration] (issue #30) is set only on **Scala** views: the whole member as
- * Scala source text, which renderers print as it is. Scala's syntax (curried and
+ * [declaration] (issue #30) is set only on **Scala** and **Groovy** views: the whole
+ * member as text, which renderers print as it is. Scala's syntax (curried and
  * implicit lists, by-name types) has no Java-shaped rendering to adjust. Such a view
  * leaves the canonical ref in its JVM spelling ([refName]), because that is the one
  * spelling every command and every overload accepts.
@@ -87,9 +87,9 @@ public fun kotlinViewKey(jvmName: String, jvmDescriptor: String): String =
  * constructor parameter (`val name` in the header): those pair through
  * `<init>` in the sources-mismatch detector, never as a body-declared field.
  *
- * [declaration] (issue #30) marks a **Scala** `val`/`var` and holds its source text.
- * A Scala accessor has the property's own name, so the property's canonical ref is
- * the accessor's (`Type#name()`), which overloads cannot make ambiguous.
+ * [declaration] (issue #30) is the finished text of a **Scala** or **Groovy** property.
+ * [isAccessorNamed] is true for Scala, whose accessor has the property's own name: the
+ * canonical ref is then the accessor's (`Type#name()`), which overloads cannot make ambiguous.
  */
 public data class KotlinPropertyView(
     public val propertyName: String,
@@ -98,8 +98,9 @@ public data class KotlinPropertyView(
     public val access: Access = Access(0x0001 or 0x0010),
     public val constructorDeclared: Boolean = false,
     public val declaration: String? = null,
+    public val isAccessorNamed: Boolean = false,
 ) {
     /** The canonical member ref of this property on [declaringType]. */
     public fun ref(declaringType: TypeName): MemberSymbolRef =
-        MemberSymbolRef(declaringType, propertyName, parameterTypes = if (declaration != null) emptyList() else null)
+        MemberSymbolRef(declaringType, propertyName, parameterTypes = if (isAccessorNamed) emptyList() else null)
 }

@@ -367,7 +367,7 @@ private fun excludeParam(): McpParam = stringParam(
 private fun viewParam(): McpParam = enumParam(
     name = "view",
     description = "Declaration projection. kotlin (default) is the true Kotlin declaration " +
-        "from @Metadata: suspend, properties, nullability, default arguments; Scala classes print Scala. " +
+        "from @Metadata: suspend, properties, nullability, default arguments; Scala and Groovy classes print their own view. " +
         "jvm is the raw JVM projection: getters, Continuation parameters, mangled names.",
     values = listOf("kotlin", "jvm"),
     default = "kotlin",

@@ -17,6 +17,7 @@ import dev.jdx.core.model.Warning
 import dev.jdx.core.model.WarningCode
 import dev.jdx.core.model.annotationInfo
 import dev.jdx.core.model.typeNameFromBinaryName
+import dev.jdx.index.groovy.GroovyMembers
 import dev.jdx.index.kotlin.KotlinMetadataKind
 import dev.jdx.index.kotlin.KotlinMembers
 import dev.jdx.index.kotlin.KotlinMetadataReader
@@ -92,8 +93,8 @@ public object AsmClassReader {
      * for that part — never a throw. Pass `null` when no jar is open.
      *
      * [scalaSiblings] (issue #30) reaches the files that hold a Scala class's
-     * signature. `null` skips the Scala view, which is what whole-artifact scans
-     * want: they never show it, and `isScala` and the `object` kind need no signature.
+     * signature. `null` skips the Scala and Groovy views, which is what graph queries and
+     * whole-artifact scans want: they never show them, and the flags need no view.
      */
     public fun read(
         bytes: ByteArray,
@@ -118,7 +119,12 @@ public object AsmClassReader {
             // but keeps debug info — parameter names live there, so never SKIP_DEBUG.
             ClassReader(bytes).accept(node, ClassReader.SKIP_FRAMES)
             val info = mapClass(node, partResolver)
-            if (scalaSiblings != null && info.isScala) withScalaViews(node, info, scalaSiblings) else ClassReadResult.Ok(info)
+            when {
+                scalaSiblings == null -> ClassReadResult.Ok(info)
+                info.isScala -> withScalaViews(node, info, scalaSiblings)
+                info.isGroovy -> ClassReadResult.Ok(GroovyMembers.withViews(info))
+                else -> ClassReadResult.Ok(info)
+            }
         } catch (unsupported: IllegalArgumentException) {
             // ASM rejects majors it has no Opcodes for (newer than ASM itself knows).
             // Same graceful path, never a throw.
@@ -216,6 +222,7 @@ public object AsmClassReader {
         // — the class stays a JVM-view class (D-009).
         val kotlinMetadata = KotlinMetadataReader.read(node.visibleAnnotations, node.invisibleAnnotations)
         val isScala = kotlinMetadata == null && ScalaViews.isScala(node)
+        val isGroovy = kotlinMetadata == null && !isScala && GroovyMembers.isGroovy(node)
         val kind = if (isScala && ScalaViews.isObject(node)) TypeKind.OBJECT else refineKind(mapKind(access), kotlinMetadata)
         val superclass = mapSuperclass(kind, internalName, node.superName)
         val methods = (node.methods ?: emptyList()).map { mapMethod(it) }
@@ -244,6 +251,8 @@ public object AsmClassReader {
             kotlinHiddenMethods = foldedProperties.hiddenMethods,
             kotlinHiddenFields = foldedProperties.hiddenFields,
             isScala = isScala,
+            isGroovy = isGroovy,
+            isGroovyTrait = isGroovy && GroovyMembers.isTrait(annotations),
         )
     }
 

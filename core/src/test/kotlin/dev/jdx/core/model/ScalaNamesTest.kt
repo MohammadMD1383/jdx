@@ -1,5 +1,6 @@
 package dev.jdx.core.model
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.kotest.property.Arb
 import io.kotest.property.arbitrary.element
@@ -69,8 +70,23 @@ class ScalaNamesTest {
     }
 
     @Test
+    fun `an object keeps its dollar before an anonymous or symbolic class`() {
+        segments("a.Foo\$\$anon\$1") shouldBe listOf("Foo\$", "anon", "1")
+        segments("a.Foo\$\$anon\$1\$\$anon\$2") shouldBe listOf("Foo\$", "anon", "1\$", "anon", "2")
+        segments("a.Foo\$\$anonfun\$go\$1") shouldBe listOf("Foo\$", "anonfun", "go", "1")
+        segments("a.package\$\$colon\$plus\$") shouldBe listOf("package\$", "colon", "plus\$")
+    }
+
+    @Test
+    fun `a double dollar scalac does not write stays unnameable`() {
+        for (name in listOf("p.Host\$go\$\$inlined\$map\$1", "java.lang.Exception\$JB\$\$Assertion", "a.Foo\$\$\$anon\$1", "a.\$\$anon\$1")) {
+            shouldThrow<IllegalArgumentException> { typeNameFromBinaryName(name) }
+        }
+    }
+
+    @Test
     fun `binary names survive the split`() {
-        for (name in listOf("a.Foo\$", "a.Outer\$Inner\$", "\$colon\$colon", "a.\$less\$colon\$less\$", "a.Map\$Entry", "x.A_\$plus")) {
+        for (name in listOf("a.Foo\$", "a.Outer\$Inner\$", "\$colon\$colon", "a.\$less\$colon\$less\$", "a.Map\$Entry", "x.A_\$plus", "a.Foo\$\$anon\$1", "a.O\$\$less\$colon\$less\$")) {
             typeNameFromBinaryName(name).binaryName shouldBe name
         }
     }

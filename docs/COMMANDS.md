@@ -194,5 +194,13 @@ Refs keep their class-file spelling (`List#$colon$colon(…)`), and `List#::` is
 An object is the type `Foo$`; on `Foo` itself, `static` marks forwarders to it. When a signature
 is missing, corrupt or newer than jdx reads, a `SCALA_SIGNATURE_UNREADABLE` warning says so and
 the JVM view is shown. `.scala` sources are not parsed: `body` and `source` reconstruct.
+
+## Groovy note
+
+Groovy classes show what the author wrote rather than what groovyc added: properties fold, the
+overloads made for default arguments become one method with `= ...`, `getMetaClass`/`setMetaClass`
+hide, and a trait's implemented methods are not called `abstract`. `def` prints as
+`java.lang.Object` and `@CompileStatic` is not reported, because the class file records neither.
+`--view jvm` shows the class file. `.groovy` sources are not parsed.
 Nullability from `@Metadata` (`String?`, `List<String?>`, boxed `Integer?`) renders on
 method params/returns and properties; canonical symbol refs strip the `?` marker.

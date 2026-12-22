@@ -200,9 +200,10 @@ turns, and golden-file testing is possible.
 - **N3** Not a build tool. It reads Gradle/Maven *outputs and caches*; it does not run builds
   or resolve full dependency graphs with conflict resolution.
 - **N4** Not a general decompiler UI. Decompilation is a means to answer questions.
-- **N5** Not multi-language. JVM only: Java, Kotlin, Scala *signatures* (§12.3, issue #30), and
-  the JVM projection of anything else — Groovy/Clojure classes are readable as bytecode, but get
-  no language-specific view. No Scala *sources*: `.scala` files are not parsed.
+- **N5** Not multi-language. JVM only: Java, Kotlin, Scala *signatures* (§12.3), a Groovy view
+  of what its bytecode records (§12.4, issue #30), and the JVM projection of anything else —
+  Clojure classes are readable as bytecode, but get no language-specific view. `.scala` and
+  `.groovy` *sources* are not parsed.
 
 ---
 
@@ -1001,13 +1002,35 @@ static def largest[A <: a.Shape](first: A, rest: A*)(implicit ord: scala.math.Or
   so they work in every command. Input is generous: `List#::` and `put(Int)` resolve too.
 - **`static`** on a Scala line marks a forwarder to the companion object. The object itself
   is the type `Foo$`.
+- **Inherited members** print in the target's terms (`find(key: K)` of `Repo[K]` is
+  `find(key: Int)` on a `Repo[Int]`), and a trait's methods compiled into a class print as the
+  trait declares them (issue #352). A method's own type parameter is renamed (`B1`) when the
+  substituted type would collide with it. Where the chain passes through a type with no readable
+  signature, or a parent named by an alias, the original type parameters stay.
 - **TASTy versions.** Released versions up to 28.10 (Scala 3.10) are read. A newer minor or an
   experimental one is refused with `SCALA_SIGNATURE_UNREADABLE`, never guessed at.
 - **Bounds.** Signatures are untrusted input: lengths, indexes and addresses are checked, depth
   is capped at 200 and total work per file at two million nodes.
 - **Not shown:** refinement members (`{ ... }`), match-type cases (`match { ... }`), and
-  annotations on types. An inherited member keeps its declaring type's type parameters
-  (issue #352). `.scala` sources are not read (issue #351).
+  annotations on types. `.scala` sources are not read (issue #351).
+
+### 12.4 Groovy — what the compiler marks (issue #30)
+
+groovyc writes no signature of its own, so there are no hidden types to recover. It does mark
+what it added, and the view uses only those marks:
+
+- **Traits.** `show` says `groovy trait`. A trait's implemented method is `abstract` in the class
+  file, because its body lives in `Name$Trait$Helper`; the view prints it without `abstract`.
+- **Properties.** A generated getter and setter fold into one `property` row, as for Kotlin.
+- **Default arguments.** `greet(who, int times = 1)` compiles to two methods. They print as one,
+  with `= ...`, but only when a single choice of defaults explains every generated overload.
+- **Plumbing.** `getMetaClass`, `setMetaClass` and the runtime's own fields hide unless
+  `--include-synthetic`.
+
+Two things leave no trace, and the view claims neither: `def` compiles to `java.lang.Object`,
+and `@CompileStatic` is not kept in the class file. Closures print as the `groovy.lang.Closure`
+they are. A trait's static members exist only in its helper class.
+Class files from before Groovy 2.5 carry no marks and keep their JVM view.
 
 ---
 
@@ -1505,7 +1528,7 @@ it kills testing — that budget is enforced.
 | JDK `com.sun.net.httpserver` | HTTP server | — (JDK builtin) |
 | GraalVM CE runtime | linked into the native binary only (§17.3) | GPL-2.0 with Classpath Exception |
 | JUnit 5 + kotlin-test | tests | EPL-2.0 / Apache-2.0 |
-| scala-compiler 2.13, scala3-compiler | compile the Scala test fixtures *(build-time only, never shipped)* | Apache-2.0 |
+| scala-compiler 2.13, scala3-compiler, groovy | compile the Scala and Groovy test fixtures *(build-time only, never shipped)* | Apache-2.0 |
 
 All permissive, or GPL with the Classpath Exception (the GraalVM runtime); all compatible with shipping `jdx` itself under **Apache-2.0**.
 Bundled third-party notices go in `NOTICE`.
@@ -1580,8 +1603,8 @@ Explicitly out of v1 scope, recorded so they are not lost:
   and HTTP stay on the running JDK. Resources, services and the manifest still
   list versioned copies as stored. Listing every variant in one answer is not
   built.
-- **Scala/Groovy language views.** **Partial:** Scala signatures ship (issue #30, §12.3), for
-  Scala 2 pickles and Scala 3 TASTy. Not built: `.scala` source parsing, and Groovy.
+- **Scala/Groovy language views.** **Shipped** (issue #30): §12.3 and §12.4. Not built:
+  `.scala` source parsing (issue #351) and `.groovy` source parsing.
 - **Publishing** — Homebrew/AUR packaging, GitHub Releases with a native-image build.
   **Partial:** GitHub Releases ship (v1.0.0). Homebrew ships as an in-repo tap (issue #289):
   `Formula/jdx.rb` is generated by `scripts/update-homebrew-formula.sh`. The release workflow's

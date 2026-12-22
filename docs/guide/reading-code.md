@@ -210,3 +210,9 @@ jdx signature 'scala.collection.immutable.List#::' --coord org.scala-lang:scala-
 An `object` is a type of its own, named with a trailing `$`: `jdx members 'scala.util.Try$'`. On the
 class beside it, `static` marks the methods forwarded to that object. `--view jvm` shows the class
 file. `.scala` sources are not parsed, so `body` shows a labelled reconstruction.
+
+## Groovy
+
+Groovy classes print without what the compiler added: a property is one row, a method with default
+arguments is one row with `= ...`, and the `metaClass` methods are hidden. Use `--view jvm` when you
+need the real getters or overloads, for example to read a stack trace.
