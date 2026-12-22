@@ -24,22 +24,23 @@ internal sealed interface ScalaScanMatch {
 }
 
 /**
- * Picks the scanned declaration behind a class-file member. It never chooses: two
- * declarations with the same name, parameter count and enclosing class are ambiguous,
- * whatever else might tell them apart.
+ * Picks the scanned declaration behind a class-file member. It never guesses: of several
+ * with the same name, parameter count and enclosing class, only the one holding the line
+ * where scalac says the code starts is the member. If none or several hold it, or there is
+ * no such line, the member is ambiguous.
  */
 internal object ScalaScanLookup {
 
     fun find(declarations: List<ScalaDecl>, target: ScalaTarget): ScalaScanMatch {
         val candidates = if (target.method == null) types(declarations, target.owner) else members(declarations, target, target.method)
         val what = if (target.method == null) target.owner.substringAfterLast('/') else "${target.method} with ${target.parameterCount} parameters"
-        val only = when (candidates.size) {
-            0 -> return ScalaScanMatch.Failed("no declaration of $what")
-            1 -> candidates.single()
-            else -> return ScalaScanMatch.Failed("ambiguous: ${candidates.size} declarations of $what")
-        }
-        only.doubt?.let { return ScalaScanMatch.Failed(it) }
         val recorded = target.recordedLine
+        if (candidates.isEmpty()) return ScalaScanMatch.Failed("no declaration of $what")
+        val only = candidates.singleOrNull()
+            ?: candidates.singleOrNull { recorded != null && recorded in it.startLine..it.endLine }
+            ?: return ScalaScanMatch.Failed("ambiguous: ${candidates.size} declarations of $what")
+        // With rivals, an uncertain extent anywhere could have claimed the line.
+        candidates.firstNotNullOfOrNull { it.doubt }?.let { return ScalaScanMatch.Failed(it) }
         if (recorded != null && recorded !in only.startLine..only.endLine) {
             return ScalaScanMatch.Failed("its code starts at line $recorded, but the declaration is at ${only.startLine}-${only.endLine}")
         }

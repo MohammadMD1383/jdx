@@ -1,6 +1,8 @@
 package dev.jdx.index.scala
 
 import dev.jdx.core.model.AccessFlag
+import dev.jdx.core.model.ClassInfo
+import dev.jdx.core.model.MethodInfo
 import dev.jdx.index.asm.ClassReadResult
 import dev.jdx.sources.ScalaScan
 import dev.jdx.sources.scanScala
@@ -38,7 +40,17 @@ class ScalaScannerDifferentialTest {
     }
 
     @Test
-    fun `slices equal the positions scala 3 recorded`() {
+    fun `slices equal the positions scala 3 recorded`() = againstTasty("vs TASTy", minimumRight = 0.7) { _, _, _ -> null }
+
+    /** The same gate with the line the class file records, which is what tells overloads apart. */
+    @Test
+    fun `slices of overloads told apart by their line equal the positions scala 3 recorded`() =
+        againstTasty("with lines vs TASTy", minimumRight = 0.7) { corpus, info, method -> methodLine(corpus, info, method) }
+
+    private fun methodLine(corpus: ScalaCorpus, info: ClassInfo, method: MethodInfo): Int? =
+        if (method.name == "<init>") null else corpus.siblings.methodStartLine(info.name.binaryName.replace('.', '/'), method.name, method.descriptor.descriptor)
+
+    private fun againstTasty(label: String, minimumRight: Double, line: (ScalaCorpus, ClassInfo, MethodInfo) -> Int?) {
         assumeTrue(ScalaFixtureJars.available(), "no Scala fixture corpus")
         val library = ScalaFixtureJars.scala3Library()
         val files = sources(ScalaFixtureJars.librarySources(library))
@@ -50,16 +62,19 @@ class ScalaScannerDifferentialTest {
                 val type = unit.typeSpan(name) ?: continue
                 val (path, text) = files[type.fileName].orEmpty().firstOrNull { type.matches(it.second) } ?: continue
                 val scan = scans.getOrPut(path) { scanScala(text) }
-                for (member in unit.declaration(name)?.members.orEmpty()) {
+                val info = (corpus.read(name) as? ClassReadResult.Ok)?.info ?: continue
+                val declaration = unit.declaration(name) ?: continue
+                val methods = ScalaMembers.ownPairs(info, declaration).toMap()
+                for (member in declaration.members) {
                     val exact = unit.memberSpan(name, member)?.lines ?: continue
                     tally.asked++
-                    compare(scan, ScalaTarget(name, member.jvmName, member.parameters.size, null), exact, path, tally)
+                    compare(scan, ScalaTarget(name, member.jvmName, member.parameters.size, methods[member]?.let { line(corpus, info, it) }), exact, path, tally)
                 }
             }
         }
-        tally.report("vs TASTy")
+        tally.report(label)
         tally.wrong.take(5).shouldBeEmpty()
-        tally.right.toDouble() / tally.asked shouldBeGreaterThan 0.4
+        tally.right.toDouble() / tally.asked shouldBeGreaterThan minimumRight
     }
 
     private fun compare(scan: ScalaScan, target: ScalaTarget, exact: IntRange, path: String, tally: Tally) {

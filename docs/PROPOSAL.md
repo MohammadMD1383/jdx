@@ -1015,7 +1015,8 @@ static def largest[A <: a.Shape](first: A, rest: A*)(implicit ord: scala.math.Or
   when exactly one declaration has the member's name, parameter count and enclosing class, its extent
   is certain, and it covers the line where the class file says the code starts. Such a slice has
   origin `lexer` ("lexer output, not parsed source"). Anything else warns `SCALA_LEXER_DEGRADED` with
-  the reason and reconstructs; overloads with equal parameter counts are ambiguous, never picked.
+  the reason and reconstructs; of several overloads with equal
+  parameter counts, only the one holding that line is shown; if none or several do, it is ambiguous.
 
 ---
 

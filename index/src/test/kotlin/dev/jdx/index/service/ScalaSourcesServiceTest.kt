@@ -86,11 +86,17 @@ class ScalaSourcesServiceTest {
     }
 
     @Test
-    fun `scala 2 overloads the lexer cannot tell apart are reconstructed, not picked`() {
-        val block = body("Overloads#put(java.lang.String)", roots(2))
+    fun `scala 2 overloads are told apart by the line their code starts at`() {
+        val roots = roots(2)
+        body("Overloads#put(java.lang.String)", roots).renderText() shouldContain "def put(x: String): String = prefix + x"
+        body("Overloads#put(scala.collection.immutable.List)", roots).renderText() shouldContain "def put(x: List[Int]): String = prefix + x"
+    }
+
+    @Test
+    fun `scala 2 overloads on one line are ambiguous and reconstructed, not picked`() {
+        val block = body("OneLine#same(java.lang.String)", roots(2))
         block.provenance.single().origin shouldNotBe Origin.LEXER
-        val warning = block.warnings.single { it.code == WarningCode.SCALA_LEXER_DEGRADED }
-        warning.message shouldContain "ambiguous: 4 declarations of put with 1 parameters"
+        block.warnings.single { it.code == WarningCode.SCALA_LEXER_DEGRADED }.message shouldContain "ambiguous: 2 declarations of same with 1 parameters"
     }
 
     @Test

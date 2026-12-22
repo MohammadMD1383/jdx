@@ -13,6 +13,9 @@ object Scala2Only {
   def compound(x: Shape with Serializable): Int = 1
 }
 
+/** Overloads on one line: not even the line table tells them apart. */
+class OneLine { def same(x: Int): Int = x; def same(x: String): String = x }
+
 class Holder[@specialized(Int) T](val held: T) {
   def get: T = held
 }
