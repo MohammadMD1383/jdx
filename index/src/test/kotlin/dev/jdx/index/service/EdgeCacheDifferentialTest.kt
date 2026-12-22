@@ -1,11 +1,13 @@
 package dev.jdx.index.service
 
 import dev.jdx.core.model.WarningCode
+import dev.jdx.index.artifact.ArtifactLoader
 import dev.jdx.index.artifact.ArtifactTestJars
 import dev.jdx.index.asm.buildClass
 import dev.jdx.index.refs.EdgeCache
 import dev.jdx.index.service.JdxService.RootsSpec
 import dev.jdx.index.service.JdxService.ServiceOutcome
+import dev.jdx.testsupport.fixtures.ScalaFixtureJars
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -14,9 +16,13 @@ import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 import java.util.zip.CRC32
 import kotlin.random.Random
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassWriter
 import org.objectweb.asm.Opcodes
+import org.objectweb.asm.tree.ClassNode
 
 /**
  * Generative differential and fault-injection tests for the edge cache (issue #255,
@@ -512,6 +518,55 @@ class EdgeCacheDifferentialTest {
             ),
         )
         answers.map { it.exitCode } shouldBe listOf(0, 0, 0, 0)
+    }
+
+    @Test
+    fun `scala object, operator and unnameable names answer identically cache-off, cold and warm`() {
+        assumeTrue(ScalaFixtureJars.available(), "no Scala fixture corpus")
+        val base = "dev.jdx.scalafix"
+        for (version in listOf(2, 3)) {
+            val entries = ArtifactLoader.openJar(ScalaFixtureJars.jar(version).toPath()).use { root ->
+                root.classEntryPaths().associateWith { path -> root.openClass(path).use { it.readBytes() } }
+            }.toMutableMap()
+            // A broken signature must not surface in a graph answer: warm runs load fewer classes.
+            val holder = ClassNode().also { ClassReader(entries.getValue("dev/jdx/scalafix/Overloads.class")).accept(it, 0) }
+            holder.visibleAnnotations?.firstOrNull { it.desc == "Lscala/reflect/ScalaSignature;" }?.let { it.values[1] = "garbage" }
+            entries["dev/jdx/scalafix/Overloads.class"] = ClassWriter(0).also(holder::accept).toByteArray()
+
+            val jar = ArtifactTestJars.craftJar(tempDir.resolve("scala-$version.jar"), entries)
+            val answers = assertCacheInvisible(
+                "scala-$version",
+                listOf(
+                    "object" to { JdxService.usages("$base.Shape$", roots(jar)) },
+                    "object member" to { JdxService.usages("$base.Shape$#Default", roots(jar)) },
+                    "operator class" to { JdxService.usages("$base.\$bar\$greater", roots(jar)) },
+                    "operator class member" to { JdxService.usages("$base.\$bar\$greater#run", roots(jar)) },
+                    "class" to { JdxService.usages("$base.Shape#area", roots(jar)) },
+                ),
+            )
+            answers.map { it.exitCode } shouldBe List(answers.size) { 0 }
+            // The type-level query reports every class it could not name, and only those.
+            val unnameable = warningSubjects(answers[0], WarningCode.UNNAMEABLE_CLASS)
+            unnameable.contains("$base.Anonymous\$\$anon\$1") shouldBe true
+            unnameable.all { "$$" in it.orEmpty() } shouldBe true
+            answers[1].renderText(false) shouldContain "$base.\$bar\$greater#run()"
+            for (answer in answers) warningSubjects(answer, WarningCode.SCALA_SIGNATURE_UNREADABLE) shouldBe emptyList()
+
+            val trees = assertCacheInvisible(
+                "scala-$version-hierarchy",
+                listOf(
+                    "class" to { JdxService.hierarchy("$base.Shape", roots(jar)) },
+                    "object" to { JdxService.hierarchy("$base.Unit1$", roots(jar)) },
+                    "operator class" to { JdxService.hierarchy("$base.\$bar\$greater", roots(jar)) },
+                ),
+            )
+            trees[0].renderText(false) shouldContain "$base.Unit1$"
+            for (tree in trees) {
+                val subjects = (tree as ServiceOutcome.Hierarchy).listing.warnings
+                    .filter { it.code == WarningCode.UNNAMEABLE_CLASS }.map { it.subject }
+                subjects.contains("$base.Anonymous\$\$anon\$1") shouldBe true
+            }
+        }
     }
 
     @Test

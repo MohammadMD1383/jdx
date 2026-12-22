@@ -58,6 +58,12 @@ public data class AnnotationInfo(
  * ([kotlinViewKey]) of folded getters/setters, [kotlinHiddenFields] the names
  * of folded backing fields — hidden from listings unless `--include-synthetic`.
  * Never persisted, like the method views.
+ *
+ * [isScala] is true when scalac wrote the class file (issue #30). Scala views ride
+ * the same four view properties — a class is never both — and each of their entries
+ * carries the finished Scala text in its `declaration`. [scalaDeclaration] is the
+ * class's own line (`sealed abstract class Shape(val label: java.lang.String)`),
+ * `null` when the signature is absent or unreadable. Neither is persisted.
  */
 public data class ClassInfo(
     public val name: TypeName.ClassType,
@@ -77,6 +83,8 @@ public data class ClassInfo(
     public val kotlinProperties: Map<String, KotlinPropertyView> = emptyMap(),
     public val kotlinHiddenMethods: Set<String> = emptySet(),
     public val kotlinHiddenFields: Set<String> = emptySet(),
+    public val isScala: Boolean = false,
+    public val scalaDeclaration: String? = null,
 ) {
     /** Fields then methods, in declaration order — the order renderers print. */
     public val members: List<MemberInfo>

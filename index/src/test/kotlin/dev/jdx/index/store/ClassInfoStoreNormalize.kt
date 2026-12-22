@@ -16,6 +16,8 @@ internal fun ClassInfo.forStoreCompare(): ClassInfo = copy(
     kotlinProperties = emptyMap(),
     kotlinHiddenMethods = emptySet(),
     kotlinHiddenFields = emptySet(),
+    isScala = false,
+    scalaDeclaration = null,
     annotations = annotations.map { it.copy(elements = emptyMap()) },
     fields = fields.map { field ->
         field.copy(annotations = field.annotations.map { it.copy(elements = emptyMap()) })

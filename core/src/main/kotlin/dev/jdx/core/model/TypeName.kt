@@ -12,7 +12,9 @@ package dev.jdx.core.model
  *
  * Note on `$`: a `$` in a binary name is treated as a nesting separator. Top-level class
  * names that themselves contain `$` (obfuscated jars) are indistinguishable from nested
- * classes at the name level — an accepted, documented limitation.
+ * classes at the name level — an accepted, documented limitation. Two Scala shapes are
+ * the exception and stay one segment (issue #30, [ScalaNames]): the trailing `$` of an
+ * `object` class (`Foo$`) and a leading operator name (`$colon$colon`).
  */
 public sealed interface TypeName {
     /** The internal/binary name (JVMS §4.2.1). For arrays this is the field descriptor. */
@@ -42,7 +44,12 @@ public sealed interface TypeName {
             require(nestedNames.isNotEmpty()) { "a ClassType needs at least one name segment" }
             nestedNames.forEach { segment ->
                 require(segment.isNotEmpty()) { "empty name segment in $nestedNames" }
-                require(segment.none { it in ".\$;[/" }) { "name segment '$segment' contains a separator" }
+                require(segment.none { it in ".;[/" }) { "name segment '$segment' contains a separator" }
+            }
+            // A `$` inside a segment is legal only where splitting the joined name again
+            // keeps it there (the Scala shapes), so binary name and segments stay one-to-one.
+            require(nestedNames.none { '$' in it } || splitNestingSegments(nestedNames.joinToString("$")) == nestedNames) {
+                "name segment contains a separator in $nestedNames"
             }
         }
 
@@ -163,16 +170,9 @@ public fun typeNameFromBinaryName(binary: String): TypeName {
 
     val firstDollar = binary.indexOf('$')
     val head = if (firstDollar == -1) binary else binary.substring(0, firstDollar)
-    val rest = if (firstDollar == -1) emptyList() else binary.substring(firstDollar + 1).split('$')
-
     val lastDot = head.lastIndexOf('.')
     val packageName = if (lastDot == -1) "" else head.substring(0, lastDot)
-    val topLevelName = if (lastDot == -1) head else head.substring(lastDot + 1)
-
-    val nestedNames = buildList {
-        add(topLevelName)
-        addAll(rest)
-    }
+    val nestedNames = splitNestingSegments(binary.substring(lastDot + 1))
     return TypeName.ClassType(packageName, nestedNames)
 }
 

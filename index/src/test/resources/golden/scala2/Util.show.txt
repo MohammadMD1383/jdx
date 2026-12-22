@@ -1,0 +1,7 @@
+class dev.jdx.scalafix.Util
+  public final class Util
+  extends java.lang.Object
+  scala: object Util
+  members: 0 constructors, 4 methods, 0 fields, 1 property
+source: scala-fixtures.jar (bytecode)
+next: jdx members dev.jdx.scalafix.Util --inherited

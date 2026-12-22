@@ -113,6 +113,19 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
   nullability on params/returns via `KmType.isNullable` — issue #13; sparse views,
   boxed nullable primitives), `KotlinSidecarFetch` (7-artifact table, SHA-1,
   skip-present/resume).
+- `scala/` (issue #30) — the Scala view. `PickleUnit` (Scala 2) and `TastyUnit` (Scala 3)
+  are hand-written readers that both produce `ScalaModel`; `ScalaMembers` ties declarations to
+  JVM methods; `ScalaTypeText` prints. `ScalaViews` is the never-throws edge: inside,
+  `ScalaFormatException` means corrupt (whole class → JVM view + `SCALA_SIGNATURE_UNREADABLE`),
+  `ScalaUnsupportedException` means one member keeps its JVM line. Rules: neither format holds
+  JVM descriptors, so a pair is made only when it is the only possible one both ways; anything
+  outside the file (alias, value class) is `POSSIBLE`, never `MATCH`; all recursion spends
+  `ScalaBudget`. `AsmClassReader.read` decodes only when given `ScalaSiblings`, which
+  `JdxService.Workspace(scalaViews = true)` passes for `show`/`members`/`outline`/`signature`/
+  `body`. Graph queries and whole-artifact scans never do: they load a different set of classes
+  with the edge cache warm, so a signature warning there would break its byte-identity rule; `isScala` and the `object`
+  kind come from the class file alone. A new Scala release: bump `scala3` in the catalog,
+  diff `TastyFormat.scala` for new tags, then raise `MAX_MINOR_VERSION`.
 - `usages/SourceUsages` — textual whole-word mentions (`ref` kind, file:line).
 - `mappings/MappingService` — `jdx mappings` (issue #230): reads one mapping
   file (UTF-8, `Files.isRegularFile`), parses it with core `MappingReader`, runs

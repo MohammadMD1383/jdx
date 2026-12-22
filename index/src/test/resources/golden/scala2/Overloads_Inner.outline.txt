@@ -1,0 +1,8 @@
+members of dev.jdx.scalafix.Overloads$Inner
+constructors declared on dev.jdx.scalafix.Overloads$Inner:
+  constructor def this(depth: Int)
+methods declared on dev.jdx.scalafix.Overloads$Inner:
+  method def outer: dev.jdx.scalafix.Overloads
+properties declared on dev.jdx.scalafix.Overloads$Inner:
+  property val depth: Int
+source: scala-fixtures.jar (bytecode)

@@ -1,0 +1,24 @@
+members of dev.jdx.scalafix.Overloads
+constructors declared on dev.jdx.scalafix.Overloads:
+  constructor def this(prefix: java.lang.String)
+methods declared on dev.jdx.scalafix.Overloads:
+  method def `a name`(x: Int): Int
+  method def arrays[T](a: Array[T], b: Array[Array[Byte]]): Array[T]
+  method def curried(a: Int)(b: Int)(c: => Int): Int
+  method def future(n: Long): scala.concurrent.Future[scala.Seq[java.lang.String]]
+  method def inner(d: Int): dev.jdx.scalafix.Overloads.Inner
+  method def nothing: Nothing
+  method def put(x: AnyRef, y: Int): java.lang.String
+  method def put(x: Array[Int]): java.lang.String
+  method def put(x: Int): java.lang.String
+  method def put(x: java.lang.String): java.lang.String
+  method def put(x: scala.collection.immutable.List[Int]): java.lang.String
+  method def single(x: dev.jdx.scalafix.Shape.type): dev.jdx.scalafix.Shape.type
+  method def structural(x: { ... }): Unit
+  method def tuple(t: (Int, java.lang.String)): (java.lang.String, Int)
+  method def wild(x: java.lang.Class[_ <: dev.jdx.scalafix.Shape], y: scala.collection.immutable.List[_]): Unit
+  method def withDefaults(a: Int, b: java.lang.String = ..., c: scala.Option[Int] = ...): Int
+  method final def loop(n: Int): Int
+fields declared on dev.jdx.scalafix.Overloads:
+  field private final java.lang.String prefix
+source: scala-fixtures.jar (bytecode)

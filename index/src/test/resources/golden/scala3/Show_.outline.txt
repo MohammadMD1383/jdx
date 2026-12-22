@@ -1,0 +1,9 @@
+members of dev.jdx.scalafix.Show$
+constructors declared on dev.jdx.scalafix.Show$:
+  constructor private Show$()
+methods declared on dev.jdx.scalafix.Show$:
+  method final given listShow[A](using inner: dev.jdx.scalafix.Show[A]): dev.jdx.scalafix.Show.listShow[A]
+  method private def writeReplace(): AnyRef
+fields declared on dev.jdx.scalafix.Show$:
+  field public static final dev.jdx.scalafix.Show$ MODULE$
+source: scala-fixtures.jar (bytecode)

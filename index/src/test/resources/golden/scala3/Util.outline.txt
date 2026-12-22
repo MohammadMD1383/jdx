@@ -1,0 +1,7 @@
+members of dev.jdx.scalafix.Util
+methods declared on dev.jdx.scalafix.Util:
+  method static def join(parts: scala.Seq[java.lang.String], sep: java.lang.String = ...): java.lang.String
+  method static def meters(m: dev.jdx.scalafix.Meters): dev.jdx.scalafix.Meters
+properties declared on dev.jdx.scalafix.Util:
+  property static final val Limit: 42
+source: scala-fixtures.jar (bytecode)

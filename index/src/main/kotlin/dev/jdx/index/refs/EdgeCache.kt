@@ -3,6 +3,7 @@ package dev.jdx.index.refs
 import dev.jdx.core.model.JvmDescriptor
 import dev.jdx.core.model.ReferenceEdge
 import dev.jdx.core.model.ReferenceKind
+import dev.jdx.core.model.ScalaNames
 import dev.jdx.core.model.TypeName
 import dev.jdx.core.model.Warning
 import dev.jdx.core.model.WarningCode
@@ -1370,6 +1371,8 @@ internal class EdgeCache(internal val dir: Path) {
             JvmDescriptor::class.java.name,
             TypeName.ClassType::class.java.name,
             "dev.jdx.core.model.TypeNameKt", // typeNameFromBinaryName
+            "dev.jdx.core.model.ScalaNamesKt", // splitNestingSegments: which `$` names are nameable
+            ScalaNames::class.java.name, // the operator words that split relies on
             ClassReader::class.java.name,
         )
 

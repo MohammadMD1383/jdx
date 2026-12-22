@@ -1,0 +1,16 @@
+members of dev.jdx.scalafix.Shape$
+constructors declared on dev.jdx.scalafix.Shape$:
+  constructor private Shape$()
+methods declared on dev.jdx.scalafix.Shape$:
+  method def apply(radius: Double): dev.jdx.scalafix.Shape
+  method def largest[A <: dev.jdx.scalafix.Shape](first: A, rest: A*)(implicit ord: scala.math.Ordering[A]): A
+  method private scala.Tuple2<java.lang.Object, java.lang.Object> origin$lzycompute()
+fields declared on dev.jdx.scalafix.Shape$:
+  field private static volatile boolean bitmap$0
+  field public static final dev.jdx.scalafix.Shape$ MODULE$
+properties declared on dev.jdx.scalafix.Shape$:
+  property implicit val byArea: scala.math.Ordering[dev.jdx.scalafix.Shape]
+  property lazy val origin: (Int, Int)
+  property val Default: dev.jdx.scalafix.Shape
+  property var counter: Int
+source: scala-fixtures.jar (bytecode)

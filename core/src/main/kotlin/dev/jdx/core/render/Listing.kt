@@ -368,7 +368,7 @@ public fun methodRefString(
     val base = SymbolRefPrinter.print(
         MemberSymbolRef(
             declaringType = declaring,
-            name = if (member.name == "<init>") member.name else (view?.displayName ?: member.name),
+            name = if (member.name == "<init>") member.name else (view?.refName(member.name) ?: member.name),
             parameterTypes = parameters,
         ),
     )
@@ -441,18 +441,10 @@ private fun toFieldRow(resolved: ResolvedField): MemberRow = MemberRow(
 private fun toPropertyRow(
     resolved: dev.jdx.core.resolve.ResolvedProperty,
 ): MemberRow {
-    val typeText = resolved.property.displayType ?: "java.lang.Object"
     return MemberRow(
-        canonicalRef = SymbolRefPrinter.print(
-            MemberSymbolRef(resolved.declaringType, resolved.property.propertyName),
-        ),
+        canonicalRef = SymbolRefPrinter.print(resolved.property.ref(resolved.declaringType)),
         kind = MemberKind.PROPERTY,
-        signature = SignatureLines.propertyLine(
-            access = resolved.property.access,
-            isVar = resolved.property.isVar,
-            typeText = typeText,
-            propertyName = resolved.property.propertyName,
-        ),
+        signature = SignatureLines.propertyLine(resolved.property),
         declaringType = resolved.declaringType,
         depth = resolved.depth,
         deprecated = false,
