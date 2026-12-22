@@ -63,7 +63,7 @@ class ScalaScannerDifferentialTest {
 
     private fun compare(scan: ScalaScan, target: ScalaTarget, exact: IntRange, path: String, tally: Tally) {
         val match = when (scan) {
-            is ScalaScan.Refused -> ScalaScanMatch.Failed("refused: ${scan.reason.substringBefore(" at line")}")
+            is ScalaScan.Refused -> ScalaScanMatch.Failed("refused: $path ${scan.reason}")
             is ScalaScan.Scanned -> ScalaScanLookup.find(scan.declarations, target)
         }
         when (match) {
@@ -94,17 +94,19 @@ class ScalaScannerDifferentialTest {
                 val scan = scans.getOrPut(path) { scanScala(text) }
                 for (method in info.methods) {
                     val place = ScalaSources.locate(info, method, corpus.siblings) as? ScalaSourceResult.NotRecorded ?: continue
-                    val recorded = place.target.recordedLines ?: continue
+                    val recorded = place.target.recordedLine ?: continue
+                    if (scan is ScalaScan.Refused) tally.reasons.merge("$path ${scan.reason}", 1, Int::plus)
                     if (scan !is ScalaScan.Scanned) continue
-                    val match = ScalaScanLookup.find(scan.declarations, place.target.copy(recordedLines = null)) as? ScalaScanMatch.Found ?: continue
+                    val match = ScalaScanLookup.find(scan.declarations, place.target.copy(recordedLine = null)) as? ScalaScanMatch.Found ?: continue
                     tally.asked++
                     val slice = match.declaration.startLine..match.declaration.endLine
-                    if (recorded.first in slice && recorded.last in slice) tally.right++ else tally.wrong.add("$path $name#${method.name}: $slice, code at $recorded")
+                    if (recorded in slice) tally.right++ else tally.wrong.add("$path $name#${method.name}: $slice, code at $recorded")
                 }
             }
         }
         tally.report("vs line tables")
-        // A line table also carries lines of code inlined from elsewhere, so this one is a rate.
+        // Not all are lexer errors: a method mixed in from a trait can share the name and count of
+        // a declared one. The lookup rejects these by the same line, so here they are only a rate.
         tally.right.toDouble() / tally.asked shouldBeGreaterThan 0.97
     }
 }

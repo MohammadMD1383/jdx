@@ -87,8 +87,8 @@ internal object ScalaSources {
         // Without a matched member, the descriptor still counts, less an inner class's outer instance.
         val count = memberOf(unit, owner, info, method)?.parameters?.size
             ?: (compiled.size - if (isConstructor && info.outerClass != null && compiled.firstOrNull() == info.outerClass) 1 else 0)
-        // A constructor's code runs through the whole class body, so its lines say nothing about its header.
-        val lines = if (isConstructor) null else siblings.methodLines(owner, method.name, method.descriptor.descriptor)
-        return ScalaTarget(owner, method.name, count, lines)
+        // A constructor's code runs through the whole class body, so its line says nothing about its header.
+        val line = if (isConstructor) null else siblings.methodStartLine(owner, method.name, method.descriptor.descriptor)
+        return ScalaTarget(owner, method.name, count, line)
     }
 }

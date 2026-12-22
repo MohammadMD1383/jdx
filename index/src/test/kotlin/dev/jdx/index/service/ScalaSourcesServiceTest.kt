@@ -87,7 +87,7 @@ class ScalaSourcesServiceTest {
 
     @Test
     fun `scala 2 overloads the lexer cannot tell apart are reconstructed, not picked`() {
-        val block = body("Overloads#put(Int)", roots(2))
+        val block = body("Overloads#put(java.lang.String)", roots(2))
         block.provenance.single().origin shouldNotBe Origin.LEXER
         val warning = block.warnings.single { it.code == WarningCode.SCALA_LEXER_DEGRADED }
         warning.message shouldContain "ambiguous: 4 declarations of put with 1 parameters"

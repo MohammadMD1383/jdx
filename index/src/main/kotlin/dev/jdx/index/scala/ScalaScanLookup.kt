@@ -10,8 +10,11 @@ internal data class ScalaTarget(
     /** The JVM method name, or `null` for the type [owner]. */
     val method: String?,
     val parameterCount: Int,
-    /** The lines scalac recorded for the method's code; `null` when it has none or they prove nothing. */
-    val recordedLines: IntRange?,
+    /**
+     * The line scalac recorded for the start of the method's code; `null` when it has none
+     * or it proves nothing. Only the start: inlined code further on brings its own lines.
+     */
+    val recordedLine: Int?,
 )
 
 /** Exactly one trustworthy declaration, or why there is none. */
@@ -36,11 +39,9 @@ internal object ScalaScanLookup {
             else -> return ScalaScanMatch.Failed("ambiguous: ${candidates.size} declarations of $what")
         }
         only.doubt?.let { return ScalaScanMatch.Failed(it) }
-        val recorded = target.recordedLines
-        if (recorded != null && (recorded.first < only.startLine || recorded.last > only.endLine)) {
-            return ScalaScanMatch.Failed(
-                "its code is at lines ${recorded.first}-${recorded.last}, but the declaration is at ${only.startLine}-${only.endLine}",
-            )
+        val recorded = target.recordedLine
+        if (recorded != null && recorded !in only.startLine..only.endLine) {
+            return ScalaScanMatch.Failed("its code starts at line $recorded, but the declaration is at ${only.startLine}-${only.endLine}")
         }
         return ScalaScanMatch.Found(only)
     }

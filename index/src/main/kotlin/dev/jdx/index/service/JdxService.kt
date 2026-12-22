@@ -8699,7 +8699,7 @@ public object JdxService {
             }
             if (scans.isEmpty()) return@let degrade("the sources hold no such file")
             // Same-named files are routine; the one that declares the class is the one meant.
-            val owner = wanted.copy(method = null, recordedLines = null)
+            val owner = wanted.copy(method = null, recordedLine = null)
             val declaring = scans.filter { (_, _, scan) ->
                 scan is dev.jdx.sources.ScalaScan.Scanned && scan.declarations.any { owner.owner in it.names }
             }

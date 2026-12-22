@@ -36,14 +36,13 @@ public class ScalaSiblings(
     internal fun remember(topLevel: String, read: () -> ScalaSignature?): ScalaSignature? =
         signatures.getOrPut(topLevel, read)
 
-    /** First and last source line of a method's code, from its line table; `null` without one. */
-    internal fun methodLines(internalName: String, name: String, descriptor: String): IntRange? = quietly {
+    /** The source line where a method's code starts, from its line table; `null` without one. */
+    internal fun methodStartLine(internalName: String, name: String, descriptor: String): Int? = quietly {
         val bytes = classBytes(internalName) ?: return@quietly null
         val node = ClassNode()
         ClassReader(bytes).accept(node, ClassReader.SKIP_FRAMES)
-        val lines = node.methods.firstOrNull { it.name == name && it.desc == descriptor }?.instructions
-            ?.filterIsInstance<LineNumberNode>()?.map { it.line }.orEmpty()
-        if (lines.isEmpty()) null else lines.min()..lines.max()
+        node.methods.firstOrNull { it.name == name && it.desc == descriptor }?.instructions
+            ?.firstNotNullOfOrNull { (it as? LineNumberNode)?.line }
     }
 
     internal fun tasty(topLevel: String): ByteArray? = quietly { resourceBytes("$topLevel.tasty") }

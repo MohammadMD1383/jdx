@@ -250,7 +250,7 @@ private class ScalaLexer(private val text: String) {
                 at++
                 while (at < text.length && isWordPart(text[at])) at++
             }
-            else -> refuse("quotation")
+            else -> refuse("quotation '${text.substring(at, minOf(at + 4, text.length)).replace("\n", " ")}'")
         }
     }
 
@@ -369,7 +369,7 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
                 at++
                 continue
             }
-            if (start != -1 && endsBefore(at)) {
+            if (start != -1 && endsBefore(at) && annotationsEnd(start, at) != at) {
                 found.add(Statement(start, at - 1))
                 start = -1
             }
@@ -379,6 +379,20 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
         if (start != -1) found.add(Statement(start, to - 1))
         doubtOddLayout(found)
         return found
+    }
+
+    /**
+     * The index after the annotations at [from], not past [limit]. A line break after an
+     * annotation never ends a statement: `@tailrec` above a `def` belongs to it.
+     */
+    private fun annotationsEnd(from: Int, limit: Int): Int {
+        var at = from
+        while (at < limit && tokens[at].isPunctuation("@")) {
+            at += 2
+            while (at + 1 < limit && tokens[at].isPunctuation(".")) at += 2
+            while (at < limit && (tokens[at].isPunctuation("[") || tokens[at].isPunctuation("(")) && tokens[at].newlines == 0) at = closing[at] + 1
+        }
+        return at
     }
 
     private fun endsBefore(at: Int): Boolean {
@@ -436,14 +450,8 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
     }
 
     private fun declaration(statement: Statement, owner: String) {
-        var at = statement.first
         val last = statement.last
-        // Annotations: `@name`, `@a.b[T](…)`.
-        while (at <= last && tokens[at].isPunctuation("@")) {
-            at++
-            while (at <= last && (tokens[at].kind == ScalaTokenKind.ID || tokens[at].isPunctuation(".")) && !(tokens[at].kind == ScalaTokenKind.ID && tokens[at - 1].kind == ScalaTokenKind.ID)) at++
-            while (at <= last && tokens[at].kind == ScalaTokenKind.OPEN && !tokens[at].isPunctuation("{") && tokens[at].newlines == 0) at = closing[at] + 1
-        }
+        var at = annotationsEnd(statement.first, last + 1)
         val start = statement.first // annotations are part of the declaration, as scalac counts them
         while (at <= last && tokens[at].kind == ScalaTokenKind.ID && !tokens[at].isQuoted && tokens[at].text in MODIFIERS) {
             at++
