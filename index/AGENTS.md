@@ -75,10 +75,13 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
   target index, and cached metadata warnings (`UNNAMEABLE_CLASS`/`CORRUPT_CLASS`/
   `UNSUPPORTED_CLASS_VERSION`). `usages` and `samples` query `EdgeCache.lookupTargets`
   (member `usages` widens `targetOwners` via `SupertypeCache` for #212 inherited
-  call sites; `hierarchy` pre-filters with the same `.supers` table. A `null` there means
+  call sites; `hierarchy` pre-filters with the same `.supers` table, which holds one
+  `ClassRow` per class: supertypes, kind, lambda interfaces — #356, so `hierarchy` reads only classes with
+  a matching lambda and `search` takes kinds from it instead of parsing every match; it
+  builds the table only when a quarter of a root matches). A `null` supertype list means
   "cannot be loaded", not just "bad header": both keep such classes, and those below
-  them, because the live scan warns about them — #355); hits arrive in class entry order with warnings
-  interleaved, since visiting an edge may itself warn. An entry path is not always the
+  them, because the live scan warns about them — #355); hits arrive in class entry order
+  with warnings interleaved, since visiting an edge may itself warn. An entry path is not always the
   class's name: `calls` finds bodies by `fromClass` (`entriesNotNamedByPath`).
   `callers`/`calls` query `CallEdgeIndex` backed by `EdgeCache.openOrBuild`
   (`edgeCacheOverride` is the test seam). `JrtArtifact` caches the running JVM's

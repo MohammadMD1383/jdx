@@ -3,6 +3,7 @@ package dev.jdx.index.refs
 import dev.jdx.core.model.JvmDescriptor
 import dev.jdx.core.model.ReferenceEdge
 import dev.jdx.core.model.ReferenceKind
+import dev.jdx.core.model.TypeKind
 import dev.jdx.core.model.TypeName
 import dev.jdx.core.model.Warning
 import dev.jdx.core.model.WarningCode
@@ -12,6 +13,7 @@ import dev.jdx.index.artifact.ArtifactKind
 import dev.jdx.index.artifact.ArtifactRoot
 import dev.jdx.index.artifact.NestedJarArtifact
 import dev.jdx.index.asm.AsmClassReader
+import dev.jdx.index.kotlin.KotlinMetadataReader
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -24,6 +26,7 @@ import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
 import java.util.Arrays
 import java.util.zip.CRC32
+import kotlin.metadata.jvm.KotlinClassMetadata
 import org.objectweb.asm.ClassReader
 
 /**
@@ -1359,7 +1362,8 @@ internal class EdgeCache(internal val dir: Path) {
         /**
          * The classes that decide what a cache file holds: the extractor and edge model, and
          * (for stored metadata warnings) [AsmClassReader], the name and descriptor parsers
-         * that reject a class, and ASM's `ClassReader`, which rules on class versions.
+         * that reject a class, and ASM's `ClassReader`, which rules on class versions. The
+         * lambda and Kotlin metadata readers and [TypeKind] decide [SupertypeCache]'s rows.
          */
         internal val stampedClassNames: List<String> = listOf(
             ReferenceExtractor::class.java.name,
@@ -1371,6 +1375,10 @@ internal class EdgeCache(internal val dir: Path) {
             TypeName.ClassType::class.java.name,
             "dev.jdx.core.model.TypeNameKt", // typeNameFromBinaryName
             ClassReader::class.java.name,
+            LambdaExtractor::class.java.name,
+            TypeKind::class.java.name,
+            KotlinMetadataReader::class.java.name,
+            KotlinClassMetadata::class.java.name,
         )
 
         /** The class-file bytes of [className], or `null` when this build does not carry them. */
