@@ -203,6 +203,32 @@ class KotlinBodiesTest {
     }
 
     @Test
+    fun `narrowKotlinBySignature tells array dimensions apart`() {
+        // Issue #353: spellings in source order, and the JVM parameter each compiles to.
+        val source = """
+            class Arrays {
+                fun put(v: Int) {}
+                fun put(v: IntArray) {}
+                fun put(v: Array<out IntArray?>?) {}
+                fun put(v: String) {}
+                fun put(vararg v: String) {}
+                fun put(v: Array<Array<String>>) {}
+                fun put(v: Array<*>) {}
+            }
+        """.trimIndent()
+        val file = lexKotlinFile(source, "Arrays.kt").shouldBeInstanceOf<KotlinParse.Parsed>().file
+        val overloads = file.declarations.single().children
+        val wanted = listOf(
+            "int", "[I", "[[I", "java.lang.String", "[Ljava/lang/String;", "[[Ljava/lang/String;", "[Ljava/lang/Object;",
+        )
+        for ((param, overload) in wanted.zip(overloads)) {
+            narrowKotlinBySignature(overloads, ref("Arrays", "put", listOf(param))) shouldBe listOf(overload)
+        }
+        kotlinArrayShape("Array<List<Int>>") shouldBe ("List<Int>" to 1)
+        kotlinArrayShape("List<IntArray>") shouldBe ("List<IntArray>" to 0)
+    }
+
+    @Test
     fun `narrowKotlinBySignature accepts the suspend JVM spelling`() {
         val candidate = fn("fetch", listOf(param("id", "UserId")), suspend = true)
         narrowKotlinBySignature(
