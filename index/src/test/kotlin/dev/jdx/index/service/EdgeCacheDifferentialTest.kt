@@ -463,12 +463,7 @@ class EdgeCacheDifferentialTest {
         val dir = tempDir.resolve("edges-selective")
         withCache(dir) { assertSame(query(), expected, "cold") }
         // Ruin every class a selective query has no business reading, keeping its cache stamp.
-        for (name in files.keys - setOf("p/T.class", "p/Sub.class")) {
-            val file = classes.resolve(name)
-            val stamp = Files.getLastModifiedTime(file)
-            Files.write(file, ByteArray(Files.size(file).toInt()))
-            Files.setLastModifiedTime(file, stamp)
-        }
+        ruinKeepingStamp(classes, files.keys - setOf("p/T.class", "p/Sub.class"))
         (live(query) == expected) shouldBe false
         withCache(dir) { assertSame(query(), expected, "warm") }
     }
@@ -517,5 +512,82 @@ class EdgeCacheDifferentialTest {
             ),
         )
         answers.map { it.exitCode } shouldBe listOf(0, 0, 0, 0)
+    }
+
+    @Test
+    fun `hierarchy keeps the warnings of classes it cannot load with the cache on`() {
+        val inlined = "p/Host\$go\$\$inlined\$map\$1"
+        val garbage = byteArrayOf(1, 2, 3, 4)
+        val entries = mapOf(
+            "p/T.class" to runner("p/T"),
+            "p/Sub.class" to runner("p/Sub", superName = "p/T"),
+            "p/SubSub.class" to runner("p/SubSub", superName = "p/Sub"),
+            "$inlined.class" to runner(inlined),
+            // Kid cannot be loaded; Grandkid can, and a live walk warns about Kid on the way up.
+            "p/Kid.class" to runner("p/Kid", superName = inlined),
+            "p/Grandkid.class" to runner("p/Grandkid", superName = "p/Kid"),
+            "p/Bad.class" to garbage,
+            "p/Alone.class" to runner("p/Alone"),
+            "p/Face.class" to buildClass(
+                "p/Face",
+                access = Opcodes.ACC_PUBLIC or Opcodes.ACC_INTERFACE or Opcodes.ACC_ABSTRACT,
+            ),
+            "p/FaceImpl.class" to buildClass("p/FaceImpl", interfaces = arrayOf("p/Face")),
+        )
+        val jar = ArtifactTestJars.craftJar(tempDir.resolve("hierarchy-warnings.jar"), entries)
+        val unreadable = ArtifactTestJars.craftJar(tempDir.resolve("hierarchy-unreadable.jar"), entries)
+        makeUnreadable(unreadable, "p/Alone.class")
+        val direct = JdxService.HierarchyOptions(directOnly = true)
+        val answers = assertCacheInvisible(
+            "hierarchy-warnings",
+            listOf(
+                "class" to { JdxService.hierarchy("p.T", roots(jar)) },
+                "leaf" to { JdxService.hierarchy("p.Alone", roots(jar)) },
+                "interface" to { JdxService.hierarchy("p.Face", roots(jar)) },
+                "direct" to { JdxService.hierarchy("p.T", roots(jar), direct) },
+                "two roots" to { JdxService.hierarchy("p.T", roots(jar, unreadable)) },
+                "unreadable" to { JdxService.hierarchy("p.T", roots(unreadable)) },
+            ),
+        )
+        for ((i, answer) in answers.withIndex()) {
+            val warnings = (answer as ServiceOutcome.Hierarchy).listing.warnings
+            warnings.filter { it.code == WarningCode.UNNAMEABLE_CLASS }.map { it.subject }.toSet() shouldBe
+                setOf(inlined.replace('/', '.'), "p.Kid")
+            warnings.filter { it.code == WarningCode.CORRUPT_CLASS }.map { it.subject } shouldBe
+                if (i == answers.lastIndex) listOf("p.Alone", "p.Bad") else listOf("p.Bad")
+        }
+    }
+
+    @Test
+    fun `a warm hierarchy loads no class that cannot reach the target`() {
+        val classes = tempDir.resolve("selective-hierarchy/classes")
+        val files = mapOf(
+            "p/T.class" to runner("p/T"),
+            "p/Sub.class" to runner("p/Sub", superName = "p/T"),
+            "p/Other.class" to runner("p/Other"),
+            "p/OtherSub.class" to runner("p/OtherSub", superName = "p/Other"),
+        )
+        for ((name, bytes) in files) {
+            val file = classes.resolve(name)
+            Files.createDirectories(file.parent)
+            Files.write(file, bytes)
+        }
+        val query = { JdxService.hierarchy("p.T", roots(classes)) }
+        val expected = live(query)
+        val dir = tempDir.resolve("supers-selective")
+        withCache(dir) { assertSame(query(), expected, "cold") }
+        ruinKeepingStamp(classes, listOf("p/Other.class", "p/OtherSub.class"))
+        (live(query) == expected) shouldBe false
+        withCache(dir) { assertSame(query(), expected, "warm") }
+    }
+
+    /** Zeroes class files without changing the size and mtime a class directory's cache key is built from. */
+    private fun ruinKeepingStamp(classes: Path, names: Collection<String>) {
+        for (name in names) {
+            val file = classes.resolve(name)
+            val stamp = Files.getLastModifiedTime(file)
+            Files.write(file, ByteArray(Files.size(file).toInt()))
+            Files.setLastModifiedTime(file, stamp)
+        }
     }
 }

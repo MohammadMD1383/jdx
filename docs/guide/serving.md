@@ -180,11 +180,11 @@ costs more than the scan does.
 - **Never fails a query.** If the cache directory is unwritable or the disk is full,
   the query runs the normal live scan.
 - **`hierarchy` too.** With the cache on, `hierarchy --down` also keeps each jar's (and
-  the JDK's) direct supertype edges in `<cache-dir>/index/edges/<id>.supers`, read from
-  the class headers only, with the same key, invalidation and CRC check
+  the JDK's) direct supertype edges in `<cache-dir>/index/edges/<id>.supers`, with the same key, invalidation and CRC check
   ([issue #242](https://github.com/MohammadMD1383/jdx/issues/242)). Only classes that
-  can reach the target through those edges are fully parsed. Classes whose header
-  cannot be read keep the live path, so the answer and its warnings do not change. On the test machine,
+  can reach the target through those edges are fully parsed. Classes that cannot be
+  loaded, and those below them, keep the live path, so the answer and its warnings do
+  not change ([issue #355](https://github.com/MohammadMD1383/jdx/issues/355)). On the test machine,
   `jdx hierarchy java.util.AbstractList --down` (JDK only, 45 subtypes) took about
   3.4 s live, 1.1 s on the first cached run and 0.6 s after that. The JDK's `.supers`
   file is about 2.5 MB.
