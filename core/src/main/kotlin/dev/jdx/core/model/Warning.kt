@@ -77,6 +77,13 @@ public enum class WarningCode {
      * Reported once per artifact, since one cause usually affects the whole jar.
      */
     SCALA_SIGNATURE_UNREADABLE,
+
+    /**
+     * The native jdx binary (issue #31) cannot load the Kotlin compiler, so a `.kt`
+     * source that the JVM build would show was not read. The answer is the
+     * reconstruction or carries no KDoc, and the message says how to get the source.
+     */
+    KOTLIN_COMPILER_UNAVAILABLE,
 }
 
 /**

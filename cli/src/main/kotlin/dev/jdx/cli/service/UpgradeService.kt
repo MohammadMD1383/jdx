@@ -1,5 +1,6 @@
 package dev.jdx.cli.service
 
+import dev.jdx.core.paths.NativeImage
 import dev.jdx.index.maven.MavenFetch
 import kotlinx.serialization.Serializable
 import java.io.EOFException
@@ -33,6 +34,8 @@ class UpgradeService(
     private val processRunner: ProcessRunner = RealProcessRunner,
     /** Where the running fat jar lives; a Homebrew (issue #289) or jdx-bin (issue #316) path gets that package manager's hint. */
     private val codeLocation: Path? = detectCodeLocation(),
+    /** The native binary (issue #31) is one file with no install tree to swap. */
+    private val nativeBuild: Boolean = NativeImage.isNative(),
 ) {
 
     /** What `jdx upgrade` was asked to do. */
@@ -78,6 +81,12 @@ class UpgradeService(
         }
         if (comparison >= 0) {
             return UpgradeOutcome.UpToDate(currentVersion, latest)
+        }
+        if (nativeBuild) {
+            return UpgradeOutcome.NotReleaseInstall(
+                "this is the native jdx binary, which jdx upgrade does not replace — download the native asset of " +
+                    "$latest from $GITHUB_BASE/$repo/releases",
+            )
         }
         if (installRoot == null && isHomebrewInstall(codeLocation)) {
             return UpgradeOutcome.NotReleaseInstall(

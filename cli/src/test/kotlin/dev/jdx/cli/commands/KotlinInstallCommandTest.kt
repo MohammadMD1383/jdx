@@ -58,6 +58,26 @@ class KotlinInstallCommandTest {
     }
 
     @Test
+    fun `the native binary refuses to download a compiler it cannot load (issue 31)`(@TempDir home: Path) {
+        var code = -1
+        val output = captureStdout {
+            try {
+                KotlinInstallCommand(
+                    fetch = { _, _, _, _ -> error("must not fetch") },
+                    userHome = home,
+                    terminate = { throw KotlinExit(it) },
+                    nativeBuild = true,
+                ).parse(emptyList())
+            } catch (e: KotlinExit) {
+                code = e.code
+            }
+        }
+
+        code shouldBe 3
+        output shouldContain "the native jdx cannot load the Kotlin compiler"
+    }
+
+    @Test
     fun `an already-complete sidecar says so`(@TempDir home: Path) {
         val report = KotlinSidecarReport(emptyList(), listOf("a.jar"))
         val output = captureStdout {

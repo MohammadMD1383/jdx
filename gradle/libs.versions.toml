@@ -38,6 +38,10 @@ kotlinLogging        = "8.0.4"
 kotlinxCoroutines    = "1.11.0"
 kotlinxIo            = "0.9.1"
 
+# --- native image (app/, opt-in; issue #31) ---
+# Compile-only annotations for the image build. Matches the GraalVM in native.yml.
+graalvmSdk           = "25.0.2"
+
 # --- site/ (build-time website generator; never in the fat jar) ---
 commonmark           = "0.30.0"
 
@@ -84,6 +88,8 @@ mcp-kotlin-sdk              = { module = "io.modelcontextprotocol:kotlin-sdk",  
 kotlin-logging              = { module = "io.github.oshai:kotlin-logging",             version.ref = "kotlinLogging" }
 kotlinx-coroutines-core     = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
 kotlinx-io-core             = { module = "org.jetbrains.kotlinx:kotlinx-io-core", version.ref = "kotlinxIo" }
+
+graalvm-nativeimage         = { module = "org.graalvm.sdk:nativeimage",              version.ref = "graalvmSdk" }
 
 commonmark                  = { module = "org.commonmark:commonmark",                version.ref = "commonmark" }
 commonmark-ext-gfm-tables   = { module = "org.commonmark:commonmark-ext-gfm-tables", version.ref = "commonmark" }

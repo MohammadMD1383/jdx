@@ -1,5 +1,6 @@
 package dev.jdx.index.since
 
+import dev.jdx.index.artifact.HostJdk
 import dev.jdx.core.render.ErrorResult
 import dev.jdx.core.render.JsonEscape
 import dev.jdx.core.render.envelopeJson
@@ -28,7 +29,7 @@ import java.util.zip.ZipFile
  */
 public class JdkSince(
     private val ctSym: Path = Path.of(System.getProperty("java.home"), "lib", "ct.sym"),
-    private val runningFeature: Int = Runtime.version().feature(),
+    private val runningFeature: Int = HostJdk.feature(),
     private val runningClass: (String) -> ByteArray? = ::jrtClassBytes,
 ) {
 
@@ -108,7 +109,7 @@ public class JdkSince(
             val hits: List<Hit>,
             val source: String,
             val inherited: Inherited? = null,
-            val running: Int = Runtime.version().feature(),
+            val running: Int = HostJdk.feature(),
         ) : Outcome {
             override val exitCode: Int get() = 0
             override fun renderText(): String {

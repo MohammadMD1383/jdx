@@ -2,6 +2,7 @@ package dev.jdx.cli.service
 
 import dev.jdx.core.paths.JdxOs
 import dev.jdx.core.paths.JdxPaths
+import dev.jdx.core.paths.NativeImage
 import dev.jdx.index.artifact.JdkLayout
 import dev.jdx.server.DaemonPaths
 import dev.jdx.server.DaemonProbe
@@ -75,6 +76,9 @@ data class RuntimeInfo(val version: String, val jrtReachable: Boolean, val jrtRe
                 RuntimeInfo(version, jrtReachable = true)
             } catch (e: Exception) {
                 RuntimeInfo(version, jrtReachable = false, jrtReason = e.message ?: e.javaClass.simpleName)
+            } catch (e: InternalError) {
+                // What the jrt provider throws when it cannot open `lib/modules` at all.
+                RuntimeInfo(version, jrtReachable = false, jrtReason = e.message ?: e.javaClass.simpleName)
             }
         }
     }
@@ -115,6 +119,8 @@ data class DoctorEnvironment(
      */
     val cdsArchive: Path? = null,
     val cdsFatJar: Path? = null,
+    /** The native binary (issue #31): no running JVM, no AppCDS, no loadable Kotlin sidecar. */
+    val nativeBuild: Boolean = false,
 ) {
     /** The OS family for per-OS dirs — the single `os.name` branch lives in [JdxPaths]. */
     val os: JdxOs get() = JdxPaths.detectOs(osName)
@@ -165,6 +171,7 @@ data class DoctorEnvironment(
                 envVars = env,
                 cdsArchive = cdsArchive,
                 cdsFatJar = cdsFatJar,
+                nativeBuild = NativeImage.isNative(),
             )
         }
     }
@@ -210,7 +217,8 @@ class DoctorService(
 
     private fun jdkCheck(): DoctorCheck {
         val environment = environment
-        return check("jdk", DoctorStatus.OK, "${environment.runtime.version} (${environment.javaHome})")
+        val role = if (environment.nativeBuild) ", read by the native jdx binary, not running it" else ""
+        return check("jdk", DoctorStatus.OK, "${environment.runtime.version} (${environment.javaHome})$role")
     }
 
     private fun jrtCheck(): DoctorCheck {
@@ -319,6 +327,9 @@ class DoctorService(
     }
 
     private fun kotlinCheck(): DoctorCheck {
+        if (environment.nativeBuild) {
+            return check("kotlin", DoctorStatus.WARN, dev.jdx.sources.NATIVE_KOTLIN_LIMIT)
+        }
         // T-038: the side-loaded compiler (D-008) is a versioned sidecar under the cache
         // root. Present reads OK; absent is a WARN — Kotlin binaries still render via
         // @Metadata (T-035), only `.kt` sources need the sidecar (T-039).
@@ -343,6 +354,9 @@ class DoctorService(
     }
 
     private fun appcdsCheck(): DoctorCheck {
+        if (environment.nativeBuild) {
+            return check("appcds", DoctorStatus.OK, "not used by the native binary")
+        }
         // AppCDS archive (T-048): shipped by `:app:installDist` next to the fat jar,
         // engaged presence-only via `-Xshare:auto` (missing/stale degrades, never fails).
         // Cheap stat-only checks — present/absent/stale via size + mtime vs the fat jar —

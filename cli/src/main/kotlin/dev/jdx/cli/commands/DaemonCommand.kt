@@ -13,6 +13,7 @@ import dev.jdx.cli.render.envelopeJson
 import dev.jdx.core.paths.JdxPaths
 import dev.jdx.index.cache.EdgeCacheStats
 import dev.jdx.index.cache.formatCacheBytes
+import dev.jdx.core.paths.NativeImage
 import dev.jdx.server.DEFAULT_IDLE_TEXT
 import dev.jdx.server.DaemonPaths
 import dev.jdx.server.DaemonProbe
@@ -67,7 +68,13 @@ data class DaemonEnv(
     val runtimeDir: Path?,
     val javaExe: String,
     val classpath: String,
+    /** The native binary itself (issue #31), which has no `java` to start; null on a JVM. */
+    val nativeExe: String? = null,
 ) {
+    /** What starts another jdx process of the same build. */
+    fun launchPrefix(): List<String> =
+        nativeExe?.let { listOf(it) } ?: listOf(javaExe, "-cp", classpath, "dev.jdx.cli.JdxCliKt")
+
     companion object {
         fun system(): DaemonEnv {
             val javaHome = System.getProperty("java.home")
@@ -75,6 +82,7 @@ data class DaemonEnv(
                 runtimeDir = DaemonPaths.systemSocketDir(),
                 javaExe = resolveJavaExe(javaHome),
                 classpath = System.getProperty("java.class.path", ""),
+                nativeExe = if (NativeImage.isNative()) ProcessHandle.current().info().command().orElse("jdx") else null,
             )
         }
     }
@@ -376,8 +384,7 @@ internal fun startDaemon(
     terminate: (Int) -> Nothing,
 ): DaemonStatusSnapshot? {
     DaemonProbe.health(control.socket)?.let { return it }
-    val argv = listOf(
-        env.javaExe, "-cp", env.classpath, "dev.jdx.cli.JdxCliKt",
+    val argv = env.launchPrefix() + listOf(
         "daemon", "run", "--workspace", workspace, "--idle", idle,
     )
     val childPid = runCatching { spawner.spawn(argv, control.logFile) }.getOrNull()

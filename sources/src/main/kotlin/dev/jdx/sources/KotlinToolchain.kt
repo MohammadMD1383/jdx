@@ -2,6 +2,7 @@ package dev.jdx.sources
 
 import dev.jdx.core.paths.JdxOs
 import dev.jdx.core.paths.JdxPaths
+import dev.jdx.core.paths.NativeImage
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -54,13 +55,21 @@ internal fun ambientOs(): JdxOs = runCatching {
 }.getOrDefault(JdxOs.LINUX)
 
 /**
+ * Why the native binary (issue #31) never reads `.kt` through the compiler: a native
+ * image cannot define the sidecar's classes at run time.
+ */
+public const val NATIVE_KOTLIN_LIMIT: String =
+    "the native jdx cannot load the Kotlin compiler; use the JVM jdx for exact Kotlin sources, " +
+        "or `jdx body --kotlin-mode lexer`"
+
+/**
  * The user-facing hint naming the missing sidecar without absolute paths
  * (T-039): error details must stay deterministic and `~`-relative
  * (AGENTS.md), so callers use this instead of the absolute
  * [KotlinSourceParser.detail].
  */
 public fun kotlinMissingHint(): String =
-    "$KOTLIN_COMPILER_JAR not installed under <cache-dir>/kotlin " +
+    if (NativeImage.isNative()) NATIVE_KOTLIN_LIMIT else "$KOTLIN_COMPILER_JAR not installed under <cache-dir>/kotlin " +
         "(Kotlin sources unavailable — run `jdx kotlin install` to fetch it, see `jdx doctor`)"
 
 /**

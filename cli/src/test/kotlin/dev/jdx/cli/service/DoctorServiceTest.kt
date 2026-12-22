@@ -1231,6 +1231,18 @@ class DoctorServiceTest {
     }
 
     @Test
+    fun `the native binary says what it reads and what it cannot load (issue 31)`() {
+        val environment = fakeEnvironment(tempDir("jdx-doctor-test-")).copy(nativeBuild = true)
+
+        val rows = DoctorService(environment).probe().checks.associateBy { it.name }
+
+        rows.getValue("jdk").detail shouldContain "read by the native jdx binary"
+        rows.getValue("kotlin").status shouldBe DoctorStatus.WARN
+        rows.getValue("kotlin").detail shouldContain "cannot load the Kotlin compiler"
+        rows.getValue("appcds").detail shouldBe "not used by the native binary"
+    }
+
+    @Test
     fun `details never span lines`() {
         val service = DoctorService(
             fakeEnvironment(tempDir("jdx-doctor-test-"), runner = cannedOutcome("line1\nline2\nline3")),

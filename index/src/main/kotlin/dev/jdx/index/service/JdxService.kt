@@ -10,6 +10,7 @@ import dev.jdx.core.diff.distinctSideLabels
 import dev.jdx.core.mappings.MappingListing
 import dev.jdx.core.model.AccessFlag
 import dev.jdx.core.paths.JdxOs
+import dev.jdx.core.paths.NativeImage
 import dev.jdx.core.model.AnnotationInfo
 import dev.jdx.core.model.AnnotationWhere
 import dev.jdx.core.model.ClassInfo
@@ -5714,7 +5715,7 @@ public object JdxService {
                     targetRef = canonicalTarget,
                     hits = hits,
                     limit = options.limit,
-                    warnings = warnings.sortedBy { it.code },
+                    warnings = (warnings + listOfNotNull(skippedKotlinWarning(ktParser, binary))).sortedBy { it.code },
                     provenance = provenance,
                     maxSnippetLines = options.maxLines,
                 ),
@@ -7637,6 +7638,7 @@ public object JdxService {
                             target, sources, binary, ktParser,
                             outer = companionOuterOf(target, workspace),
                         ),
+                        skippedKotlinWarning(ktParser, binary),
                     )
                     return docOutcome(
                         directDoc, sources.displayName, binary, canonicalRef,
@@ -7651,6 +7653,7 @@ public object JdxService {
                         target, sources, binary, ktParser,
                         outer = companionOuterOf(target, workspace),
                     ),
+                    skippedKotlinWarning(ktParser, binary),
                 )
                 return docOutcome(
                     inherited.doc, inherited.displayName, binary, canonicalRef,
@@ -7666,7 +7669,8 @@ public object JdxService {
                 "'$rawRef' has no source counterpart in $label " +
                     "(SOURCES_VERSION_MISMATCH)"
             }
-            return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, detail = detail))
+            val limit = if (ktParser.skippedKotlinSource) " (${dev.jdx.sources.NATIVE_KOTLIN_LIMIT})" else ""
+            return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, detail = detail + limit))
         } finally {
             runCatching { sources.close() }
         }
@@ -8199,7 +8203,8 @@ public object JdxService {
                     },
                 )
             }
-            return listing.copy(groups = groups)
+            val skipped = listOfNotNull(skippedKotlinWarning(ktParser, listing.query.binaryName))
+            return listing.copy(groups = groups, warnings = (listing.warnings + skipped).sortedBy { it.code })
         } catch (e: Exception) {
             return listing
         } finally {
@@ -8522,9 +8527,15 @@ public object JdxService {
                                 Warning(
                                     WarningCode.KOTLIN_LEXER_DEGRADED,
                                     "${found.detail.removeSuffix("; degrading to decompile")}; showing the reconstruction instead " +
-                                        "(jdx kotlin install, then --kotlin-mode psi, reads it exactly)",
+                                        if (NativeImage.isNative()) {
+                                            "(the JVM jdx reads it exactly)"
+                                        } else {
+                                            "(jdx kotlin install, then --kotlin-mode psi, reads it exactly)"
+                                        },
                                 ),
                             )
+                        } else {
+                            skippedKotlinWarning(ktParser, binary)?.let { warnings.add(it) }
                         }
                         return defaultBodyOutcome(
                             memberRef = memberRef,
@@ -8607,6 +8618,24 @@ public object JdxService {
             )
         }
     }
+
+    /**
+     * The warning the native binary (issue #31) adds when [parser] met a `.kt` source it
+     * could not read, so the answer lacks what the JVM build shows; null otherwise.
+     */
+    private fun skippedKotlinWarning(parser: dev.jdx.sources.KotlinSourceParser, subject: String): Warning? =
+        skippedKotlinWarning(parser.skippedKotlinSource, subject)
+
+    private fun skippedKotlinWarning(skipped: Boolean, subject: String): Warning? =
+        if (!skipped) {
+            null
+        } else {
+            Warning(
+                WarningCode.KOTLIN_COMPILER_UNAVAILABLE,
+                "Kotlin sources were found and not parsed: ${dev.jdx.sources.NATIVE_KOTLIN_LIMIT}",
+                subject = subject,
+            )
+        }
 
     /** Kotlin source spellings of one bytecode match for `.kt` lookup (T-039). */
     private fun kotlinSourceAliases(target: ClassInfo, match: BytecodeMember?): Set<String> = when (match) {
@@ -9507,6 +9536,8 @@ public object JdxService {
                 kotlinOs = options.kotlinSidecarOs,
                 kotlinEnv = options.kotlinSidecarEnv,
             ),
+            // Natively neither the path nor its members could be confirmed against the class.
+            skippedKotlinWarning(NativeImage.isNative() && path.endsWith(".kt"), binary),
         )
         return fileSourceOutcome(
             binary = binary,
@@ -9728,7 +9759,8 @@ public object JdxService {
                     // absent — degrade down the reconstruction ladder, which
                     // centers `--around` on decompiled/javap text.
                     return defaultSourceOutcome(
-                        rawRef, binary, label, target, opened, winner, options, warnings,
+                        rawRef, binary, label, target, opened, winner, options,
+                        warnings + listOfNotNull(skippedKotlinWarning(ktParser, binary)),
                     )
                 is dev.jdx.sources.JavaBodyResult.ParseError ->
                     return failure(5, rawRef, found.message)

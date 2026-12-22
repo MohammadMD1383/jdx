@@ -140,6 +140,9 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
 
 ## Rules
 
+- **The JDK's version is `HostJdk.version()`, never `Runtime.version()`** (issue #31): in the
+  native binary the two differ, and multi-release picks, cache keys and `since` must follow
+  the JDK being read.
 - Bytecode-authoritative: overload ambiguity is decided from bytecode *before*
   sources/decompilers run. Member matching is overload-blind unless the ref carries
   params. `callers` is override-aware by default (issue #6: subtypes + declaring
