@@ -2,13 +2,25 @@ package dev.jdx.index.diff
 
 import dev.jdx.core.diff.ApiSnapshot
 import dev.jdx.core.diff.ApiSurface
+import dev.jdx.core.diff.ConsumerUses
+import dev.jdx.core.diff.LambdaUse
+import dev.jdx.core.diff.UseSite
 import dev.jdx.core.model.ClassInfo
 import dev.jdx.core.model.ReferenceEdge
 import dev.jdx.core.model.Warning
 import dev.jdx.index.artifact.ArtifactRoot
 import dev.jdx.index.asm.AsmClassReader
 import dev.jdx.index.asm.ClassReadResult
+import dev.jdx.index.refs.LambdaExtractor
 import dev.jdx.index.refs.ReferenceExtractor
+
+/** One `--used-by` consumer's classes, body edges, lambdas and read warnings. */
+internal data class ConsumerFacts(
+    val classes: List<ClassInfo>,
+    val edges: List<ReferenceEdge>,
+    val lambdas: List<LambdaUse>,
+    val warnings: List<Warning>,
+)
 
 /**
  * One side of a diff, flattened: the artifact's whole [ApiSnapshot] plus every
@@ -19,13 +31,6 @@ import dev.jdx.index.refs.ReferenceExtractor
  * not a difference between the two artifacts, it is a fact about one of them
  * that belongs in the envelope (D-007, D-015).
  */
-/** One `--used-by` consumer's classes, body edges and read warnings. */
-internal data class ConsumerFacts(
-    val classes: List<ClassInfo>,
-    val edges: List<ReferenceEdge>,
-    val warnings: List<Warning>,
-)
-
 internal data class ApiSnapshotResult(
     val snapshot: ApiSnapshot,
     val warnings: List<Warning>,
@@ -104,6 +109,7 @@ internal object ArtifactSnapshots {
     fun consumer(root: ArtifactRoot, label: String): ConsumerFacts {
         val classes = mutableListOf<ClassInfo>()
         val edges = mutableListOf<ReferenceEdge>()
+        val lambdas = mutableListOf<LambdaUse>()
         val warnings = mutableListOf<Warning>()
         warnings.addAll(root.warnings)
         for (path in root.classEntryPaths()) {
@@ -112,6 +118,18 @@ internal object ArtifactSnapshots {
                 is ClassReadResult.Ok -> {
                     classes.add(read.info)
                     edges.addAll(ReferenceExtractor.extract(bytes))
+                    LambdaExtractor.extract(bytes).mapTo(lambdas) { lambda ->
+                        LambdaUse(
+                            interfaceBinary = lambda.interfaceBinary,
+                            site = UseSite(
+                                from = ConsumerUses.methodRef(
+                                    read.info.name.binaryName, lambda.hostMember, lambda.hostDescriptor,
+                                ),
+                                kind = "lambda",
+                                sourceFile = read.info.sourceFileName,
+                            ),
+                        )
+                    }
                 }
                 is ClassReadResult.UnsupportedVersion ->
                     warnings.add(read.warning.withSubjectIfAbsent(binaryNameOf(path)))
@@ -122,6 +140,7 @@ internal object ArtifactSnapshots {
         return ConsumerFacts(
             classes = classes,
             edges = edges,
+            lambdas = lambdas,
             warnings = warnings.map { it.copy(message = "in --used-by $label: ${it.message}") },
         )
     }

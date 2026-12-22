@@ -166,6 +166,61 @@ class DiffServiceTest {
         reportOf(safe).report.identical shouldBe true
     }
 
+    /** `d/Listener`, an interface with the abstract methods [names]. */
+    private fun listener(vararg names: String): ByteArray {
+        val writer = org.objectweb.asm.ClassWriter(0)
+        val flags = Opcodes.ACC_PUBLIC or Opcodes.ACC_ABSTRACT
+        writer.visit(Opcodes.V17, flags or Opcodes.ACC_INTERFACE, "d/Listener", null, "java/lang/Object", null)
+        for (name in names) writer.visitMethod(flags, name, "()V", null, null).visitEnd()
+        writer.visitEnd()
+        return writer.toByteArray()
+    }
+
+    @Test
+    fun `used-by keeps a new interface method that a consumer lambda cannot implement`(@TempDir temp: Path) {
+        fun jar(name: String, bytes: ByteArray): Path = temp.resolve(name).also { path ->
+            java.util.jar.JarOutputStream(java.nio.file.Files.newOutputStream(path)).use { out ->
+                out.putNextEntry(java.util.jar.JarEntry("d/Listener.class"))
+                out.write(bytes)
+                out.closeEntry()
+            }
+        }
+        val old = jar("v1.jar", listener("on"))
+        val new = jar("v2.jar", listener("on", "off"))
+        val writer = org.objectweb.asm.ClassWriter(org.objectweb.asm.ClassWriter.COMPUTE_MAXS)
+        writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "c/Client", null, "java/lang/Object", null)
+        val run = writer.visitMethod(Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC, "run", "()V", null, null)
+        run.visitCode()
+        val metafactory = org.objectweb.asm.Handle(
+            Opcodes.H_INVOKESTATIC, "java/lang/invoke/LambdaMetafactory", "metafactory",
+            "(Ljava/lang/invoke/MethodHandles\$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;" +
+                "Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;)" +
+                "Ljava/lang/invoke/CallSite;",
+            false,
+        )
+        val noArgs = org.objectweb.asm.Type.getMethodType("()V")
+        val body = org.objectweb.asm.Handle(Opcodes.H_INVOKESTATIC, "c/Client", "run", "()V", false)
+        run.visitInvokeDynamicInsn("on", "()Ld/Listener;", metafactory, noArgs, body, noArgs)
+        run.visitInsn(Opcodes.POP)
+        run.visitInsn(Opcodes.RETURN)
+        run.visitMaxs(0, 0)
+        run.visitEnd()
+        writer.visitEnd()
+        val consumer = temp.resolve("classes")
+        java.nio.file.Files.createDirectories(consumer.resolve("c"))
+        java.nio.file.Files.write(consumer.resolve("c/Client.class"), writer.toByteArray())
+
+        val outcome = JdxService.diff(
+            side(old),
+            side(new),
+            DiffOptions(failOn = FailOn.BREAKING, usedBy = listOf(consumer.toString())),
+        )
+
+        outcome.exitCode shouldBe 1
+        reportOf(outcome).report.findings.map { it.ref } shouldBe listOf("d.Listener#off()")
+        outcome.renderText(false) shouldContain "  used by c.Client#run() (lambda)"
+    }
+
     @Test
     fun `a used-by glob that matches nothing is a usage error`(@TempDir temp: Path) {
         val old = diffJar(temp.resolve("v1.jar"), greeter("greet"))

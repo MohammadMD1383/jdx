@@ -2893,7 +2893,12 @@ public object JdxService {
         val uses = if (options.usedBy.isEmpty()) {
             null
         } else {
-            ConsumerUses(consumers.facts.flatMap { it.edges }, consumers.facts.flatMap { it.classes }, before.snapshot)
+            ConsumerUses(
+                edges = consumers.facts.flatMap { it.edges },
+                classes = consumers.facts.flatMap { it.classes },
+                old = before.snapshot,
+                lambdas = consumers.facts.flatMap { it.lambdas },
+            )
         }
         return ServiceOutcome.Diff(
             buildDiffReport(

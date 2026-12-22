@@ -1,11 +1,13 @@
 package dev.jdx.core.diff
 
+import dev.jdx.core.model.AccessFlag
 import dev.jdx.core.model.AnnotationValue
 import dev.jdx.core.model.ClassInfo
 import dev.jdx.core.model.JvmDescriptor
 import dev.jdx.core.model.MemberSymbolRef
 import dev.jdx.core.model.ReferenceEdge
 import dev.jdx.core.model.ReferenceKind
+import dev.jdx.core.model.TypeKind
 import dev.jdx.core.model.TypeName
 import dev.jdx.core.model.typeNameFromBinaryName
 import dev.jdx.core.ref.SymbolRefPrinter
@@ -14,8 +16,10 @@ import dev.jdx.core.ref.SymbolRefPrinter
  * One place a consumer touches a diff finding (`jdx diff --used-by`, issue #338):
  * the consumer member or class, as a canonical ref, and how it touches the finding.
  * [kind] is one of `call`, `read`, `write`, `ref` (a type mention in a body),
- * `override`, `extends`, `annotation` or `signature` (the type appears in one of
- * the consumer's own field or method descriptors).
+ * `override`, `implements` (a consumer class lacks a method the finding newly
+ * requires), `lambda` (a lambda or method reference typed as the finding's
+ * interface), `extends`, `annotation`, `mixin` or `signature` (the type appears in
+ * one of the consumer's own field or method descriptors).
  */
 public data class UseSite(
     public val from: String,
@@ -28,6 +32,12 @@ public data class UseSite(
         get() = if (sourceFile != null && line != null) "$sourceFile:$line" else null
 }
 
+/** A consumer lambda or method reference: the functional interface it is typed as, and where. */
+public data class LambdaUse(
+    public val interfaceBinary: String,
+    public val site: UseSite,
+)
+
 /**
  * The consumer side of `jdx diff --used-by` (issue #338): everything a set of
  * consumer classes references, matched against diff findings on JVM identity —
@@ -39,7 +49,11 @@ public data class UseSite(
  *   the finding's member and whose owner *is or inherits from* the finding's type —
  *   a call through `ServerPlayer` reaches a member `Player` declares;
  * - **override**: a consumer method with the same name and parameters in a class
- *   that inherits from the finding's type.
+ *   that inherits from the finding's type;
+ * - **missing implementation**: for a finding that makes a method abstract or adds
+ *   one to an interface, a consumer class (`implements`) or lambda (`lambda`) of that
+ *   type with no implementation of its own. Nothing in the consumer names the new
+ *   method, yet it is exactly what fails with `AbstractMethodError`.
  *
  * A type finding matches a consumer that names the type in a body (`call`/`read`/
  * `write` on it, `ref` for `new`/casts/class literals), extends or implements it,
@@ -61,7 +75,10 @@ public class ConsumerUses(
     edges: List<ReferenceEdge>,
     private val classes: List<ClassInfo>,
     old: ApiSnapshot,
+    private val lambdas: List<LambdaUse> = emptyList(),
 ) {
+    private val classesByName: Map<String, ClassInfo> = classes.associateBy { it.name.binaryName }
+
     /** `@Mixin` targets per consumer class; a class with none is absent. */
     private val mixinTargets: Map<String, List<String>> = classes
         .associate { it.name.binaryName to mixinTargetsOf(it) }
@@ -100,7 +117,10 @@ public class ConsumerUses(
     public fun sitesFor(finding: DiffFinding): List<UseSite> {
         val sites = when (val member = finding.member) {
             null -> typeSites(finding.type)
-            is ApiMethodKey -> methodSites(finding.type, member)
+            is ApiMethodKey -> {
+                val named = methodSites(finding.type, member)
+                if (finding.rule in NEW_REQUIREMENTS) named + unimplementedSites(finding.type, member) else named
+            }
             is ApiFieldKey -> fieldSites(finding.type, member)
         }
         return sites.distinct().sortedWith(compareBy({ it.from }, { it.kind }, { it.line ?: -1 }))
@@ -133,6 +153,32 @@ public class ConsumerUses(
                     )
                 }
             }
+        }
+        return sites
+    }
+
+    /**
+     * Consumer classes and lambdas that must now implement [key] of [type] but do
+     * not. An implementation inherited from another consumer class counts; one
+     * inherited from the diffed artifact is not looked up, so the class is still
+     * listed (over-reporting is safe here, silence is not).
+     */
+    private fun unimplementedSites(type: String, key: ApiMethodKey): List<UseSite> {
+        val sites = lambdas.filter { inherits(it.interfaceBinary, type) }.mapTo(mutableListOf()) { it.site }
+        for (info in classes) {
+            if (info.kind == TypeKind.INTERFACE || info.kind == TypeKind.ANNOTATION) continue
+            // Declared supertypes only: a mixin does not implement its target.
+            val parents = listOfNotNull(info.superclass) + info.interfaces
+            if (parents.none { inherits(it.binaryName, type) }) continue
+            val binary = info.name.binaryName
+            val implemented = ancestors(binary).any { ancestor ->
+                classesByName[ancestor]?.methods.orEmpty().any { method ->
+                    method.name == key.name &&
+                        method.descriptor.parameters == key.parameterTypes &&
+                        !method.access.has(AccessFlag.ABSTRACT)
+                }
+            }
+            if (!implemented) sites.add(UseSite(from = binary, kind = "implements", sourceFile = info.sourceFileName))
         }
         return sites
     }
@@ -298,12 +344,15 @@ public class ConsumerUses(
         }
     }
 
-    private companion object {
-        const val CONSTRUCTOR_NAME: String = "<init>"
-        const val MIXIN_ANNOTATION: String = "org.spongepowered.asm.mixin.Mixin"
+    public companion object {
+        private const val CONSTRUCTOR_NAME: String = "<init>"
+
+        /** Rules that oblige existing subtypes to implement a method they never named. */
+        private val NEW_REQUIREMENTS: Set<CompatRule> = setOf(CompatRule.INTERFACE_METHOD_ADDED, CompatRule.ABSTRACT_ADDED)
+        private const val MIXIN_ANNOTATION: String = "org.spongepowered.asm.mixin.Mixin"
 
         /** `@Mixin` value class literals and `targets` strings, as binary names. */
-        fun mixinTargetsOf(info: ClassInfo): List<String> {
+        private fun mixinTargetsOf(info: ClassInfo): List<String> {
             val mixin = info.annotations.firstOrNull { it.type.binaryName == MIXIN_ANNOTATION } ?: return emptyList()
             return annotationStrings(mixin.elements).mapNotNull { (element, text) ->
                 when (element) {
@@ -318,7 +367,7 @@ public class ConsumerUses(
          * Every leaf of an annotation's elements, recursively through arrays and
          * nested annotations, as (element name, text) with string quotes removed.
          */
-        fun annotationStrings(elements: Map<String, AnnotationValue>): List<Pair<String, String>> {
+        private fun annotationStrings(elements: Map<String, AnnotationValue>): List<Pair<String, String>> {
             val out = mutableListOf<Pair<String, String>>()
             fun walk(element: String, value: AnnotationValue) {
                 when (value) {
@@ -332,7 +381,7 @@ public class ConsumerUses(
         }
 
         /** The classes a JVM descriptor names (`Lfoo/Bar;` → `foo.Bar`); hostile text yields fewer. */
-        fun mentionedTypes(descriptor: String?): Set<String> {
+        private fun mentionedTypes(descriptor: String?): Set<String> {
             if (descriptor == null) return emptySet()
             val out = mutableSetOf<String>()
             var index = descriptor.indexOf('L')
@@ -349,7 +398,7 @@ public class ConsumerUses(
          * `Binary#member(params)` for a consumer method, as `usages` prints its
          * call sites; anything unparseable degrades to `Binary#member`, never a throw.
          */
-        fun methodRef(binary: String, member: String, descriptor: String): String {
+        public fun methodRef(binary: String, member: String, descriptor: String): String {
             val declaring = runCatching { typeNameFromBinaryName(binary) }.getOrNull()
                 as? TypeName.ClassType ?: return "$binary#$member"
             val parameters = runCatching { JvmDescriptor.parse(descriptor) as? JvmDescriptor.Method }

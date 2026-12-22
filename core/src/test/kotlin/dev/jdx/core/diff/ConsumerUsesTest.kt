@@ -144,6 +144,40 @@ class ConsumerUsesTest {
     }
 
     @Test
+    fun `a new abstract requirement reaches classes and lambdas that do not implement it`() {
+        val abstractAccess = Access(AccessFlag.PUBLIC.mask or AccessFlag.ABSTRACT.mask)
+        fun iface(vararg names: String) = cls("mc.Listener").copy(
+            kind = TypeKind.INTERFACE,
+            methods = names.map { MethodInfo(it, JvmDescriptor.Method(emptyList(), void), abstractAccess) },
+        )
+        val before = ApiSnapshot.of("old.jar", listOf(iface("on")))
+        val added = ApiDiffer.diff(before, ApiSnapshot.of("new.jar", listOf(iface("on", "off"))))
+            .findings.single { it.rule == CompatRule.INTERFACE_METHOD_ADDED }
+        fun impl(name: String, vararg methods: String, parent: String = "java.lang.Object") =
+            cls(name, superclass = parent, methods = methods.map { method(it) })
+                .copy(interfaces = listOf(type("mc.Listener")))
+        val uses = ConsumerUses(
+            edges = emptyList(),
+            classes = listOf(
+                impl("mod.Broken", "on"),
+                impl("mod.Base", "on", "off"),
+                impl("mod.Inherits", parent = "mod.Base"),
+                cls("mod.Unrelated", methods = listOf(method("on"))),
+            ),
+            old = before,
+            lambdas = listOf(
+                LambdaUse("mc.Listener", UseSite("mod.Foo#run()", "lambda", "Foo.java")),
+                LambdaUse("mc.Other", UseSite("mod.Foo#other()", "lambda", "Foo.java")),
+            ),
+        )
+        uses.sitesFor(added).map { it.from to it.kind } shouldBe listOf(
+            "mod.Base#off()" to "override",
+            "mod.Broken" to "implements",
+            "mod.Foo#run()" to "lambda",
+        )
+    }
+
+    @Test
     fun `selectors parse every mixin spelling and refuse wildcards`() {
         ConsumerUses.Selector.parse("tick") shouldBe ConsumerUses.Selector(null, "tick", null, null)
         ConsumerUses.Selector.parse("Lmc/Entity;is(I)Z") shouldBe ConsumerUses.Selector("mc.Entity", "is", "(I)", null)

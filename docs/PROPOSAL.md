@@ -588,7 +588,8 @@ ancestor, so `--exclude-package '*.mixin'` drops `net.fabricmc.fabric.mixin.item
 `--used-by` (a jar, class directory or glob, repeatable) is scope too: only findings the
 consumer's bytecode touches stay, matched on JVM identity — a call or field access whose
 name and erased descriptor match and whose owner is or inherits the finding's type, an
-override in a subclass, a type mention / supertype / annotation / descriptor mention for a
+override in a subclass, a consumer class or lambda left without an implementation when a
+method is added to an interface or becomes abstract, a type mention / supertype / annotation / descriptor mention for a
 type finding, and Mixin classes (`@Mixin` targets count as supertypes; `method = "..."`
 selectors and `@At(target = "...")` strings match; wildcards are not expanded). Each kept
 finding lists its `used by` sites (text caps at 3 per finding, `--json`
