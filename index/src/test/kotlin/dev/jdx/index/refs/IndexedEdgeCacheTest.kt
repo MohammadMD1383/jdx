@@ -7,6 +7,7 @@ import dev.jdx.index.artifact.ArtifactLoader
 import dev.jdx.index.artifact.ArtifactRoot
 import dev.jdx.index.artifact.ArtifactTestJars
 import dev.jdx.index.asm.buildClass
+import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -241,9 +242,8 @@ class IndexedEdgeCacheTest {
                         visitUnreadable = { _, _ -> },
                         visitEdge = { entry, edge -> got.add(MatchedEdge(entry, edge)) },
                     )
-                    val expected = all.filter { it.edge.toOwner in targets }
-                    got.sortedWith(compareBy({ it.entry }, { it.edge.fromClass }, { it.edge.fromMember }, { it.edge.toOwner }, { it.edge.toMember ?: "" })) shouldBe
-                        expected.sortedWith(compareBy({ it.entry }, { it.edge.fromClass }, { it.edge.fromMember }, { it.edge.toOwner }, { it.edge.toMember ?: "" }))
+                    // Same edges in the same order a full scan visits them (issue #269).
+                    got shouldBe all.filter { it.edge.toOwner in targets }
                 }
             }
             Files.deleteIfExists(jar)
@@ -294,6 +294,14 @@ class IndexedEdgeCacheTest {
             )
             recovered shouldBe expected
             Files.readAllBytes(file).contentEquals(pristine) shouldBe true
+        }
+    }
+
+    @Test
+    fun `the extractor stamp covers every class that decides edges or stored warnings`() {
+        // A renamed class would silently hash as "unknown" and stop invalidating old files.
+        for (name in EdgeCache.stampedClassNames) {
+            withClue(name) { EdgeCache.stampedBytes(name) shouldNotBe null }
         }
     }
 

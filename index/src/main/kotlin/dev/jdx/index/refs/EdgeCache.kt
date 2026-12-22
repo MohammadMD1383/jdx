@@ -1,7 +1,9 @@
 package dev.jdx.index.refs
 
+import dev.jdx.core.model.JvmDescriptor
 import dev.jdx.core.model.ReferenceEdge
 import dev.jdx.core.model.ReferenceKind
+import dev.jdx.core.model.TypeName
 import dev.jdx.core.model.Warning
 import dev.jdx.core.model.WarningCode
 import dev.jdx.core.model.sortedEdges
@@ -9,6 +11,7 @@ import dev.jdx.index.artifact.ArtifactHash
 import dev.jdx.index.artifact.ArtifactKind
 import dev.jdx.index.artifact.ArtifactRoot
 import dev.jdx.index.artifact.NestedJarArtifact
+import dev.jdx.index.asm.AsmClassReader
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -21,6 +24,7 @@ import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
 import java.util.Arrays
 import java.util.zip.CRC32
+import org.objectweb.asm.ClassReader
 
 /**
  * What one class entry contributed to a reference scan: its extracted edges, or the
@@ -45,15 +49,24 @@ internal data class MetaWarningEntry(val entry: String, val warning: Warning)
 internal data class MatchedEdge(val entry: String, val edge: ReferenceEdge)
 
 /**
- * Result of an indexed target lookup against one `.edges` file (issue #269):
- * unreadable entries (for `CORRUPT_CLASS` warnings), matching edges only, metadata-read
- * warnings (for `UNNAMEABLE_CLASS`/`CORRUPT_CLASS`/`UNSUPPORTED_CLASS_VERSION`), and
- * class entry paths that may declare `throws` or carry annotations naming the queried type.
+ * One class entry a lookup has to warn about: [detail] when its bytes could not be read,
+ * else [warning] when they could not be mapped. [entryIdx] is its position in the artifact.
  */
-internal data class TargetLookup(
-    val unreadable: List<UnreadableEntry>,
+internal class EntryProblem(val entryIdx: Int, val entry: String, val detail: String?, val warning: Warning?)
+
+/**
+ * Result of an indexed target lookup against one `.edges` file (issue #269): the entries
+ * to warn about, matching edges only, and class entry paths that may declare `throws` or
+ * carry annotations naming the queried type.
+ *
+ * [problems] and [edges] are both in artifact entry order and [edgeEntryIdx] holds each
+ * edge's entry position, so the caller can interleave them exactly as a live scan does:
+ * visiting an edge may itself add warnings, whose order must not depend on the cache.
+ */
+internal class TargetLookup(
+    val problems: List<EntryProblem>,
     val edges: List<MatchedEdge>,
-    val metaWarnings: List<MetaWarningEntry>,
+    val edgeEntryIdx: IntArray,
     val metaCandidateEntries: List<String>,
 )
 
@@ -78,8 +91,9 @@ internal data class TargetLookup(
  *   running JDK), or `java.home` plus the full runtime version for `jrt:/`. One file per
  *   identity, overwritten when it goes stale — no unbounded growth per jar edit.
  * - **Invalidation.** The header records the jar's (or `lib/modules`') size and mtime,
- *   the file format, and [extractorStamp] (a hash of the extractor's own class bytes, so a
- *   jdx build whose extraction changed never reads an older build's edges). Any mismatch
+ *   the file format, and [extractorStamp] (a hash of the class bytes that decide edges and
+ *   the stored metadata warnings, ASM's reader included, so a jdx build that would answer
+ *   differently never reads an older build's file). Any mismatch
  *   is a miss: the artifact is rescanned live and the file rewritten.
  * - **Integrity.** A CRC32 trailer covers the whole file and is checked before a single
  *   edge is handed to the caller; the section directory bounds every section exactly, and
@@ -231,6 +245,9 @@ internal class EdgeCache(internal val dir: Path) {
      * unrelated edges are never touched. On a miss or structural failure the root is
      * scanned live once, the v2 cache file is published, and matching items are delivered
      * directly with their already-read class bytes.
+     *
+     * Callbacks arrive in artifact entry order either way. [preopened] is this [key]'s
+     * file when the caller already holds it from [openOrBuild], so it is not read twice.
      */
     fun lookupTargets(
         root: ArtifactRoot,
@@ -239,18 +256,29 @@ internal class EdgeCache(internal val dir: Path) {
         metaTarget: String? = null,
         wantThrows: Boolean = false,
         wantAnnotations: Boolean = false,
+        preopened: IndexedFile? = null,
         visitUnreadable: (entry: String, detail: String) -> Unit,
         visitEdge: (entry: String, edge: ReferenceEdge) -> Unit,
         visitMetaWarning: (entry: String, warning: Warning) -> Unit = { _, _ -> },
         visitMetaCandidate: (entry: String, preloadedBytes: ByteArray?) -> Unit = { _, _ -> },
     ) {
-        val cached = readValid(key)
+        val cached = preopened ?: readValid(key)
         if (cached != null) {
             val hit = cached.lookupTargets(targetOwners, metaTarget, wantThrows, wantAnnotations)
             if (hit != null) {
-                for (bad in hit.unreadable) visitUnreadable(bad.entry, bad.detail)
-                for (matched in hit.edges) visitEdge(matched.entry, matched.edge)
-                for (warn in hit.metaWarnings) visitMetaWarning(warn.entry, warn.warning)
+                var next = 0
+                fun visitEdgesThrough(entryIdx: Int) {
+                    while (next < hit.edges.size && hit.edgeEntryIdx[next] <= entryIdx) {
+                        val matched = hit.edges[next++]
+                        visitEdge(matched.entry, matched.edge)
+                    }
+                }
+                for (problem in hit.problems) {
+                    visitEdgesThrough(problem.entryIdx)
+                    problem.detail?.let { visitUnreadable(problem.entry, it) }
+                    problem.warning?.let { visitMetaWarning(problem.entry, it) }
+                }
+                visitEdgesThrough(Int.MAX_VALUE)
                 for (entry in hit.metaCandidateEntries) visitMetaCandidate(entry, null)
                 return
             }
@@ -474,6 +502,59 @@ internal class EdgeCache(internal val dir: Path) {
         }
 
         /**
+         * Binary names (by entry path) of every class [AsmClassReader] cannot load from
+         * this artifact: unreadable, corrupt, too new or unnameable. Loading one of them
+         * live adds a warning. `null` if structurally invalid.
+         */
+        fun unloadableBinaries(): Set<String>? = try {
+            val out = HashSet<String>()
+            for (bad in readUnreadableList()) out.add(binaryOf(bad.entry))
+            for (bad in readMetaWarnings()) out.add(binaryOf(bad.entry))
+            out
+        } catch (_: Exception) {
+            null
+        }
+
+        /**
+         * Entries that hold a class of another name than their path says (a class directory
+         * rooted too high, a repackaged jar): class binary name to entry paths, in artifact
+         * order. Entries without edges are left out — they have no outgoing calls to find.
+         * `null` if structurally invalid.
+         */
+        fun entriesNotNamedByPath(): Map<String, List<String>>? = try {
+            val out = HashMap<String, MutableList<String>>()
+            for (entryIdx in 0 until dir.entryCount) {
+                val slot = dir.entryTableOff + entryIdx * 12
+                val pathId = readIntBE(bytes, slot)
+                val fromClassCode = readIntBE(bytes, slot + 4)
+                if (fromClassCode == 0 || pathNamesClass(pathId, fromClassCode - 1)) continue
+                out.getOrPut(readString(fromClassCode - 1)) { ArrayList() }.add(readString(pathId))
+            }
+            out
+        } catch (_: Exception) {
+            null
+        }
+
+        /** Whether path string [pathId] is exactly `a/b/C.class` for class string [classId] `a.b.C`. */
+        private fun pathNamesClass(pathId: Int, classId: Int): Boolean {
+            validateStringId(pathId)
+            validateStringId(classId)
+            val path = dir.stringPoolOff + readIntBE(bytes, dir.stringOffsetsOff + pathId * 4)
+            val pathEnd = dir.stringPoolOff + readIntBE(bytes, dir.stringOffsetsOff + (pathId + 1) * 4)
+            val name = dir.stringPoolOff + readIntBE(bytes, dir.stringOffsetsOff + classId * 4)
+            val nameLength = dir.stringPoolOff + readIntBE(bytes, dir.stringOffsetsOff + (classId + 1) * 4) - name
+            if (pathEnd - path != nameLength + CLASS_SUFFIX.size) return false
+            for (i in 0 until nameLength) {
+                val b = bytes[name + i]
+                val expected = if (b == '.'.code.toByte()) '/'.code.toByte() else b
+                if (bytes[path + i] != expected) return false
+            }
+            return Arrays.equals(bytes, path + nameLength, pathEnd, CLASS_SUFFIX, 0, CLASS_SUFFIX.size)
+        }
+
+        private fun binaryOf(entry: String): String = entry.removeSuffix(".class").replace('/', '.')
+
+        /**
          * Decodes only the edges targeting [targetOwners] (by `toOwner`), plus all
          * unreadable entries and (when [wantThrows] or [wantAnnotations]) any cached
          * metadata warnings and candidate entry paths for [metaTarget]. Returns `null` on
@@ -486,14 +567,21 @@ internal class EdgeCache(internal val dir: Path) {
             wantAnnotations: Boolean,
         ): TargetLookup? = try {
             val unreadable = readUnreadableList()
-            val matchedEdges = decodeEdgesForTargets(targetOwners)
+            val edgeEntryIds = IntList()
+            val matchedEdges = decodeEdgesForTargets(targetOwners, edgeEntryIds)
             val metaWarnings = if (wantThrows || wantAnnotations) readMetaWarnings() else emptyList()
             val metaCandidates = if (wantThrows || wantAnnotations) {
                 resolveMetaCandidateEntries(metaTarget, wantThrows, wantAnnotations, unreadable)
             } else {
                 emptyList()
             }
-            TargetLookup(unreadable, matchedEdges, metaWarnings, metaCandidates)
+            // readUnreadableList/readMetaWarnings keep table order, so row i is table slot i.
+            val problems = unreadable.mapIndexed { i, bad ->
+                EntryProblem(readIntBE(bytes, dir.unreadableOff + i * 8), bad.entry, bad.detail, null)
+            } + metaWarnings.mapIndexed { i, bad ->
+                EntryProblem(readIntBE(bytes, dir.metaWarningOff + i * 12), bad.entry, null, bad.warning)
+            }
+            TargetLookup(problems.sortedBy { it.entryIdx }, matchedEdges, edgeEntryIds.toArray(), metaCandidates)
         } catch (_: Exception) {
             null
         }
@@ -629,12 +717,18 @@ internal class EdgeCache(internal val dir: Path) {
             return out
         }
 
-        private fun decodeEdgesForTargets(targetOwners: Set<String>): List<MatchedEdge> {
+        /**
+         * Edges to any of [targetOwners] in live-scan order (entry, then [ReferenceEdge.compare]),
+         * with each edge's entry position in [entryIds].
+         */
+        private fun decodeEdgesForTargets(targetOwners: Set<String>, entryIds: IntList): List<MatchedEdge> {
             if (targetOwners.isEmpty() || dir.targetCount == 0) return emptyList()
             val out = ArrayList<MatchedEdge>()
             if (targetOwners.size == 1) {
                 val targetIdx = findTargetIndex(targetOwners.first().toByteArray(Charsets.UTF_8))
-                if (targetIdx >= 0) decodeBucket(targetIdx, out)
+                // One bucket is already in entry order.
+                if (targetIdx >= 0) decodeBucketWithEntryIds(targetIdx, out, entryIds)
+                return out
             } else if (targetOwners.size <= dir.targetCount / 4) {
                 val matchedBuckets = IntList(targetOwners.size)
                 for (owner in targetOwners) {
@@ -643,17 +737,40 @@ internal class EdgeCache(internal val dir: Path) {
                 }
                 matchedBuckets.sort()
                 for (i in 0 until matchedBuckets.size) {
-                    decodeBucket(matchedBuckets[i], out)
+                    decodeBucketWithEntryIds(matchedBuckets[i], out, entryIds)
                 }
             } else {
                 for (t in 0 until dir.targetCount) {
                     val strId = readIntBE(bytes, dir.targetIndexOff + t * 12)
                     if (readString(strId) in targetOwners) {
-                        decodeBucket(t, out)
+                        decodeBucketWithEntryIds(t, out, entryIds)
                     }
                 }
             }
-            return out
+            return inEntryOrder(out, entryIds)
+        }
+
+        /** Merges edges of several buckets back into live-scan order, reordering [entryIds] to match. */
+        private fun inEntryOrder(edges: List<MatchedEdge>, entryIds: IntList): List<MatchedEdge> {
+            // (entry position, bucket position) packed into one long: a primitive sort, no boxing.
+            val keys = LongArray(edges.size) { i -> (entryIds[i].toLong() shl 32) or i.toLong() }
+            keys.sort()
+            val ordered = ArrayList<MatchedEdge>(edges.size)
+            entryIds.clear()
+            for (key in keys) {
+                entryIds.add((key ushr 32).toInt())
+                ordered.add(edges[key.toInt()])
+            }
+            var start = 0
+            while (start < ordered.size) {
+                var stop = start + 1
+                while (stop < ordered.size && entryIds[stop] == entryIds[start]) stop++
+                if (stop - start > 1) {
+                    ordered.subList(start, stop).sortWith { a, b -> ReferenceEdge.compare(a.edge, b.edge) }
+                }
+                start = stop
+            }
+            return ordered
         }
 
         private fun resolveMetaCandidateEntries(
@@ -1220,6 +1337,10 @@ internal class EdgeCache(internal val dir: Path) {
 
         operator fun get(index: Int): Int = data[index]
 
+        fun clear() {
+            size = 0
+        }
+
         fun sort() {
             if (size > 1) Arrays.sort(data, 0, size)
         }
@@ -1247,28 +1368,44 @@ internal class EdgeCache(internal val dir: Path) {
 
         const val FORMAT_VERSION: Int = 2
         private val MAGIC = byteArrayOf('J'.code.toByte(), 'D'.code.toByte(), 'X'.code.toByte(), 'E'.code.toByte())
+        private val CLASS_SUFFIX = ".class".toByteArray(Charsets.US_ASCII)
         private const val TRAILER_BYTES = 8
         private const val DIR_FIELDS = 17
         private const val DIR_BYTES = DIR_FIELDS * 4
         private const val MAX_FILE_BYTES: Long = (Int.MAX_VALUE - 16).toLong()
 
         /**
-         * Hash of the class files that decide what an edge is ([ReferenceExtractor] and
-         * [ReferenceEdge]): a jdx build whose extraction differs never reads an older
-         * build's cache, without anyone remembering to bump [FORMAT_VERSION].
+         * The classes that decide what a cache file holds: the extractor and edge model, and
+         * (for stored metadata warnings) [AsmClassReader], the name and descriptor parsers
+         * that reject a class, and ASM's `ClassReader`, which rules on class versions.
+         */
+        internal val stampedClassNames: List<String> = listOf(
+            ReferenceExtractor::class.java.name,
+            ReferenceEdge::class.java.name,
+            ReferenceKind::class.java.name,
+            WarningCode::class.java.name,
+            AsmClassReader::class.java.name,
+            JvmDescriptor::class.java.name,
+            TypeName.ClassType::class.java.name,
+            "dev.jdx.core.model.TypeNameKt", // typeNameFromBinaryName
+            ClassReader::class.java.name,
+        )
+
+        /** The class-file bytes of [className], or `null` when this build does not carry them. */
+        internal fun stampedBytes(className: String): ByteArray? = runCatching {
+            EdgeCache::class.java.getResourceAsStream("/${className.replace('.', '/')}.class")?.use { it.readBytes() }
+        }.getOrNull()
+
+        /**
+         * Hash of the class files in [stampedClassNames]: a jdx build whose extraction or
+         * warnings differ never reads an older build's cache, without anyone remembering to
+         * bump [FORMAT_VERSION].
          */
         val extractorStamp: String by lazy {
-            val parts = listOf(
-                ReferenceExtractor::class.java,
-                ReferenceEdge::class.java,
-                ReferenceKind::class.java,
-                WarningCode::class.java,
-            )
             val combined = ByteArrayOutputStream()
-            for (type in parts) {
-                val resource = type.name.substringAfterLast('.') + ".class"
-                val bytes = runCatching { type.getResourceAsStream(resource)?.use { it.readBytes() } }.getOrNull()
-                combined.write((bytes?.let { ArtifactHash.sha256Hex(it) } ?: "unknown:${type.name}").toByteArray())
+            for (name in stampedClassNames) {
+                val bytes = stampedBytes(name)
+                combined.write((bytes?.let { ArtifactHash.sha256Hex(it) } ?: "unknown:$name").toByteArray())
             }
             ArtifactHash.shortHashHex(combined.toByteArray())
         }

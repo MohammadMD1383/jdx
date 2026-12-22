@@ -67,14 +67,18 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
   `<cache-dir>/index/edges/`; keyed by jar real path + MR feature, nested jar chain +
   content stamp, class dir real path + listing hash, or `java.home` + runtime version
   for `jrt:/`; invalidated by size/mtime + format (`FORMAT_VERSION = 2`) + a hash of
-  the extractor's class bytes, CRC32 + section-directory checked before use, with
+  every class that decides edges or stored warnings (`stampedClassNames`: extractor,
+  `AsmClassReader`, name/descriptor parsers, ASM's `ClassReader` — add new ones there), CRC32 + section-directory checked before use, with
   decode-before-visit validation so any cache failure falls back to the live scan.
   Format v2 stores a random-access UTF-8 string pool, a sorted `toOwner` target index
   pointing into target-grouped edge buckets, a sorted `throws`/annotation metadata
   target index, and cached metadata warnings (`UNNAMEABLE_CLASS`/`CORRUPT_CLASS`/
   `UNSUPPORTED_CLASS_VERSION`). `usages` and `samples` query `EdgeCache.lookupTargets`
   (member `usages` widens `targetOwners` via `SupertypeCache` for #212 inherited
-  call sites); `callers`/`calls` query `CallEdgeIndex` backed by `EdgeCache.openOrBuild`
+  call sites, and keeps owners that cannot be loaded — or have such a supertype — because
+  the live scan warns about them); hits arrive in class entry order with warnings
+  interleaved, since visiting an edge may itself warn. An entry path is not always the
+  class's name: `calls` finds bodies by `fromClass` (`entriesNotNamedByPath`). `callers`/`calls` query `CallEdgeIndex` backed by `EdgeCache.openOrBuild`
   (`edgeCacheOverride` is the test seam). `JrtArtifact` caches the running JVM's
   immutable `jrt:/modules` class listing once per process.
   `refs/PropertiesLiteralExtractor` — `.properties` key/value pairs for the

@@ -1,5 +1,6 @@
 package dev.jdx.index.service
 
+import dev.jdx.core.model.WarningCode
 import dev.jdx.index.artifact.ArtifactTestJars
 import dev.jdx.index.asm.buildClass
 import dev.jdx.index.refs.EdgeCache
@@ -7,6 +8,7 @@ import dev.jdx.index.service.JdxService.RootsSpec
 import dev.jdx.index.service.JdxService.ServiceOutcome
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
@@ -306,5 +308,213 @@ class EdgeCacheDifferentialTest {
             qs.forEachIndexed { i, (label, q) -> assertSame(q(), expected[i], "cold $label") }
             qs.forEachIndexed { i, (label, q) -> assertSame(q(), expected[i], "warm $label") }
         }
+    }
+
+    /** Asserts every query answers the same cache-off, cold (its own empty cache) and warm; returns the live answers. */
+    private fun assertCacheInvisible(name: String, qs: List<Pair<String, () -> ServiceOutcome>>): List<ServiceOutcome> =
+        qs.mapIndexed { i, (label, q) ->
+            val expected = live(q)
+            withCache(tempDir.resolve("edges-$name-$i")) {
+                assertSame(q(), expected, "$name cold $label")
+                assertSame(q(), expected, "$name warm $label")
+            }
+            expected
+        }
+
+    private fun warningSubjects(outcome: ServiceOutcome, code: WarningCode): List<String?> =
+        (outcome as ServiceOutcome.UsageList).listing.warnings.filter { it.code == code }.map { it.subject }
+
+    /** Class [name] with a constructor and a `run()`; `run()` calls each `owner to method` as `()V`. */
+    private fun runner(name: String, superName: String = "java/lang/Object", vararg calls: Pair<String, String>): ByteArray =
+        buildClass(name, superName = superName) {
+            method(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null) {
+                code(Opcodes.RETURN to null)
+            }
+            method(Opcodes.ACC_PUBLIC, "run", "()V", null, null) {
+                for ((owner, member) in calls) {
+                    typeInsn(Opcodes.NEW, owner)
+                    invoke(if (member == "<init>") Opcodes.INVOKESPECIAL else Opcodes.INVOKEVIRTUAL, owner, member, "()V")
+                }
+                code(Opcodes.RETURN to null)
+            }
+        }
+
+    /** Breaks the deflate stream of [entry] in [jar], so listing it works and reading it throws. */
+    private fun makeUnreadable(jar: Path, entry: String) {
+        val bytes = Files.readAllBytes(jar)
+        val name = entry.toByteArray()
+        // First match is the local header: 30 fixed bytes, the name, the extra field, the data.
+        val nameAt = (0..bytes.size - name.size).first { at -> name.indices.all { bytes[at + it] == name[it] } }
+        val extraLength = (bytes[nameAt - 2].toInt() and 0xff) or ((bytes[nameAt - 1].toInt() and 0xff) shl 8)
+        bytes[nameAt + name.size + extraLength] = 0xff.toByte() // reserved deflate block type
+        Files.write(jar, bytes)
+    }
+
+    @Test
+    fun `constructor usages warn about unnameable inlined classes and supertypes with the cache on`() {
+        val inlined = "p/Host\$go\$\$inlined\$map\$1"
+        val inlinedBase = "p/Host\$go\$\$inlined\$base\$1"
+        val jar = ArtifactTestJars.craftJar(
+            tempDir.resolve("inlined.jar"),
+            mapOf(
+                "p/T.class" to runner("p/T"),
+                "p/Host.class" to runner("p/Host", calls = arrayOf("p/T" to "<init>", inlined to "<init>", "p/Kid" to "<init>")),
+                "$inlined.class" to runner(inlined),
+                "$inlinedBase.class" to runner(inlinedBase),
+                "p/Kid.class" to runner("p/Kid", superName = inlinedBase),
+            ),
+        )
+        val (live) = assertCacheInvisible("inlined", listOf("p.T#<init>" to { JdxService.usages("p.T#<init>", roots(jar)) }))
+        warningSubjects(live, WarningCode.UNNAMEABLE_CLASS).toSet() shouldBe
+            setOf(inlined.replace('/', '.'), inlinedBase.replace('/', '.'))
+    }
+
+    @Test
+    fun `calls expands classes stored under a path that is not their name`() {
+        val q = runner("p/Q", calls = arrayOf("p/R" to "run"))
+        val t = runner("p/T")
+        val moved = runner("p/R", calls = arrayOf("p/T" to "run"))
+        val movedOnly = ArtifactTestJars.craftJar(
+            tempDir.resolve("moved.jar"),
+            mapOf("p/Q.class" to q, "p/T.class" to t, "classes/p/R.class" to moved),
+        )
+        val both = ArtifactTestJars.craftJar(
+            tempDir.resolve("moved-both.jar"),
+            mapOf(
+                "p/Q.class" to q,
+                "p/T.class" to t,
+                "classes/p/R.class" to moved,
+                "p/R.class" to runner("p/R", calls = arrayOf("p/T" to "<init>")),
+            ),
+        )
+        val deep = JdxService.CallOptions(depth = 3)
+        val answers = assertCacheInvisible(
+            "moved",
+            listOf(
+                "moved only" to { JdxService.calls("p.Q#run", roots(movedOnly), deep) },
+                "both copies" to { JdxService.calls("p.Q#run", roots(both), deep) },
+                "two roots" to { JdxService.calls("p.Q#run", roots(both, movedOnly), deep) },
+            ),
+        )
+        for (answer in answers) {
+            answer.exitCode shouldBe 0
+            answer.renderText(false) shouldContain "p.T#run()"
+        }
+        answers[1].renderText(false) shouldContain "p.T#<init>()"
+    }
+
+    @Test
+    fun `warnings keep class entry order when unreadable, corrupt and unnameable classes mix`() {
+        val garbage = byteArrayOf(1, 2, 3, 4)
+        val late = "p/T\$\$z"
+        val early = "p/T\$\$a"
+        val jar = ArtifactTestJars.craftJar(
+            tempDir.resolve("mixed-warnings.jar"),
+            mapOf(
+                "p/A.class" to runner("p/A", calls = arrayOf(late to "run")),
+                "p/B.class" to runner("p/B"),
+                "p/C.class" to runner("p/C", calls = arrayOf("p/Kaputt" to "run")),
+                "p/D.class" to runner("p/D", calls = arrayOf(early to "run")),
+                "p/E.class" to runner("p/E", calls = arrayOf("p/T" to "run")),
+                "p/Aa.class" to garbage,
+                "p/Kaputt.class" to garbage,
+                "p/T.class" to runner("p/T"),
+                "$early.class" to runner(early, superName = "p/T"),
+                "$late.class" to runner(late, superName = "p/T"),
+                "p/Z.class" to runner("p/Z"),
+            ),
+        )
+        makeUnreadable(jar, "p/B.class")
+        makeUnreadable(jar, "p/Z.class")
+        val (type, member) = assertCacheInvisible(
+            "mixed-warnings",
+            listOf(
+                "type" to { JdxService.usages("p.T", roots(jar)) },
+                "member" to { JdxService.usages("p.T#run", roots(jar)) },
+            ),
+        )
+        // Pins that the fixture really interleaves the kinds; a live scan reports in entry order.
+        warningSubjects(type, WarningCode.CORRUPT_CLASS) shouldBe listOf("p.Aa", "p.B", "p.Kaputt", "p.Z")
+        warningSubjects(member, WarningCode.CORRUPT_CLASS) shouldBe listOf("p.B", "p.Kaputt", "p.Z")
+        warningSubjects(member, WarningCode.UNNAMEABLE_CLASS) shouldBe listOf("p.T\$\$z", "p.T\$\$a")
+    }
+
+    @Test
+    fun `a warm member query reads no class outside the target's own subtypes`() {
+        val classes = tempDir.resolve("selective/classes")
+        val files = mapOf(
+            "p/T.class" to runner("p/T"),
+            "p/Sub.class" to runner("p/Sub", superName = "p/T"),
+            "p/Caller.class" to runner("p/Caller", calls = arrayOf("p/Sub" to "run", "p/T" to "run")),
+            // same member name on an unrelated owner: a live scan loads p.Other to rule it out
+            "p/OtherCaller.class" to runner("p/OtherCaller", calls = arrayOf("p/Other" to "run")),
+            "p/Other.class" to runner("p/Other"),
+            "p/Bystander.class" to runner("p/Bystander"),
+        )
+        for ((name, bytes) in files) {
+            val file = classes.resolve(name)
+            Files.createDirectories(file.parent)
+            Files.write(file, bytes)
+        }
+        val query = { JdxService.usages("p.T#run", roots(classes)) }
+        val expected = live(query)
+        expected.exitCode shouldBe 0
+        val dir = tempDir.resolve("edges-selective")
+        withCache(dir) { assertSame(query(), expected, "cold") }
+        // Ruin every class a selective query has no business reading, keeping its cache stamp.
+        for (name in files.keys - setOf("p/T.class", "p/Sub.class")) {
+            val file = classes.resolve(name)
+            val stamp = Files.getLastModifiedTime(file)
+            Files.write(file, ByteArray(Files.size(file).toInt()))
+            Files.setLastModifiedTime(file, stamp)
+        }
+        (live(query) == expected) shouldBe false
+        withCache(dir) { assertSame(query(), expected, "warm") }
+    }
+
+    @Test
+    fun `samples, Object members and annotated recipes answer identically cache-off, cold and warm`() {
+        fun withToString(name: String, deprecated: Boolean) = buildClass(name) {
+            if (deprecated) annotate("Ljava/lang/Deprecated;", true).visitEnd()
+            method(Opcodes.ACC_PUBLIC, "toString", "()Ljava/lang/String;", null, null) {
+                code(Opcodes.ACONST_NULL to null, Opcodes.ARETURN to null)
+            }
+        }
+        val jar = ArtifactTestJars.craftJar(
+            tempDir.resolve("shapes.jar"),
+            mapOf(
+                "java/lang/Object.class" to withToString("java/lang/Object", deprecated = false),
+                "java/lang/Deprecated.class" to buildClass(
+                    "java/lang/Deprecated",
+                    access = Opcodes.ACC_PUBLIC or Opcodes.ACC_INTERFACE or Opcodes.ACC_ABSTRACT or Opcodes.ACC_ANNOTATION,
+                    interfaces = arrayOf("java/lang/annotation/Annotation"),
+                ),
+                "q/Lib.class" to runner("q/Lib"),
+                "q/Overrides.class" to withToString("q/Overrides", deprecated = true),
+                "q/App.class" to buildClass("q/App") {
+                    method(Opcodes.ACC_PUBLIC, "go", "()V", null, null) {
+                        annotation("Ljava/lang/Deprecated;", true).visitEnd()
+                        for (owner in listOf("q/Overrides", "q/Lib", "java/lang/Object")) {
+                            typeInsn(Opcodes.NEW, owner)
+                            invoke(Opcodes.INVOKEVIRTUAL, owner, "toString", "()Ljava/lang/String;")
+                            code(Opcodes.POP to null)
+                        }
+                        typeInsn(Opcodes.NEW, "q/Lib")
+                        invoke(Opcodes.INVOKEVIRTUAL, "q/Lib", "run", "()V")
+                        code(Opcodes.RETURN to null)
+                    }
+                },
+            ),
+        )
+        val answers = assertCacheInvisible(
+            "shapes",
+            listOf(
+                "samples" to { JdxService.samples("q.Lib#run", roots(jar)) },
+                "samples type" to { JdxService.samples("q.Lib", roots(jar)) },
+                "Object#toString" to { JdxService.usages("java.lang.Object#toString", roots(jar)) },
+                "annotated deprecated" to { JdxService.annotated("deprecated", roots(jar)) },
+            ),
+        )
+        answers.map { it.exitCode } shouldBe listOf(0, 0, 0, 0)
     }
 }

@@ -3434,10 +3434,23 @@ public object JdxService {
                 (edgeKinds.isNotEmpty() || wantThrows || wantAnnotations)
             // Issue #269: for a member query, inherited call sites (issue #212) can name
             // any subtype of [binary], so widen the indexed target set with SupertypeCache.
+            // The live scan loads every owner a matching edge names, and warns when one (or
+            // a supertype) cannot be loaded; those owners stay in the set so it warns too.
+            val memberIndexes: List<EdgeCache.IndexedFile?>? =
+                if (edgeCache != null && useIndexedEdges && memberName != null && edgeKinds.isNotEmpty()) {
+                    opened.map { open ->
+                        edgeCache.keyFor(open.root, open.release)?.let { edgeCache.openOrBuild(open.root, it) }
+                    }
+                } else {
+                    null
+                }
             val indexedTargetOwners: Set<String> = when {
-                !useIndexedEdges || edgeKinds.isEmpty() -> emptySet()
-                memberName == null -> setOf(binary)
-                else -> (possibleSubtypes(binary, opened, providers) ?: emptySet()) + binary
+                memberIndexes != null -> {
+                    val unloadable = memberIndexes.map { it?.unloadableBinaries() }
+                    (possibleSubtypes(binary, opened, providers, unloadable) ?: emptySet()) + binary
+                }
+                useIndexedEdges && edgeKinds.isNotEmpty() -> setOf(binary)
+                else -> emptySet()
             }
             fun processEdge(edge: ReferenceEdge, label: String, rootIndex: Int) {
                 if (edge.toOwner != binary) {
@@ -3501,6 +3514,7 @@ public object JdxService {
                             metaTarget = binary,
                             wantThrows = wantThrows,
                             wantAnnotations = wantAnnotations,
+                            preopened = memberIndexes?.get(rootIndex),
                             visitUnreadable = { entry, detail ->
                                 val fromBinary = entryToBinary(entry)
                                 if (includeEntry(fromBinary) && reported.add(fromBinary)) {
@@ -4239,11 +4253,16 @@ public object JdxService {
      * every class that reaches [binary] through them, plus every class whose edges are
      * unknown (uncacheable root, unreadable header), which keeps its live load and warnings.
      * `null` = no pre-filter (cache off): every candidate is loaded, as before.
+     *
+     * [unloadable] (issue #269) names, per root, the classes whose header is fine but which
+     * cannot be loaded (`null` = not known for that root). They count as unknown edges, so
+     * the result also holds every class that would warn when its supertypes are walked.
      */
     private fun possibleSubtypes(
         binary: String,
         opened: List<OpenRoot>,
         providers: Map<String, List<Int>>,
+        unloadable: List<Set<String>?>? = null,
     ): Set<String>? {
         val edgeCache = activeEdgeCache() ?: return null
         val supersCache = SupertypeCache(edgeCache.dir)
@@ -4255,6 +4274,7 @@ public object JdxService {
         fun supersOf(candidate: String): List<String>? {
             val winner = providers[candidate]?.firstOrNull() ?: return emptyList()
             val table = perRoot[winner] ?: return null
+            if (unloadable != null && unloadable[winner]?.contains(candidate) != false) return null
             return if (table.containsKey(candidate)) table[candidate] else null
         }
         val memo = HashMap<String, Boolean>()
@@ -4786,7 +4806,8 @@ public object JdxService {
      * Indexed call-edge lookup across [opened] for one `callers`/`calls` query
      * (issue #269). Cacheable roots keep their verified [EdgeCache.IndexedFile]
      * open so `callers` decodes only target buckets touched by the call tree and
-     * `calls` reads only the classes actually expanded; uncacheable roots (or
+     * `calls` reads only the classes actually expanded (found by class name, which
+     * is not always the entry path); uncacheable roots (or
      * cache-off runs) index live `METHOD_CALL` edges by `toOwner`/`fromClass`.
      * Unreadable classes warn once each in root order and contribute nothing.
      */
@@ -4798,6 +4819,7 @@ public object JdxService {
         private val edgeCache = activeEdgeCache()
         private val indexedByRoot = arrayOfNulls<EdgeCache.IndexedFile>(opened.size)
         private val unreadableByRoot = arrayOfNulls<Set<String>>(opened.size)
+        private val misplacedByRoot = arrayOfNulls<Map<String, List<String>>>(opened.size)
         private val liveByToOwner = HashMap<String, MutableList<ScannedCall>>()
         private val liveByFromClass = HashMap<String, MutableList<ScannedCall>>()
         private val reported = HashSet<String>()
@@ -4905,26 +4927,46 @@ public object JdxService {
 
         private fun calleesOfOwner(owner: String): List<ScannedCall> {
             calleesCache[owner]?.let { return it }
-            val list = mutableListOf<ScannedCall>()
-            liveByFromClass[owner]?.let { list.addAll(it) }
-            val entry = owner.replace('.', '/') + ".class"
-            for (rootIndex in providers[owner].orEmpty()) {
-                if (indexedByRoot[rootIndex] == null) continue
-                if (unreadableByRoot[rootIndex]?.contains(owner) == true) continue
-                val open = opened[rootIndex]
-                val bytes = try {
-                    open.root.openClass(entry).use { it.readBytes() }
-                } catch (_: Exception) {
-                    continue
+            val ownEntry = entryForBinary(owner)
+            while (true) {
+                val list = mutableListOf<ScannedCall>()
+                liveByFromClass[owner]?.let { list.addAll(it) }
+                var fellBack = false
+                for (rootIndex in opened.indices) {
+                    val indexed = indexedByRoot[rootIndex] ?: continue
+                    val misplaced = misplacedByRoot[rootIndex] ?: indexed.entriesNotNamedByPath()
+                    if (misplaced == null) {
+                        fallbackRootToLive(rootIndex)
+                        fellBack = true
+                        break
+                    }
+                    misplacedByRoot[rootIndex] = misplaced
+                    val entries = misplaced[owner].orEmpty().toMutableList()
+                    if (rootIndex in providers[owner].orEmpty() &&
+                        unreadableByRoot[rootIndex]?.contains(owner) != true
+                    ) {
+                        entries.add(ownEntry)
+                    }
+                    for (entry in entries.sorted()) list.addAll(callsIn(opened[rootIndex], entry, owner))
                 }
-                val label = rootLabel(open, owner)
-                for (edge in ReferenceExtractor.extract(bytes)) {
-                    if (edge.kind != ReferenceKind.METHOD_CALL) continue
-                    list.add(ScannedCall(edge, label))
+                if (!fellBack) {
+                    calleesCache[owner] = list
+                    return list
                 }
             }
-            calleesCache[owner] = list
-            return list
+        }
+
+        /** The calls class [owner] makes, read from [entry]; an unreadable entry has none. */
+        private fun callsIn(open: OpenRoot, entry: String, owner: String): List<ScannedCall> {
+            val bytes = try {
+                open.root.openClass(entry).use { it.readBytes() }
+            } catch (_: Exception) {
+                return emptyList()
+            }
+            val label = rootLabel(open, entryToBinary(entry))
+            return ReferenceExtractor.extract(bytes)
+                .filter { it.kind == ReferenceKind.METHOD_CALL && it.fromClass == owner }
+                .map { ScannedCall(it, label) }
         }
     }
 
