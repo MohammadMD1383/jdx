@@ -30,21 +30,15 @@ import dev.jdx.core.model.SymbolRef
 import dev.jdx.core.model.TypeKind
 import dev.jdx.core.model.TypeName
 import dev.jdx.index.scala.ScalaDoc
-<<<<<<< HEAD
 import dev.jdx.index.scala.ScalaScanLookup
 import dev.jdx.index.scala.ScalaScanMatch
-=======
 import dev.jdx.index.scala.ScalaInheritance
->>>>>>> feat/scala-sources-351
 import dev.jdx.index.scala.ScalaSiblings
 import dev.jdx.index.scala.ScalaSourceResult
 import dev.jdx.index.scala.ScalaSourceSpan
 import dev.jdx.index.scala.ScalaSources
-<<<<<<< HEAD
 import dev.jdx.index.scala.ScalaTarget
-=======
 import dev.jdx.index.scala.ScalaViews
->>>>>>> feat/scala-sources-351
 import dev.jdx.core.model.TypeSymbolRef
 import dev.jdx.core.model.Visibility
 import dev.jdx.core.model.kotlinViewKey
