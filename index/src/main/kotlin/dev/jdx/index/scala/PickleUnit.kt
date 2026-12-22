@@ -33,7 +33,7 @@ internal class PickleUnit private constructor(private val bytes: ByteArray) : Sc
 
     private val budget = ScalaBudget()
     private var position = 0
-    private val entries: List<Entry>
+    private val table: List<Entry>
     private val symbolCache = HashMap<Int, Symbol>()
 
     init {
@@ -45,7 +45,7 @@ internal class PickleUnit private constructor(private val bytes: ByteArray) : Sc
         val count = nat(bytes.size)
         // An entry is at least two bytes, so a larger count is a lie, not a big table.
         if (count > (bytes.size - position) / 2) throw ScalaFormatException("entry count $count exceeds the data")
-        entries = List(count) {
+        table = List(count) {
             if (position >= bytes.size) throw ScalaFormatException("truncated entry table")
             val tag = bytes[position++].toInt() and 0xFF
             val length = nat(bytes.size)
@@ -58,11 +58,11 @@ internal class PickleUnit private constructor(private val bytes: ByteArray) : Sc
 
     /** Declared symbols by owner, in file order. */
     private val declarationsByOwner: Map<Int, List<Symbol>> =
-        entries.indices.filter { entries[it].tag in FIRST_SYMBOL..LAST_LOCAL_SYMBOL }.map(::symbol).groupBy { it.owner }
+        table.indices.filter { table[it].tag in FIRST_SYMBOL..LAST_LOCAL_SYMBOL }.map(::symbol).groupBy { it.owner }
 
     private val classesByInternalName: Map<String, Symbol> = buildMap {
-        for (index in entries.indices) {
-            if (entries[index].tag != CLASS_SYMBOL) continue
+        for (index in table.indices) {
+            if (table[index].tag != CLASS_SYMBOL) continue
             val symbol = symbol(index)
             internalNameOf(symbol, 0)?.let { putIfAbsent(it, symbol) }
         }
@@ -104,7 +104,7 @@ internal class PickleUnit private constructor(private val bytes: ByteArray) : Sc
     }
 
     private fun entry(index: Int): Entry =
-        entries.getOrNull(index) ?: throw ScalaFormatException("reference $index is outside the table")
+        table.getOrNull(index) ?: throw ScalaFormatException("reference $index is outside the table")
 
     /** The entry's payload as references; only for entries that hold nothing else. */
     private fun references(index: Int): List<Int> {
