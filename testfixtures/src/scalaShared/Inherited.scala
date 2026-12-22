@@ -23,3 +23,9 @@ abstract class Ints extends Container[List, Int] {
 abstract class Named[X] extends Keyed[String, List[X]]
 
 abstract class Leaf extends Named[Double]
+
+/** Two traits implement `tag`-like members; linearisation, not distance, picks the owner. */
+trait Low { def pick(low: Int): Int = low }
+trait High extends Low { override def pick(high: Int): Int = high + 1 }
+trait Side extends Low
+class Picked extends High with Side

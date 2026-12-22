@@ -59,7 +59,7 @@ class ScalaDifferentialTest {
                 val problems = mutableListOf<String>()
                 var undeclared = 0
                 var described = 0
-                for (name in corpus.internalNames.filterIndexed { index, _ -> index % 9 == 0 }) {
+                for (name in corpus.internalNames.filterIndexed { index, _ -> index % 5 == 0 }) {
                     val info = load(name.replace('/', '.')) ?: continue
                     if (info.scalaDeclaration == null || info.kind == TypeKind.INTERFACE) continue
                     val lens = ScalaInheritance(info, ::load) { ScalaViews.unitOf(it, corpus.siblings) }

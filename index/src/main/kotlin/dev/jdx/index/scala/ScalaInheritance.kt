@@ -4,8 +4,8 @@ import dev.jdx.core.model.AccessFlag
 import dev.jdx.core.model.ClassInfo
 import dev.jdx.core.model.MethodInfo
 import dev.jdx.core.model.TypeKind
-import dev.jdx.core.model.TypeName
 import dev.jdx.core.model.kotlinViewKey
+import dev.jdx.core.model.typeNameFromBinaryName
 
 /**
  * Scala views as seen from one [target] (issue #352). Two things a class's own
@@ -36,6 +36,7 @@ internal class ScalaInheritance(
 
     private val budget = ScalaBudget()
     private val declared = HashMap<String, Declared?>()
+    private val linearisations = HashMap<String, List<String>>()
 
     /** Every reachable supertype (and the target) with what its type parameters stand for. */
     private val environments: Map<String, Map<String, ScalaType>> =
@@ -61,7 +62,8 @@ internal class ScalaInheritance(
 
     /**
      * Methods of [self] that come from its traits: compiled into the class, declared
-     * only there. The nearest trait that implements the method speaks for it.
+     * only there. When several traits implement a method, Scala's linearisation says
+     * whose code it is, so that trait speaks for it.
      */
     internal fun mixedIn(binaryName: String): List<Pair<ScalaMember, MethodInfo>> =
         orElse(emptyList()) { mixedIn(declaredOf(binaryName) ?: return@orElse emptyList(), environments[binaryName].orEmpty()) }
@@ -73,8 +75,10 @@ internal class ScalaInheritance(
                 listOf(AccessFlag.STATIC, AccessFlag.SYNTHETIC, AccessFlag.BRIDGE, AccessFlag.PRIVATE).none(method.access::has)
         }
         if (undeclared.isEmpty()) return emptyList()
-        val traits = lineage(self.info.name.binaryName, environment).mapNotNull { (name, terms) ->
-            declaredOf(name)?.takeIf { it.info.kind == TypeKind.INTERFACE }?.let { it to ScalaSubstitution(terms, budget) }
+        val terms = lineage(self.info.name.binaryName, environment)
+        val traits = linearisationOf(self.info.name.binaryName).mapNotNull { name ->
+            val known = terms[name] ?: return@mapNotNull null
+            declaredOf(name)?.takeIf { it.info.kind == TypeKind.INTERFACE }?.let { it to ScalaSubstitution(known, budget) }
         }
         return undeclared.mapNotNull { method ->
             traits.firstNotNullOfOrNull { (trait, substitution) ->
@@ -90,6 +94,36 @@ internal class ScalaInheritance(
         member
     }
 
+    /**
+     * The order Scala searches [name] and its supertypes for a member: the class, then
+     * its parents from right to left, each after everything that extends it.
+     */
+    private fun linearisationOf(name: String, depth: Int = 0): List<String> {
+        linearisations[name]?.let { return it }
+        budget.spend()
+        budget.checkDepth(depth)
+        // A class that inherits from itself exists only in a broken jar; this entry ends that walk.
+        linearisations[name] = listOf(name)
+        var inherited = emptyList<String>()
+        for (parent in declaredOf(name)?.let(::parentNames).orEmpty()) {
+            inherited = linearisationOf(parent, depth + 1).filter { it !in inherited } + inherited
+        }
+        return (listOf(name) + inherited.filter { it != name }).also { linearisations[name] = it }
+    }
+
+    /**
+     * Binary names of the parents in source order. scalac leaves a parent out of the class
+     * file when another parent already implies it, so the signature's own list leads.
+     */
+    private fun parentNames(child: Declared): List<String> {
+        val compiled = listOfNotNull(child.info.superclass) + child.info.interfaces
+        val declaredParents = child.declaration.parents.filterIsInstance<ScalaType.Ref>().mapNotNull { parent ->
+            compiled.firstOrNull { ScalaErasure.fit(parent, it) == ErasureFit.MATCH }?.binaryName
+                ?: ScalaWellKnown.dealias(parent.path).takeIf { load(it) != null }
+        }
+        return (compiled.map { it.binaryName }.filter { it !in declaredParents } + declaredParents).distinct()
+    }
+
     /** Breadth-first supertypes of [start], nearest first, each with its type arguments. */
     private fun lineage(start: String, environment: Map<String, ScalaType>): Map<String, Map<String, ScalaType>> {
         val reached = LinkedHashMap<String, Map<String, ScalaType>>()
@@ -99,22 +133,22 @@ internal class ScalaInheritance(
             val name = queue.removeFirst()
             val child = declaredOf(name) ?: continue
             val substitution = ScalaSubstitution(reached.getValue(name), budget)
-            for (superName in listOfNotNull(child.info.superclass) + child.info.interfaces) {
-                if (superName.binaryName in reached) continue
+            for (superName in parentNames(child)) {
+                if (superName in reached) continue
                 val terms = argumentsOf(child, superName, substitution) ?: continue
-                reached[superName.binaryName] = terms
-                queue.add(superName.binaryName)
+                reached[superName] = terms
+                queue.add(superName)
             }
         }
         return reached
     }
 
     /** What [superName]'s type parameters are when [child] extends it, or `null` when unknown. */
-    private fun argumentsOf(child: Declared, superName: TypeName, substitution: ScalaSubstitution): Map<String, ScalaType>? {
-        val parameters = declaredOf(superName.binaryName)?.declaration?.typeParameters ?: return null
+    private fun argumentsOf(child: Declared, superName: String, substitution: ScalaSubstitution): Map<String, ScalaType>? {
+        val parameters = declaredOf(superName)?.declaration?.typeParameters ?: return null
         if (parameters.isEmpty()) return emptyMap()
         val parent = child.declaration.parents.filterIsInstance<ScalaType.Ref>()
-            .firstOrNull { ScalaErasure.fit(it, superName) == ErasureFit.MATCH } ?: return null
+            .firstOrNull { ScalaErasure.fit(it, typeNameFromBinaryName(superName)) == ErasureFit.MATCH } ?: return null
         if (parent.arguments.size != parameters.size) return null
         return try {
             parameters.zip(parent.arguments.map { substitution.type(it) }).toMap()

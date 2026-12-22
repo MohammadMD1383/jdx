@@ -66,6 +66,12 @@ class ScalaInheritanceServiceTest {
 
     @ParameterizedTest
     @ValueSource(ints = [2, 3])
+    fun `linearisation picks the trait a mixed-in method comes from`(version: Int) {
+        members("Picked", roots(version), declaredBy = "Picked") shouldContain "override def pick(high: Int): Int"
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [2, 3])
     fun `signature and outline agree on a mixed-in member`(version: Int) {
         val roots = roots(version)
         val listing = (JdxService.outline("$base.Ints", roots) as ServiceOutcome.MemberList).listing
