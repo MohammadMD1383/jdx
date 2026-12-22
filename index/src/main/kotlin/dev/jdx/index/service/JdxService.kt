@@ -1323,7 +1323,7 @@ public object JdxService {
         if (e is ReleaseUsageException) {
             return failure(3, query, e.message ?: "usage error: --release")
         }
-        return failure(6, query, "internal error: ${e.message ?: e.javaClass.simpleName}")
+        return failure(6, query, "internal error: ${e.javaClass.simpleName}: ${e.message ?: "no detail"}")
     }
 
     /** The versioned feature that supplied [binary] in [opened], or null for a base entry. */
