@@ -348,7 +348,11 @@ public class ConsumerUses(
         private const val CONSTRUCTOR_NAME: String = "<init>"
 
         /** Rules that oblige existing subtypes to implement a method they never named. */
-        private val NEW_REQUIREMENTS: Set<CompatRule> = setOf(CompatRule.INTERFACE_METHOD_ADDED, CompatRule.ABSTRACT_ADDED)
+        private val NEW_REQUIREMENTS: Set<CompatRule> = setOf(
+            CompatRule.INTERFACE_METHOD_ADDED,
+            CompatRule.ABSTRACT_METHOD_ADDED,
+            CompatRule.ABSTRACT_ADDED,
+        )
         private const val MIXIN_ANNOTATION: String = "org.spongepowered.asm.mixin.Mixin"
 
         /** `@Mixin` value class literals and `targets` strings, as binary names. */

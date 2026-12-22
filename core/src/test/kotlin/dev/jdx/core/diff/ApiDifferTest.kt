@@ -542,7 +542,7 @@ class ApiDifferTest {
     }
 
     @Test
-    fun `an abstract method added to a class is MEMBER_ADDED, not an interface requirement`() {
+    fun `an abstract method added to a class nobody can extend is MEMBER_ADDED`() {
         val old = snapshotOf("a.jar", type("com.example.Foo"))
         val new = snapshotOf(
             "b.jar",
@@ -552,6 +552,28 @@ class ApiDifferTest {
             ),
         )
         rulesBetween(old, new) shouldBe listOf(CompatRule.MEMBER_ADDED)
+    }
+
+    @Test
+    fun `an abstract method added to an extensible class breaks its subclasses`() {
+        val abstractAccess = Access.of(AccessFlag.PUBLIC, AccessFlag.ABSTRACT)
+        val constructor = method("<init>")
+        val before = snapshotOf("a.jar", type("com.example.Base", members = listOf(constructor)))
+        val after = snapshotOf(
+            "b.jar",
+            type("com.example.Base", members = listOf(constructor, method("must", access = abstractAccess))),
+        )
+        rulesBetween(before, after) shouldBe listOf(CompatRule.ABSTRACT_METHOD_ADDED)
+
+        // A private constructor means no outside subclass exists to break.
+        val closed = method("<init>", access = Access.of(AccessFlag.PRIVATE))
+        rulesBetween(
+            snapshotOf("a.jar", type("com.example.Base", members = listOf(closed))),
+            snapshotOf(
+                "b.jar",
+                type("com.example.Base", members = listOf(closed, method("must", access = abstractAccess))),
+            ),
+        ) shouldBe listOf(CompatRule.MEMBER_ADDED)
     }
 
     @Test

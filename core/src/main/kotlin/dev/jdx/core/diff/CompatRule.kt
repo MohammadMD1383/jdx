@@ -108,6 +108,13 @@ public enum class CompatRule(public val severity: DiffSeverity) {
      */
     INTERFACE_METHOD_ADDED(BREAKING),
 
+    /**
+     * An abstract method was added to a class that could already be extended. Compiled
+     * subclasses have no implementation to dispatch to (`AbstractMethodError`), exactly
+     * as with [INTERFACE_METHOD_ADDED].
+     */
+    ABSTRACT_METHOD_ADDED(BREAKING),
+
     /** An enum constant disappeared: `valueOf`, `values()` and `switch` on it all break. */
     ENUM_CONSTANT_REMOVED(BREAKING),
 

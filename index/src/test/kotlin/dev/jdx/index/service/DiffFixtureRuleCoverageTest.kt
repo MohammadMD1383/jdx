@@ -65,6 +65,7 @@ class DiffFixtureRuleCoverageTest {
         CompatRule.STATIC_TO_INSTANCE to "Api#shared()",
         CompatRule.ABSTRACT_ADDED to "Convertible becomes an interface",
         CompatRule.INTERFACE_METHOD_ADDED to "Contract#alsoRequired()",
+        CompatRule.ABSTRACT_METHOD_ADDED to "Skeleton#alsoAbstract()",
         CompatRule.ENUM_CONSTANT_REMOVED to "Signal#RED",
         CompatRule.PARAMETER_TYPE_CHANGED to "Api#retyped, Api#spread",
         CompatRule.RETURN_TYPE_CHANGED to "Api#width()",
