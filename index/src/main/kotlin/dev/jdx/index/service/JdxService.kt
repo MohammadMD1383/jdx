@@ -3496,80 +3496,168 @@ public object JdxService {
                 emptyMap()
             }
             val edgeCache = activeEdgeCache()
+            val useIndexedEdges = edgeCache != null && !wantSites &&
+                (edgeKinds.isNotEmpty() || wantThrows || wantAnnotations)
+            // Issue #269: for a member query, inherited call sites (issue #212) can name
+            // any subtype of [binary], so widen the indexed target set with SupertypeCache.
+            // The live scan loads every owner a matching edge names, and warns when one (or
+            // a supertype) cannot be loaded; those owners stay in the set so it warns too.
+            val memberIndexes: List<EdgeCache.IndexedFile?>? =
+                if (edgeCache != null && useIndexedEdges && memberName != null && edgeKinds.isNotEmpty()) {
+                    opened.map { open ->
+                        edgeCache.keyFor(open.root, open.release)?.let { edgeCache.openOrBuild(open.root, it) }
+                    }
+                } else {
+                    null
+                }
+            val indexedTargetOwners: Set<String> = when {
+                memberIndexes != null -> {
+                    val unloadable = memberIndexes.map { it?.unloadableBinaries() }
+                    (possibleSubtypes(binary, opened, providers, unloadable) ?: emptySet()) + binary
+                }
+                useIndexedEdges && edgeKinds.isNotEmpty() -> setOf(binary)
+                else -> emptySet()
+            }
+            fun processEdge(edge: ReferenceEdge, label: String, rootIndex: Int) {
+                if (edge.toOwner != binary) {
+                    // Issue #212: `sub.inheritedMember()` compiles to an
+                    // edge naming the subtype — it still resolves to
+                    // this declaration when nothing in between
+                    // redeclares it.
+                    if (memberName == null || edge.toMember != memberName) return
+                    if (!inheritedOwnerResolves(edge.toOwner, memberName, edge.toDescriptor)) return
+                }
+                if (edge.kind !in edgeKinds) return
+                if (newOnly && edge.toMember != "<init>") return
+                if (memberName != null) {
+                    if (edge.toMember != memberName) return
+                    val edgeDescriptor = edge.toDescriptor
+                    if (memberDescriptors != null) {
+                        if (edgeDescriptor == null || edgeDescriptor !in memberDescriptors) return
+                    } else if (!wantFieldEdges && edgeDescriptor != null && !edgeDescriptor.startsWith("(")) {
+                        // A return-qualified ref names a method, never a field.
+                        return
+                    }
+                }
+                pending.add(
+                    PendingUsage(
+                        hit = UsageHit(
+                            fromRef = canonicalFromRef(edge.fromClass, edge.fromMember, edge.fromDescriptor),
+                            artifact = label,
+                            kind = if (newOnly) "new" else usageKindWord(edge.kind),
+                            targetRef = edgeTargetRef(edge),
+                            file = edge.sourceFile,
+                            line = edge.line,
+                        ),
+                        fromClass = edge.fromClass,
+                        rootIndex = rootIndex,
+                    ),
+                )
+            }
             // Issue #326: [excludedOnly] re-runs the same scan over just the
             // artifacts `--exclude` dropped, so an empty answer can say the
             // target resolved and its rows sit in excluded jars.
             fun scanRoots(excludedOnly: Boolean) {
                 opened.forEachIndexed { rootIndex, open ->
-                    scanClassEdges(
-                        open,
-                        edgeCache,
-                        needEdges = edgeKinds.isNotEmpty(),
-                        needBytes = wantThrows || wantAnnotations || wantSites,
-                        include = { fromBinary ->
-                            // T-012 reports the JDK module as the artifact (e.g.
-                            // `java.base`) — per entry, since one `jrt:/` root spans
-                            // many modules.
-                            val label = rootLabel(open, fromBinary)
-                            matchesArtifactFilter(options.inArtifact, label) &&
-                                if (excludedOnly) {
-                                    options.exclude != null && matchesArtifactFilter(options.exclude, label)
-                                } else {
-                                    options.exclude == null || !matchesArtifactFilter(options.exclude, label)
-                                }
-                        },
-                        unreadable = { fromBinary, detail ->
-                            if (reported.add(fromBinary)) warnings.add(corruptClassWarning(fromBinary, open, detail))
-                        },
-                    ) { fromBinary, bytes, edges ->
+                    val includeEntry: (String) -> Boolean = { fromBinary ->
+                        // T-012 reports the JDK module as the artifact (e.g.
+                        // `java.base`) — per entry, since one `jrt:/` root spans
+                        // many modules.
                         val label = rootLabel(open, fromBinary)
-                        for (edge in edges) {
-                            if (edge.toOwner != binary) {
-                                // Issue #212: `sub.inheritedMember()` compiles to an
-                                // edge naming the subtype — it still resolves to
-                                // this declaration when nothing in between
-                                // redeclares it.
-                                if (memberName == null || edge.toMember != memberName) continue
-                                if (!inheritedOwnerResolves(edge.toOwner, memberName, edge.toDescriptor)) continue
+                        matchesArtifactFilter(options.inArtifact, label) &&
+                            if (excludedOnly) {
+                                options.exclude != null && matchesArtifactFilter(options.exclude, label)
+                            } else {
+                                options.exclude == null || !matchesArtifactFilter(options.exclude, label)
                             }
-                            if (edge.kind !in edgeKinds) continue
-                            if (newOnly && edge.toMember != "<init>") continue
-                            if (memberName != null) {
-                                if (edge.toMember != memberName) continue
-                                val edgeDescriptor = edge.toDescriptor
-                                if (memberDescriptors != null) {
-                                    if (edgeDescriptor == null || edgeDescriptor !in memberDescriptors) continue
-                                } else if (!wantFieldEdges && edgeDescriptor != null && !edgeDescriptor.startsWith("(")) {
-                                    // A return-qualified ref names a method, never a field.
-                                    continue
+                    }
+                    val key = if (useIndexedEdges) edgeCache.keyFor(open.root, open.release) else null
+                    if (useIndexedEdges && key != null) {
+                        edgeCache.lookupTargets(
+                            root = open.root,
+                            key = key,
+                            targetOwners = indexedTargetOwners,
+                            metaTarget = binary,
+                            wantThrows = wantThrows,
+                            wantAnnotations = wantAnnotations,
+                            preopened = memberIndexes?.get(rootIndex),
+                            visitUnreadable = { entry, detail ->
+                                val fromBinary = entryToBinary(entry)
+                                if (includeEntry(fromBinary) && reported.add(fromBinary)) {
+                                    warnings.add(corruptClassWarning(fromBinary, open, detail))
                                 }
+                            },
+                            visitEdge = { entry, edge ->
+                                val fromBinary = entryToBinary(entry)
+                                if (includeEntry(fromBinary)) {
+                                    processEdge(edge, rootLabel(open, fromBinary), rootIndex)
+                                }
+                            },
+                            visitMetaWarning = { entry, warning ->
+                                val fromBinary = entryToBinary(entry)
+                                if (includeEntry(fromBinary) && reported.add(fromBinary)) {
+                                    warnings.add(warning)
+                                }
+                            },
+                            visitMetaCandidate = { entry, preloadedBytes ->
+                                val fromBinary = entryToBinary(entry)
+                                if (includeEntry(fromBinary)) {
+                                    val bytes = preloadedBytes ?: try {
+                                        open.root.openClass(entry).use { it.readBytes() }
+                                    } catch (e: Exception) {
+                                        if (reported.add(fromBinary)) {
+                                            warnings.add(
+                                                corruptClassWarning(
+                                                    fromBinary,
+                                                    open,
+                                                    e.message ?: e.javaClass.simpleName,
+                                                ),
+                                            )
+                                        }
+                                        null
+                                    }
+                                    if (bytes != null) {
+                                        val label = rootLabel(open, fromBinary)
+                                        val metaHits = mutableListOf<UsageHit>()
+                                        collectMetadataUsages(
+                                            bytes, fromBinary, label, binary, wantThrows, wantAnnotations,
+                                            options.where, annotationDefaults, reported, warnings, metaHits,
+                                            whereFiltered,
+                                        )
+                                        for (hit in metaHits) pending.add(PendingUsage(hit = hit))
+                                    }
+                                }
+                            },
+                        )
+                    } else {
+                        scanClassEdges(
+                            open,
+                            cache = null,
+                            needEdges = edgeKinds.isNotEmpty(),
+                            needBytes = wantThrows || wantAnnotations || wantSites,
+                            include = includeEntry,
+                            unreadable = { fromBinary, detail ->
+                                if (reported.add(fromBinary)) warnings.add(corruptClassWarning(fromBinary, open, detail))
+                            },
+                        ) { fromBinary, bytes, edges ->
+                            val label = rootLabel(open, fromBinary)
+                            for (edge in edges) {
+                                processEdge(edge, label, rootIndex)
                             }
-                            pending.add(
-                                PendingUsage(
-                                    hit = UsageHit(
-                                        fromRef = canonicalFromRef(edge.fromClass, edge.fromMember, edge.fromDescriptor),
-                                        artifact = label,
-                                        kind = if (newOnly) "new" else usageKindWord(edge.kind),
-                                        targetRef = edgeTargetRef(edge),
-                                        file = edge.sourceFile,
-                                        line = edge.line,
-                                    ),
-                                    fromClass = edge.fromClass,
-                                    rootIndex = rootIndex,
-                                ),
-                            )
-                        }
-                        if (bytes != null) {
-                            val metaHits = mutableListOf<UsageHit>()
-                            collectMetadataUsages(
-                                bytes, fromBinary, label, binary, wantThrows, wantAnnotations,
-                                options.where, annotationDefaults, reported, warnings, metaHits,
-                                whereFiltered,
-                            )
-                            for (hit in metaHits) pending.add(PendingUsage(hit = hit))
-                            if (wantSites) {
-                                for (hit in throwSiteHits(bytes, fromBinary, label, binary)) {
-                                    pending.add(PendingUsage(hit = hit, fromClass = fromBinary, rootIndex = rootIndex))
+                            if (bytes != null) {
+                                val metaHits = mutableListOf<UsageHit>()
+                                collectMetadataUsages(
+                                    bytes, fromBinary, label, binary, wantThrows, wantAnnotations,
+                                    options.where, annotationDefaults, reported, warnings, metaHits,
+                                    whereFiltered,
+                                )
+                                for (hit in metaHits) pending.add(PendingUsage(hit = hit))
+                                if (wantSites) {
+                                    for (hit in throwSiteHits(bytes, fromBinary, label, binary)) {
+                                        pending.add(
+                                            PendingUsage(hit = hit, fromClass = fromBinary, rootIndex = rootIndex),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -4231,11 +4319,16 @@ public object JdxService {
      * every class that reaches [binary] through them, plus every class whose edges are
      * unknown (uncacheable root, unreadable header), which keeps its live load and warnings.
      * `null` = no pre-filter (cache off): every candidate is loaded, as before.
+     *
+     * [unloadable] (issue #269) names, per root, the classes whose header is fine but which
+     * cannot be loaded (`null` = not known for that root). They count as unknown edges, so
+     * the result also holds every class that would warn when its supertypes are walked.
      */
     private fun possibleSubtypes(
         binary: String,
         opened: List<OpenRoot>,
         providers: Map<String, List<Int>>,
+        unloadable: List<Set<String>?>? = null,
     ): Set<String>? {
         val edgeCache = activeEdgeCache() ?: return null
         val supersCache = SupertypeCache(edgeCache.dir)
@@ -4247,6 +4340,7 @@ public object JdxService {
         fun supersOf(candidate: String): List<String>? {
             val winner = providers[candidate]?.firstOrNull() ?: return emptyList()
             val table = perRoot[winner] ?: return null
+            if (unloadable != null && unloadable[winner]?.contains(candidate) != false) return null
             return if (table.containsKey(candidate)) table[candidate] else null
         }
         val memo = HashMap<String, Boolean>()
@@ -4677,7 +4771,7 @@ public object JdxService {
             val bodyOwner = if (inheritedMethods.isNotEmpty()) inherited!!.first.name.binaryName else binary
 
             val targetArtifact = rootLabel(opened[winner], binary)
-            val scanned = scanCallEdges(opened, warnings)
+            val callIndex = CallEdgeIndex(opened, providers, warnings)
             // Direct-parent index for override expansion (issue #6): one pass
             // over every loaded class, reused for every callers level.
             val childrenOf = if (direction == CallDirection.CALLERS && !options.exact) {
@@ -4698,7 +4792,7 @@ public object JdxService {
                 )
                 expandCallers(
                     targets = rootTargets,
-                    scanned = scanned,
+                    callIndex = callIndex,
                     options = options,
                     targetArtifact = targetArtifact,
                     path = emptySet(),
@@ -4710,7 +4804,7 @@ public object JdxService {
             } else {
                 expandCallees(
                     seeds = rootMethods.map { ExactMethod(bodyOwner, ref.name, it.descriptor.descriptor) },
-                    scanned = scanned,
+                    callIndex = callIndex,
                     providers = providers,
                     opened = opened,
                     options = options,
@@ -4775,18 +4869,58 @@ public object JdxService {
     )
 
     /**
-     * Extracts every `METHOD_CALL` edge in the workspace once: both tree
-     * directions walk this list in memory instead of re-reading class bytes
-     * per level. Unreadable classes warn once each and contribute nothing.
+     * Indexed call-edge lookup across [opened] for one `callers`/`calls` query
+     * (issue #269). Cacheable roots keep their verified [EdgeCache.IndexedFile]
+     * open so `callers` decodes only target buckets touched by the call tree and
+     * `calls` reads only the classes actually expanded (found by class name, which
+     * is not always the entry path); uncacheable roots (or
+     * cache-off runs) index live `METHOD_CALL` edges by `toOwner`/`fromClass`.
+     * Unreadable classes warn once each in root order and contribute nothing.
      */
-    private fun scanCallEdges(opened: List<OpenRoot>, warnings: MutableList<Warning>): List<ScannedCall> {
-        val scanned = mutableListOf<ScannedCall>()
-        val reported = mutableSetOf<String>()
-        val edgeCache = activeEdgeCache()
-        for (open in opened) {
+    private class CallEdgeIndex(
+        private val opened: List<OpenRoot>,
+        private val providers: Map<String, List<Int>>,
+        private val warnings: MutableList<Warning>,
+    ) {
+        private val edgeCache = activeEdgeCache()
+        private val indexedByRoot = arrayOfNulls<EdgeCache.IndexedFile>(opened.size)
+        private val unreadableByRoot = arrayOfNulls<Set<String>>(opened.size)
+        private val misplacedByRoot = arrayOfNulls<Map<String, List<String>>>(opened.size)
+        private val liveByToOwner = HashMap<String, MutableList<ScannedCall>>()
+        private val liveByFromClass = HashMap<String, MutableList<ScannedCall>>()
+        private val reported = HashSet<String>()
+        private val callersCache = HashMap<String, List<ScannedCall>>()
+        private val calleesCache = HashMap<String, List<ScannedCall>>()
+
+        init {
+            opened.forEachIndexed { rootIndex, open ->
+                val key = edgeCache?.keyFor(open.root, open.release)
+                val indexed = if (edgeCache != null && key != null) edgeCache.openOrBuild(open.root, key) else null
+                val unreadable = indexed?.unreadableEntries()
+                if (indexed != null && unreadable != null) {
+                    indexedByRoot[rootIndex] = indexed
+                    if (unreadable.isNotEmpty()) {
+                        val badSet = HashSet<String>(unreadable.size * 2)
+                        for (bad in unreadable) {
+                            val fromBinary = entryToBinary(bad.entry)
+                            badSet.add(fromBinary)
+                            if (reported.add(fromBinary)) {
+                                warnings.add(corruptClassWarning(fromBinary, open, bad.detail))
+                            }
+                        }
+                        unreadableByRoot[rootIndex] = badSet
+                    }
+                } else {
+                    scanRootLive(open, rewriteCache = indexed != null)
+                }
+            }
+        }
+
+        private fun scanRootLive(open: OpenRoot, rewriteCache: Boolean) {
+            val cacheForRewrite = if (rewriteCache) edgeCache else null
             scanClassEdges(
                 open,
-                edgeCache,
+                cache = cacheForRewrite,
                 needEdges = true,
                 needBytes = false,
                 include = { true },
@@ -4797,11 +4931,109 @@ public object JdxService {
                 val label = rootLabel(open, fromBinary)
                 for (edge in edges) {
                     if (edge.kind != ReferenceKind.METHOD_CALL) continue
-                    scanned.add(ScannedCall(edge, label))
+                    val call = ScannedCall(edge, label)
+                    liveByToOwner.getOrPut(edge.toOwner) { mutableListOf() }.add(call)
+                    liveByFromClass.getOrPut(edge.fromClass) { mutableListOf() }.add(call)
                 }
             }
         }
-        return scanned
+
+        private fun fallbackRootToLive(rootIndex: Int) {
+            indexedByRoot[rootIndex] = null
+            unreadableByRoot[rootIndex] = null
+            callersCache.clear()
+            calleesCache.clear()
+            scanRootLive(opened[rootIndex], rewriteCache = true)
+        }
+
+        fun callersOf(targetOwners: Set<String>): List<ScannedCall> {
+            if (targetOwners.isEmpty()) return emptyList()
+            val result = mutableListOf<ScannedCall>()
+            for (owner in targetOwners) {
+                result.addAll(callersOfOwner(owner))
+            }
+            return result
+        }
+
+        private fun callersOfOwner(owner: String): List<ScannedCall> {
+            callersCache[owner]?.let { return it }
+            while (true) {
+                val list = mutableListOf<ScannedCall>()
+                liveByToOwner[owner]?.let { list.addAll(it) }
+                var fellBack = false
+                for (rootIndex in opened.indices) {
+                    val indexed = indexedByRoot[rootIndex] ?: continue
+                    val matched = indexed.edgesTo(owner)
+                    if (matched == null) {
+                        fallbackRootToLive(rootIndex)
+                        fellBack = true
+                        break
+                    }
+                    val open = opened[rootIndex]
+                    for (item in matched) {
+                        if (item.edge.kind != ReferenceKind.METHOD_CALL) continue
+                        list.add(ScannedCall(item.edge, rootLabel(open, entryToBinary(item.entry))))
+                    }
+                }
+                if (!fellBack) {
+                    callersCache[owner] = list
+                    return list
+                }
+            }
+        }
+
+        fun calleesOf(fromOwners: Set<String>): List<ScannedCall> {
+            if (fromOwners.isEmpty()) return emptyList()
+            val result = mutableListOf<ScannedCall>()
+            for (owner in fromOwners) {
+                result.addAll(calleesOfOwner(owner))
+            }
+            return result
+        }
+
+        private fun calleesOfOwner(owner: String): List<ScannedCall> {
+            calleesCache[owner]?.let { return it }
+            val ownEntry = entryForBinary(owner)
+            while (true) {
+                val list = mutableListOf<ScannedCall>()
+                liveByFromClass[owner]?.let { list.addAll(it) }
+                var fellBack = false
+                for (rootIndex in opened.indices) {
+                    val indexed = indexedByRoot[rootIndex] ?: continue
+                    val misplaced = misplacedByRoot[rootIndex] ?: indexed.entriesNotNamedByPath()
+                    if (misplaced == null) {
+                        fallbackRootToLive(rootIndex)
+                        fellBack = true
+                        break
+                    }
+                    misplacedByRoot[rootIndex] = misplaced
+                    val entries = misplaced[owner].orEmpty().toMutableList()
+                    if (rootIndex in providers[owner].orEmpty() &&
+                        unreadableByRoot[rootIndex]?.contains(owner) != true
+                    ) {
+                        entries.add(ownEntry)
+                    }
+                    for (entry in entries.sorted()) list.addAll(callsIn(opened[rootIndex], entry, owner))
+                }
+                if (!fellBack) {
+                    calleesCache[owner] = list
+                    return list
+                }
+            }
+        }
+
+        /** The calls class [owner] makes, read from [entry]; an unreadable entry has none. */
+        private fun callsIn(open: OpenRoot, entry: String, owner: String): List<ScannedCall> {
+            val bytes = try {
+                open.root.openClass(entry).use { it.readBytes() }
+            } catch (_: Exception) {
+                return emptyList()
+            }
+            val label = rootLabel(open, entryToBinary(entry))
+            return ReferenceExtractor.extract(bytes)
+                .filter { it.kind == ReferenceKind.METHOD_CALL && it.fromClass == owner }
+                .map { ScannedCall(it, label) }
+        }
     }
 
     /**
@@ -4829,7 +5061,7 @@ public object JdxService {
      */
     private fun expandCallers(
         targets: Set<ExactMethod>,
-        scanned: List<ScannedCall>,
+        callIndex: CallEdgeIndex,
         options: CallOptions,
         targetArtifact: String,
         path: Set<CallNodeKey>,
@@ -4839,7 +5071,7 @@ public object JdxService {
         relatedCache: MutableMap<Triple<String, String, String?>, Set<ExactMethod>>,
     ): List<CallNode> {
         if (targets.isEmpty()) return emptyList()
-        val seeds = scanned
+        val seeds = callIndex.callersOf(targets.mapTo(HashSet()) { it.owner })
             .filter { call ->
                 val member = call.edge.toMember ?: return@filter false
                 val descriptor = call.edge.toDescriptor ?: return@filter false
@@ -4872,7 +5104,7 @@ public object JdxService {
                         )
                         expandCallers(
                             targets = childTargets,
-                            scanned = scanned,
+                            callIndex = callIndex,
                             options = options,
                             targetArtifact = targetArtifact,
                             path = path + key,
@@ -5106,7 +5338,7 @@ public object JdxService {
      */
     private fun expandCallees(
         seeds: List<ExactMethod>,
-        scanned: List<ScannedCall>,
+        callIndex: CallEdgeIndex,
         providers: Map<String, List<Int>>,
         opened: List<OpenRoot>,
         options: CallOptions,
@@ -5115,7 +5347,7 @@ public object JdxService {
         remaining: Int,
     ): List<CallNode> {
         val seedSet = seeds.toSet()
-        val groups = scanned
+        val groups = callIndex.calleesOf(seedSet.mapTo(HashSet()) { it.owner })
             .filter { call ->
                 ExactMethod(call.edge.fromClass, call.edge.fromMember, call.edge.fromDescriptor) in seedSet
             }
@@ -5142,7 +5374,7 @@ public object JdxService {
                     children = if (remaining > 1) {
                         expandCallees(
                             seeds = listOf(callee),
-                            scanned = scanned,
+                            callIndex = callIndex,
                             providers = providers,
                             opened = opened,
                             options = options,
@@ -5381,7 +5613,7 @@ public object JdxService {
             }
 
             val targetArtifact = rootLabel(opened[winner], binary)
-            val calls = scanSampleEdges(opened, warnings, options)
+            val calls = scanSampleEdges(opened, warnings, options, targetOwner = binary)
             // One example per calling method and artifact label (a class
             // provided by two roots renders once per root, mirroring
             // `usages`): multiple edges from one caller to several overloads
@@ -5513,29 +5745,54 @@ public object JdxService {
         opened: List<OpenRoot>,
         warnings: MutableList<Warning>,
         options: SampleOptions,
+        targetOwner: String,
     ): List<ScannedSample> {
         val scanned = mutableListOf<ScannedSample>()
         val reported = mutableSetOf<String>()
         val edgeCache = activeEdgeCache()
+        val targetOwners = setOf(targetOwner)
         for (open in opened) {
-            scanClassEdges(
-                open,
-                edgeCache,
-                needEdges = true,
-                needBytes = false,
-                include = { fromBinary ->
-                    val label = rootLabel(open, fromBinary)
-                    matchesArtifactFilter(options.inArtifact, label) &&
-                        (options.exclude == null || !matchesArtifactFilter(options.exclude, label))
-                },
-                unreadable = { fromBinary, detail ->
-                    if (reported.add(fromBinary)) warnings.add(corruptClassWarning(fromBinary, open, detail))
-                },
-            ) { fromBinary, _, edges ->
+            val includeEntry: (String) -> Boolean = { fromBinary ->
                 val label = rootLabel(open, fromBinary)
-                for (edge in edges) {
-                    if (edge.kind != ReferenceKind.METHOD_CALL) continue
-                    scanned.add(ScannedSample(edge, label))
+                matchesArtifactFilter(options.inArtifact, label) &&
+                    (options.exclude == null || !matchesArtifactFilter(options.exclude, label))
+            }
+            val key = edgeCache?.keyFor(open.root, open.release)
+            if (edgeCache != null && key != null) {
+                edgeCache.lookupTargets(
+                    root = open.root,
+                    key = key,
+                    targetOwners = targetOwners,
+                    visitUnreadable = { entry, detail ->
+                        val fromBinary = entryToBinary(entry)
+                        if (includeEntry(fromBinary) && reported.add(fromBinary)) {
+                            warnings.add(corruptClassWarning(fromBinary, open, detail))
+                        }
+                    },
+                    visitEdge = { entry, edge ->
+                        if (edge.kind != ReferenceKind.METHOD_CALL) return@lookupTargets
+                        val fromBinary = entryToBinary(entry)
+                        if (includeEntry(fromBinary)) {
+                            scanned.add(ScannedSample(edge, rootLabel(open, fromBinary)))
+                        }
+                    },
+                )
+            } else {
+                scanClassEdges(
+                    open,
+                    cache = null,
+                    needEdges = true,
+                    needBytes = false,
+                    include = includeEntry,
+                    unreadable = { fromBinary, detail ->
+                        if (reported.add(fromBinary)) warnings.add(corruptClassWarning(fromBinary, open, detail))
+                    },
+                ) { fromBinary, _, edges ->
+                    val label = rootLabel(open, fromBinary)
+                    for (edge in edges) {
+                        if (edge.kind != ReferenceKind.METHOD_CALL) continue
+                        scanned.add(ScannedSample(edge, label))
+                    }
                 }
             }
         }

@@ -1,12 +1,19 @@
 package dev.jdx.index.refs
 
+import dev.jdx.core.model.JvmDescriptor
 import dev.jdx.core.model.ReferenceEdge
 import dev.jdx.core.model.ReferenceKind
+import dev.jdx.core.model.TypeName
+import dev.jdx.core.model.Warning
 import dev.jdx.core.model.sortedEdges
+import dev.jdx.core.model.typeNameFromBinaryName
+import dev.jdx.index.asm.AsmClassReader
+import dev.jdx.index.asm.ClassReadResult
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.Handle
 import org.objectweb.asm.Opcodes
 import org.objectweb.asm.Type
+import org.objectweb.asm.tree.AnnotationNode
 import org.objectweb.asm.tree.ClassNode
 import org.objectweb.asm.tree.FieldInsnNode
 import org.objectweb.asm.tree.InvokeDynamicInsnNode
@@ -14,6 +21,20 @@ import org.objectweb.asm.tree.LdcInsnNode
 import org.objectweb.asm.tree.LineNumberNode
 import org.objectweb.asm.tree.MethodInsnNode
 import org.objectweb.asm.tree.TypeInsnNode
+
+/**
+ * Everything one class entry contributes to the edge cache: its [ReferenceEdge]s, the
+ * distinct binary names declared in method `throws` clauses and class/member annotations
+ * (so indexed `usages <Type>` opens only matching classes for `collectMetadataUsages`),
+ * and any metadata-read [Warning] (`CORRUPT_CLASS`, `UNSUPPORTED_CLASS_VERSION` or
+ * `UNNAMEABLE_CLASS`) that [AsmClassReader.read] produces for these bytes.
+ */
+internal data class ClassScanData(
+    val edges: List<ReferenceEdge>,
+    val throwsTypes: List<String>,
+    val annotationTypes: List<String>,
+    val metaWarning: Warning?,
+)
 
 /**
  * Extracts reference edges from class-file bytes (T-029, PROPOSAL.md §10.4 step 3).
@@ -64,6 +85,215 @@ public object ReferenceExtractor {
         } catch (_: Exception) {
             return emptyList()
         }
+        return extractEdgesFromNode(node, fromClass)
+    }
+
+    /**
+     * Single-pass extraction for [EdgeCache] (issue #269): extracts reference edges plus
+     * the distinct `throws` and annotation target types and captures the exact [Warning]
+     * from [AsmClassReader.read] whenever the class header, descriptors or annotations
+     * fail validation (`CORRUPT_CLASS`, `UNSUPPORTED_CLASS_VERSION` or `UNNAMEABLE_CLASS`).
+     * Never throws.
+     */
+    internal fun extractWithMetadata(classBytes: ByteArray, sourceHint: String): ClassScanData {
+        if (classBytes.size < 8 ||
+            !(classBytes[0] == 0xCA.toByte() && classBytes[1] == 0xFE.toByte() &&
+                classBytes[2] == 0xBA.toByte() && classBytes[3] == 0xBE.toByte())
+        ) {
+            return resolveSuspect(classBytes, sourceHint, emptyList())
+        }
+        val fromClass = try {
+            ClassReader(classBytes).className.replace('/', '.')
+        } catch (_: Exception) {
+            return resolveSuspect(classBytes, sourceHint, emptyList())
+        }
+        val node = try {
+            val parsed = ClassNode()
+            ClassReader(classBytes).accept(parsed, ClassReader.SKIP_FRAMES)
+            parsed
+        } catch (_: Exception) {
+            return resolveSuspect(classBytes, sourceHint, emptyList())
+        }
+        val edges = extractEdgesFromNode(node, fromClass)
+        val throwsSet = mutableSetOf<String>()
+        val annotationSet = mutableSetOf<String>()
+        var suspect = false
+
+        val internalName = node.name
+        if (internalName == null || !isValidClassName(internalName)) {
+            suspect = true
+        }
+        if (internalName != null && (node.access and Opcodes.ACC_INTERFACE) == 0 && internalName != "java/lang/Object") {
+            val superName = node.superName
+            if (superName != null && !isValidTypeName(superName)) suspect = true
+        }
+        for (iface in node.interfaces ?: emptyList()) {
+            if (!isValidTypeName(iface)) suspect = true
+        }
+        val outerInternal = (node.innerClasses ?: emptyList())
+            .firstOrNull { it.name == internalName }?.outerName ?: node.outerClass
+        if (outerInternal != null && !isValidClassName(outerInternal)) {
+            suspect = true
+        }
+
+        fun collectAnnotations(list: List<AnnotationNode>?) {
+            if (list == null) return
+            for (ann in list) {
+                val binary = validAnnotationBinary(ann.desc)
+                if (binary == null || !isValidAnnotationValues(ann.values)) {
+                    suspect = true
+                } else if (binary != fromClass) {
+                    annotationSet.add(binary)
+                }
+            }
+        }
+
+        collectAnnotations(node.visibleAnnotations)
+        collectAnnotations(node.invisibleAnnotations)
+
+        for (field in node.fields ?: emptyList()) {
+            val desc = field.desc
+            if (desc == null || JvmDescriptor.parse(desc) !is JvmDescriptor.Field) {
+                suspect = true
+            }
+            if (field.value != null && !isValidAnnotationValue(field.value)) {
+                suspect = true
+            }
+            collectAnnotations(field.visibleAnnotations)
+            collectAnnotations(field.invisibleAnnotations)
+        }
+
+        for (method in node.methods ?: emptyList()) {
+            val desc = method.desc
+            if (desc == null || JvmDescriptor.parse(desc) !is JvmDescriptor.Method) {
+                suspect = true
+            }
+            if (method.annotationDefault != null && !isValidAnnotationValue(method.annotationDefault)) {
+                suspect = true
+            }
+            collectAnnotations(method.visibleAnnotations)
+            collectAnnotations(method.invisibleAnnotations)
+            for (ex in method.exceptions ?: emptyList()) {
+                val binary = validTypeBinary(ex)
+                if (binary == null) {
+                    suspect = true
+                } else if (binary != fromClass) {
+                    throwsSet.add(binary)
+                }
+            }
+        }
+
+        if (suspect) {
+            return resolveSuspect(classBytes, sourceHint, edges)
+        }
+
+        return ClassScanData(
+            edges = edges,
+            throwsTypes = if (throwsSet.isEmpty()) emptyList() else throwsSet.sorted(),
+            annotationTypes = if (annotationSet.isEmpty()) emptyList() else annotationSet.sorted(),
+            metaWarning = null,
+        )
+    }
+
+    /**
+     * Only invoked for the tiny minority of classes that fail the lightweight header/descriptor
+     * checks (e.g. Kotlin `$$inlined` or corrupt/too-new classes): resolves the exact
+     * [AsmClassReader.read] outcome once at cache-build time so warm queries never re-open them.
+     */
+    private fun resolveSuspect(
+        classBytes: ByteArray,
+        sourceHint: String,
+        edges: List<ReferenceEdge>,
+    ): ClassScanData = when (val read = AsmClassReader.read(classBytes, sourceHint)) {
+        is ClassReadResult.UnsupportedVersion -> ClassScanData(
+            edges = edges,
+            throwsTypes = emptyList(),
+            annotationTypes = emptyList(),
+            metaWarning = read.warning.copy(subject = sourceHint),
+        )
+        is ClassReadResult.Corrupt -> ClassScanData(
+            edges = edges,
+            throwsTypes = emptyList(),
+            annotationTypes = emptyList(),
+            metaWarning = read.warning.copy(subject = sourceHint),
+        )
+        is ClassReadResult.Ok -> {
+            val info = read.info
+            val hostBinary = info.name.binaryName
+            val throwsTypes = info.methods
+                .flatMap { it.throwsTypes }
+                .mapNotNull { (it as? TypeName.ClassType)?.binaryName }
+                .filterTo(mutableSetOf()) { it != hostBinary }
+                .sorted()
+            val annotationTypes = buildSet {
+                for (ann in info.annotations) {
+                    (ann.type as? TypeName.ClassType)?.binaryName?.takeIf { it != hostBinary }?.let(::add)
+                }
+                for (member in info.members) {
+                    for (ann in member.annotations) {
+                        (ann.type as? TypeName.ClassType)?.binaryName?.takeIf { it != hostBinary }?.let(::add)
+                    }
+                }
+            }.sorted()
+            ClassScanData(
+                edges = edges,
+                throwsTypes = throwsTypes,
+                annotationTypes = annotationTypes,
+                metaWarning = null,
+            )
+        }
+    }
+
+    private fun isValidClassName(internalName: String): Boolean = try {
+        typeNameFromBinaryName(internalName.replace('/', '.')) is TypeName.ClassType
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun isValidTypeName(internalName: String): Boolean = try {
+        typeNameFromBinaryName(internalName.replace('/', '.'))
+        true
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun validTypeBinary(internalName: String): String? = try {
+        (typeNameFromBinaryName(internalName.replace('/', '.')) as? TypeName.ClassType)?.binaryName
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun validAnnotationBinary(descriptor: String?): String? {
+        if (descriptor == null) return null
+        return try {
+            val type = typeNameFromBinaryName(Type.getType(descriptor).className)
+            (type as? TypeName.ClassType)?.binaryName
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun isValidAnnotationValues(values: List<Any?>?): Boolean {
+        if (values == null) return true
+        var index = 0
+        while (index + 1 < values.size) {
+            if (values[index] !is String) return false
+            if (!isValidAnnotationValue(values[index + 1])) return false
+            index += 2
+        }
+        return true
+    }
+
+    private fun isValidAnnotationValue(value: Any?): Boolean = when (value) {
+        is String, is Char, is Byte, is Short, is Int, is Long, is Boolean, is Float, is Double, is Type -> true
+        is AnnotationNode -> validAnnotationBinary(value.desc) != null && isValidAnnotationValues(value.values)
+        is List<*> -> value.all { isValidAnnotationValue(it) }
+        is Array<*> -> value.size == 2 && value[0] is String && value[1] is String &&
+            runCatching { Type.getType(value[0] as String).className }.isSuccess
+        else -> false
+    }
+
+    private fun extractEdgesFromNode(node: ClassNode, fromClass: String): List<ReferenceEdge> {
         val sourceFile = node.sourceFile
         // First-wins on logical identity (no line/sourceFile): later repeats
         // of the same call/read/ref in one method keep the earliest line.
