@@ -1,0 +1,14 @@
+members of dev.jdx.groovyfix.Bird
+constructors declared on dev.jdx.groovyfix.Bird:
+  constructor public Bird()
+methods declared on dev.jdx.groovyfix.Bird:
+  method public int getAltitude()
+  method public java.lang.String callSign()
+  method public java.lang.String fly(int by = ...)
+  method public static int count()
+  method public void setAltitude(int altitude)
+fields declared on dev.jdx.groovyfix.Bird:
+  field private int dev_jdx_groovyfix_Flying__altitude
+  field private int dev_jdx_groovyfix_Flying__hidden
+warning UNRESOLVED_SUPERTYPE: supertype groovy.lang.GroovyObject is not in the workspace — members inherited from it are missing
+source: groovy-fixtures.jar (bytecode)

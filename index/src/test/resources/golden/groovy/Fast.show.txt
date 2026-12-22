@@ -1,0 +1,8 @@
+class dev.jdx.groovyfix.Fast
+  public class Fast
+  extends java.lang.Object
+  implements groovy.lang.GroovyObject
+  groovy
+  members: 1 constructor, 8 methods, 4 fields, 1 property
+source: groovy-fixtures.jar (bytecode)
+next: jdx members dev.jdx.groovyfix.Fast --inherited

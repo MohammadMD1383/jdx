@@ -172,7 +172,7 @@ jdx diff gson-2.11.0.jar gson-2.14.0.jar --fail-on breaking
 - **True Kotlin signatures** from `@Metadata`: `suspend`, properties, default arguments,
   `@JvmName` mappings — not the misleading JVM projection.
 - **True Scala signatures**, for Scala 2 and Scala 3: curried and implicit lists, by-name and
-  default parameters, givens, extensions.
+  default parameters, givens, extensions. Groovy classes fold their generated members.
 - **Javadoc/KDoc**, including documentation inherited from a supertype.
 - **`jdx samples`** — real call sites from the classpath as usage examples. Evidence instead
   of recollection.

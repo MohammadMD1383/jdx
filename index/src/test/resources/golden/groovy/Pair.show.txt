@@ -1,0 +1,8 @@
+class dev.jdx.groovyfix.Pair
+  public class Pair
+  extends java.lang.Object
+  implements groovy.lang.GroovyObject
+  groovy
+  members: 3 constructors, 8 methods, 5 fields, 2 properties
+source: groovy-fixtures.jar (bytecode)
+next: jdx members dev.jdx.groovyfix.Pair --inherited

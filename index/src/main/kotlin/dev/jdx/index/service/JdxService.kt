@@ -7227,7 +7227,7 @@ public object JdxService {
                 target,
                 memberRef,
                 jvmView = options.view == MemberView.JVM,
-                foldScalaAccessors = true,
+                foldAccessors = true,
             )
                 .filter { match -> options.includeSynthetic || !isSyntheticMember(match) }
             if (bytecodeMatches.isEmpty()) {
@@ -9827,10 +9827,10 @@ public object JdxService {
         // `--view jvm` (T-037): JVM-exact matching only — no property alias,
         // no Kotlin declaration-name aliases (true `javap` parity).
         jvmView: Boolean = false,
-        // Scala (issue #30): report a `val`/`var` as the property it is instead of
-        // its accessor method. Only `signature` wants that; every other command
-        // needs the method, whose name the property shares.
-        foldScalaAccessors: Boolean = false,
+        // Scala and Groovy (issue #30): report a `val`/`var` as the property it is instead of
+        // the accessor or field. Only `signature` wants that; every other command
+        // needs the member that exists in the class file.
+        foldAccessors: Boolean = false,
     ): List<BytecodeMember> {
         if (ref.name == "<clinit>") return emptyList()
         val scalaView = target.isScala && !jvmView
@@ -9844,7 +9844,10 @@ public object JdxService {
         // T-078 property alias: a bare `Owner#name` naming a folded Kotlin property
         // resolves to the property view (JVM exact first — accessors still match
         // below when the query spells `getX`; property alias second).
-        if (!jvmView && !scalaView && wanted == null && ref.returnType == null && ref.name in target.kotlinProperties) {
+        // A Groovy property folds for `signature` only: `body` wants the field behind it,
+        // which is what both the reconstruction and `javap` can show.
+        val foldsProperty = !scalaView && (!target.isGroovy || foldAccessors)
+        if (!jvmView && foldsProperty && wanted == null && ref.returnType == null && ref.name in target.kotlinProperties) {
             val view = target.kotlinProperties.getValue(ref.name)
             return listOf(BytecodeMember.Property(view))
         }
@@ -9868,7 +9871,7 @@ public object JdxService {
             methods.filter { methodMatchesParams(it, wanted, views) }
                 .map { BytecodeMember.Method(it) }
         }
-        val all = methodCandidates.map { if (scalaView && foldScalaAccessors) foldScalaAccessor(target, it) else it } + fields
+        val all = methodCandidates.map { if (scalaView && foldAccessors) foldScalaAccessor(target, it) else it } + fields
         val returnType = ref.returnType
         if (wanted != null && returnType != null && all.size > 1) {
             val wantKey = bodyTypeKey(returnType)

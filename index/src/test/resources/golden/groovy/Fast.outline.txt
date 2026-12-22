@@ -1,0 +1,10 @@
+members of dev.jdx.groovyfix.Fast
+constructors declared on dev.jdx.groovyfix.Fast:
+  constructor public Fast()
+methods declared on dev.jdx.groovyfix.Fast:
+  method public groovy.lang.Closure<java.lang.Integer> twice()
+  method public int sum(java.util.List<java.lang.Integer> xs)
+properties declared on dev.jdx.groovyfix.Fast:
+  property int total
+warning UNRESOLVED_SUPERTYPE: supertype groovy.lang.GroovyObject is not in the workspace — members inherited from it are missing
+source: groovy-fixtures.jar (bytecode)
