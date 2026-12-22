@@ -181,6 +181,26 @@ class EdgeCacheGcTest {
     }
 
     @Test
+    fun `a supers file of another extractor is swept`() {
+        val key = EdgeCache.Key("jar\n/nowhere.jar\n21", 1, 1)
+        val body = java.io.ByteArrayOutputStream().also { buf ->
+            java.io.DataOutputStream(buf).use { out ->
+                out.writeInt(0x4A445853)
+                out.writeInt(SupertypeCache.FORMAT_VERSION)
+                out.writeUTF(key.identity)
+                out.writeUTF("another build")
+                out.writeLong(key.size)
+                out.writeLong(key.mtime)
+                out.writeInt(0)
+            }
+        }.toByteArray()
+        val file = SupertypeCache(edgesDir).fileFor(key)
+        Files.createDirectories(edgesDir)
+        Files.write(file, withCrc(body))
+        gc().edgeFiles.deleted shouldBe listOf(EdgeFileDeleted(file.fileName.toString(), "other jdx extractor"))
+    }
+
+    @Test
     fun `cache clear removes supers files with the edge files`() {
         val supers = cachedSupers(jar("a.jar"))
         val edges = cached(jar("b.jar"))
