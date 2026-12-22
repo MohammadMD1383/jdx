@@ -529,7 +529,9 @@ internal fun narrowKotlinBySignature(
     val wanted = ref.parameterTypes ?: return candidates
     val arityKept = candidates.filter { passesKotlinArity(it, wanted.size) }
     if (arityKept.size <= 1) return arityKept.filter { kotlinParamsMatch(it, wanted) }
-    val paramsKept = arityKept.filter { kotlinParamsMatch(it, wanted) }
+    val paramsKept = preferQualified(arityKept.filter { kotlinParamsMatch(it, wanted) }) { decl ->
+        decl.matchParams().mapNotNull { it.typeText }
+    }
     if (paramsKept.isEmpty()) return emptyList()
     val returnType = ref.returnType
     if (paramsKept.size > 1 && returnType != null) {
@@ -593,7 +595,9 @@ private fun kotlinParamsMatch(decl: KotlinDecl, wanted: List<TypeName>): Boolean
         if (have.typeText == null) return@all true
         val (element, dims) = kotlinArrayShape(have.typeText)
         dims + (if (have.isVararg) 1 else 0) == arrayDimsOf(want) &&
-            kotlinTypeKey(element) == kotlinTypeKey(want.simpleName)
+            kotlinTypeKey(element) == kotlinTypeKey(want.simpleName) &&
+            // `kotlin.String` is the Kotlin name of another JVM type: only its simple name compares.
+            (element.trim().startsWith("kotlin.") || qualifierAgrees(element.trim().trimEnd('?'), want))
     }
 }
 

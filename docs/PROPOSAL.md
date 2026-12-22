@@ -284,7 +284,7 @@ param      := simpleTypeName | fqTypeName | primitiveName | param '[]' | '...'
 | `com.google.code.gson:gson:2.14.0/com.google.gson.Gson` | coordinate-scoped |
 | `Gson#toJson` | all overloads of `toJson` |
 | `Gson#toJson(Object)` | one overload, simple param names |
-| `Gson#toJson(java.lang.Object)` | one overload, fully qualified |
+| `Gson#toJson(java.lang.Object)` | one overload, fully qualified: that type only, never a namesake |
 | `Gson#toJson(Object):String` | disambiguated by return type (needed for bridge methods) |
 | `Gson#toJson(Ljava/lang/Object;)Ljava/lang/String;` | exact descriptor — never ambiguous |
 | `Gson::toJson` | `::` separator |
