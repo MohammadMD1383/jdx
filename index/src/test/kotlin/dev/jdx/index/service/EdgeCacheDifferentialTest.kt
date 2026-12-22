@@ -358,15 +358,16 @@ class EdgeCacheDifferentialTest {
             tempDir.resolve("inlined.jar"),
             mapOf(
                 "p/T.class" to runner("p/T"),
-                "p/Host.class" to runner("p/Host", calls = arrayOf("p/T" to "<init>", inlined to "<init>", "p/Kid" to "<init>")),
+                "p/Host.class" to runner("p/Host", calls = arrayOf("p/T" to "<init>", inlined to "<init>", "p/Grandkid" to "<init>")),
                 "$inlined.class" to runner(inlined),
                 "$inlinedBase.class" to runner(inlinedBase),
+                // An unnameable superclass makes p.Kid unloadable; p.Grandkid loads, and warns on the way up.
                 "p/Kid.class" to runner("p/Kid", superName = inlinedBase),
+                "p/Grandkid.class" to runner("p/Grandkid", superName = "p/Kid"),
             ),
         )
         val (live) = assertCacheInvisible("inlined", listOf("p.T#<init>" to { JdxService.usages("p.T#<init>", roots(jar)) }))
-        warningSubjects(live, WarningCode.UNNAMEABLE_CLASS).toSet() shouldBe
-            setOf(inlined.replace('/', '.'), inlinedBase.replace('/', '.'))
+        warningSubjects(live, WarningCode.UNNAMEABLE_CLASS).toSet() shouldBe setOf(inlined.replace('/', '.'), "p.Kid")
     }
 
     @Test
