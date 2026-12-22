@@ -62,14 +62,21 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
   each `athrow` / value `return` operand back through locals, `dup`/`dup_x1`
   and `checkcast` to its producer; memoised, depth- and step-bounded, cycles read
   `unknown`; analyser failures become a `CORRUPT_CLASS` warning, never a throw.
-  `refs/EdgeCache` (issue #225, slice 1 of #5) — opt-in (`JDX_INDEX_CACHE=1`)
-  per-artifact file of `ReferenceExtractor` output under `<cache-dir>/index/edges/`;
-  keyed by jar real path + MR feature (or `java.home` + runtime version for `jrt:/`),
-  invalidated by size/mtime + format + a hash of the extractor's class bytes, CRC
-  checked before use; any cache failure falls back to the live scan.
-  `JdxService.scanClassEdges` is the one loop `usages`/`callers`/`calls`/`samples`
-  read through (`edgeCacheOverride` is the test seam). Class dirs and nested jars
-  are never cached.
+  `refs/EdgeCache` (issue #225, #249, #251, indexed v2 #269) — opt-in
+  (`JDX_INDEX_CACHE=1`) per-artifact file of `ReferenceExtractor` output under
+  `<cache-dir>/index/edges/`; keyed by jar real path + MR feature, nested jar chain +
+  content stamp, class dir real path + listing hash, or `java.home` + runtime version
+  for `jrt:/`; invalidated by size/mtime + format (`FORMAT_VERSION = 2`) + a hash of
+  the extractor's class bytes, CRC32 + section-directory checked before use, with
+  decode-before-visit validation so any cache failure falls back to the live scan.
+  Format v2 stores a random-access UTF-8 string pool, a sorted `toOwner` target index
+  pointing into target-grouped edge buckets, a sorted `throws`/annotation metadata
+  target index, and cached metadata warnings (`UNNAMEABLE_CLASS`/`CORRUPT_CLASS`/
+  `UNSUPPORTED_CLASS_VERSION`). `usages` and `samples` query `EdgeCache.lookupTargets`
+  (member `usages` widens `targetOwners` via `SupertypeCache` for #212 inherited
+  call sites); `callers`/`calls` query `CallEdgeIndex` backed by `EdgeCache.openOrBuild`
+  (`edgeCacheOverride` is the test seam). `JrtArtifact` caches the running JVM's
+  immutable `jrt:/modules` class listing once per process.
   `refs/PropertiesLiteralExtractor` — `.properties` key/value pairs for the
   same command (UTF-8 then ISO-8859-1; binary skipped; `prop path#key` hits).
 - `store/` — `IndexStore` interface + `sqlite/SqliteIndexStore` (WAL, single global

@@ -29,19 +29,21 @@ public class JrtArtifact private constructor(
     envJavaHome: Path?,
 ) : ArtifactRoot {
 
-    private val moduleByPath: Map<String, String>
+    private val listing: JrtListing = jrtListing()
+
+    private val moduleByPath: Map<String, String> get() = listing.moduleByPath
 
     /**
      * JDK modules that ship a `module-info.class`, as `<module>/module-info.class`
      * paths (issue #25 module-info slice). Sorted for determinism.
      */
-    private val moduleInfos: List<String>
+    private val moduleInfos: List<String> get() = listing.moduleInfos
 
     override val displayName: String = "jrt:/"
 
     override val kind: ArtifactKind = ArtifactKind.JRT
 
-    override val warnings: List<Warning>
+    override val warnings: List<Warning> get() = listing.warnings
 
     /** `$home/lib/src.zip` when present, `null` when the distribution omits it. */
     public val jdkSources: Path? =
@@ -55,53 +57,7 @@ public class JrtArtifact private constructor(
     public fun openSources(): SourceRoot? =
         jdkSources?.let { runCatching { openSourceRoot(it) }.getOrNull() }
 
-    init {
-        val fileSystem = FileSystems.getFileSystem(URI.create("jrt:/"))
-        val found = mutableMapOf<String, String>()
-        val duplicates = mutableMapOf<String, MutableSet<String>>()
-        val foundInfos = mutableListOf<String>()
-        Files.newDirectoryStream(fileSystem.getPath("/modules")).use { modules ->
-            modules.sortedBy { it.fileName.toString() }.forEach { module ->
-                val moduleName = module.fileName.toString()
-                val infoPath = module.resolve("module-info.class")
-                if (Files.isRegularFile(infoPath)) {
-                    foundInfos.add("$moduleName/module-info.class")
-                }
-                Files.walk(module).use { walk ->
-                    walk.filter { Files.isRegularFile(it) }.forEach { file ->
-                        val relative = module.relativize(file).toString().replace('\\', '/')
-                        val normal = ZipSafety.normalizeEntryName(relative) ?: return@forEach
-                        if (!normal.endsWith(".class") || normal == "module-info.class") {
-                            return@forEach
-                        }
-                        val previous = found.putIfAbsent(normal, moduleName)
-                        if (previous != null && previous != moduleName) {
-                            duplicates.getOrPut(normal) { mutableSetOf(previous) }.add(moduleName)
-                        }
-                    }
-                }
-            }
-        }
-        ZipSafety.checkEntryCount(found.size + foundInfos.size, displayName)
-        moduleByPath = found.toSortedMap()
-        moduleInfos = foundInfos.sorted()
-        warnings = buildList {
-            if (duplicates.isNotEmpty()) {
-                val sample = duplicates.entries.sortedBy { it.key }.take(5)
-                    .joinToString("; ") { (path, mods) -> "$path in ${mods.sorted()}" }
-                add(
-                    Warning(
-                        code = WarningCode.DUPLICATE_FQN,
-                        message = "${duplicates.size} JDK classes are split across modules " +
-                            "(e.g. $sample); first module wins",
-                        subject = displayName,
-                    ),
-                )
-            }
-        }.sortedBy { it.code }
-    }
-
-    override fun classEntryPaths(): List<String> = moduleByPath.keys.sorted()
+    override fun classEntryPaths(): List<String> = listing.classEntries
 
     /**
      * The JDK module serving [path], or `null` when the path is not in the JDK.
@@ -152,6 +108,75 @@ public class JrtArtifact private constructor(
     override fun close(): Unit = Unit
 
     internal companion object {
+        private class JrtListing(
+            val moduleByPath: Map<String, String>,
+            val classEntries: List<String>,
+            val moduleInfos: List<String>,
+            val warnings: List<Warning>,
+        )
+
+        @Volatile
+        private var cachedListing: JrtListing? = null
+
+        /**
+         * Scans the running JVM's immutable `jrt:/modules` once per process. Failures are
+         * never cached so a transient error still surfaces cleanly on retry.
+         */
+        private fun jrtListing(): JrtListing {
+            cachedListing?.let { return it }
+            val built = scanJrt()
+            cachedListing = built
+            return built
+        }
+
+        private fun scanJrt(): JrtListing {
+            val fileSystem = FileSystems.getFileSystem(URI.create("jrt:/"))
+            val found = mutableMapOf<String, String>()
+            val duplicates = mutableMapOf<String, MutableSet<String>>()
+            val foundInfos = mutableListOf<String>()
+            Files.newDirectoryStream(fileSystem.getPath("/modules")).use { modules ->
+                modules.sortedBy { it.fileName.toString() }.forEach { module ->
+                    val moduleName = module.fileName.toString()
+                    val infoPath = module.resolve("module-info.class")
+                    if (Files.isRegularFile(infoPath)) {
+                        foundInfos.add("$moduleName/module-info.class")
+                    }
+                    Files.walk(module).use { walk ->
+                        walk.filter { Files.isRegularFile(it) }.forEach { file ->
+                            val relative = module.relativize(file).toString().replace('\\', '/')
+                            val normal = ZipSafety.normalizeEntryName(relative) ?: return@forEach
+                            if (!normal.endsWith(".class") || normal == "module-info.class") {
+                                return@forEach
+                            }
+                            val previous = found.putIfAbsent(normal, moduleName)
+                            if (previous != null && previous != moduleName) {
+                                duplicates.getOrPut(normal) { mutableSetOf(previous) }.add(moduleName)
+                            }
+                        }
+                    }
+                }
+            }
+            ZipSafety.checkEntryCount(found.size + foundInfos.size, "jrt:/")
+            val sortedMap = found.toSortedMap()
+            val sortedEntries = sortedMap.keys.toList()
+            val sortedInfos = foundInfos.sorted()
+            val warnings = buildList {
+                if (duplicates.isNotEmpty()) {
+                    val sample = duplicates.entries.sortedBy { it.key }.take(5)
+                        .joinToString("; ") { (path, mods) -> "$path in ${mods.sorted()}" }
+                    add(
+                        Warning(
+                            code = WarningCode.DUPLICATE_FQN,
+                            message = "${duplicates.size} JDK classes are split across modules " +
+                                "(e.g. $sample); first module wins",
+                            subject = "jrt:/",
+                        ),
+                    )
+                }
+            }.sortedBy { it.code }
+            return JrtListing(sortedMap, sortedEntries, sortedInfos, warnings)
+        }
+
         /** Called from [ArtifactLoader]; kept here so roots share one dispatch point. */
         internal fun open(javaHome: Path, envJavaHome: Path? = JdkLayout.envJavaHome()): JrtArtifact {
             try {

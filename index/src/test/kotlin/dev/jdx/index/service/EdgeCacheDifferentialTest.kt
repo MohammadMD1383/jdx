@@ -226,4 +226,85 @@ class EdgeCacheDifferentialTest {
             qs.forEachIndexed { i, (label, q) -> assertSame(q(), expected[i], "warm $label") }
         }
     }
+
+    @Test
+    fun `usages over throws, annotations, inherited members and unnameable classes answer identically cache-off, cold and warm`() {
+        val annoWriter = org.objectweb.asm.ClassWriter(0).apply {
+            visit(
+                Opcodes.V21,
+                Opcodes.ACC_PUBLIC or Opcodes.ACC_INTERFACE or Opcodes.ACC_ABSTRACT or Opcodes.ACC_ANNOTATION,
+                "m/Tag",
+                null,
+                "java/lang/Object",
+                arrayOf("java/lang/annotation/Annotation"),
+            )
+            visitMethod(Opcodes.ACC_PUBLIC or Opcodes.ACC_ABSTRACT, "value", "()Ljava/lang/String;", null, null).visitEnd()
+            visitEnd()
+        }
+        val exClass = buildClass("m/Boom", superName = "java/lang/Exception") {}
+        val baseClass = buildClass("m/Base") {
+            method(Opcodes.ACC_PUBLIC, "work", "()V", null, null) {
+                code(Opcodes.RETURN to null)
+            }
+        }
+        val subClass = buildClass("m/Sub", superName = "m/Base") {}
+        val callerOfInherited = buildClass("m/Client") {
+            method(Opcodes.ACC_PUBLIC, "go", "(Lm/Sub;)V", null, null) {
+                code(Opcodes.ALOAD to 1)
+                invoke(Opcodes.INVOKEVIRTUAL, "m/Sub", "work", "()V")
+                code(Opcodes.RETURN to null)
+            }
+        }
+        val throwsAndAnno = org.objectweb.asm.ClassWriter(0).apply {
+            visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "m/User", null, "java/lang/Object", null)
+            visitAnnotation("Lm/Tag;", true).apply {
+                visit("value", "ok")
+                visitEnd()
+            }
+            val m = visitMethod(Opcodes.ACC_PUBLIC, "fail", "()V", null, arrayOf("m/Boom"))
+            m.visitCode()
+            m.visitInsn(Opcodes.RETURN)
+            m.visitMaxs(0, 1)
+            m.visitEnd()
+            visitEnd()
+        }
+        val unnameable = buildClass("m/User\$\$Synthetic") {
+            method(Opcodes.ACC_PUBLIC, "x", "()V", null, null) {
+                code(Opcodes.RETURN to null)
+            }
+        }
+        val jar = ArtifactTestJars.craftJar(
+            tempDir.resolve("meta-indexed.jar"),
+            mapOf(
+                "m/Tag.class" to annoWriter.toByteArray(),
+                "m/Boom.class" to exClass,
+                "m/Base.class" to baseClass,
+                "m/Sub.class" to subClass,
+                "m/Client.class" to callerOfInherited,
+                "m/User.class" to throwsAndAnno.toByteArray(),
+                "m/User\$\$Synthetic.class" to unnameable,
+                "m/Bad.class" to byteArrayOf(1, 2, 3, 4),
+            ),
+        )
+        val r = roots(jar)
+        val qs: List<Pair<String, () -> ServiceOutcome>> = listOf(
+            "usages-boom-all" to { JdxService.usages("m.Boom", r) },
+            "usages-boom-throw" to {
+                JdxService.usages("m.Boom", r, JdxService.UsageOptions(kind = JdxService.UsageKindFilter.THROW))
+            },
+            "usages-tag-all" to { JdxService.usages("m.Tag", r) },
+            "usages-tag-anno" to {
+                JdxService.usages("m.Tag", r, JdxService.UsageOptions(kind = JdxService.UsageKindFilter.ANNOTATION))
+            },
+            "annotated-tag-where" to { JdxService.annotated("@m.Tag(value=ok)", r) },
+            "usages-inherited-member" to { JdxService.usages("m.Base#work", r) },
+            "usages-sub-inherited" to { JdxService.usages("m.Sub#work", r) },
+        )
+        val expected = qs.map { (_, q) -> live(q) }
+        val dir = tempDir.resolve("edges-meta-indexed")
+        withCache(dir) {
+            qs.forEachIndexed { i, (label, q) -> assertSame(q(), expected[i], "cold $label") }
+            qs.forEachIndexed { i, (label, q) -> assertSame(q(), expected[i], "warm $label") }
+        }
+    }
 }
