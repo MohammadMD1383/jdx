@@ -62,8 +62,43 @@ class ScalaSourcesServiceTest {
     }
 
     @Test
-    fun `scala 2 records no positions and still reconstructs`() {
-        body("Overloads#curried", roots(2)).provenance.single().origin shouldNotBe Origin.SOURCES
+    fun `scala 2 bodies come from the lexer and say so`() {
+        val roots = roots(2)
+        for ((ref, text) in listOf(
+            "Overloads#curried" to "def curried(a: Int)(b: Int)(c: => Int): Int = a + b + c",
+            "Shape\$Builder#withSize" to "def withSize(size: Int = 10): Builder = { this.size = size; this }",
+            "Shape#largest" to "rest.foldLeft(first)((a, b) => ord.max(a, b))",
+            "Shape#label" to "sealed abstract class Shape(val label: String) {",
+            "Shape#counter" to "var counter: Int = 0",
+            "Repo#::" to "def ::[B](b: B): List[B] = List(b)",
+            "Overloads#<init>" to "class Overloads(prefix: String) {",
+            "Scala2Only#intToCircle" to "implicit def intToCircle(n: Int): Circle = Circle(n.toDouble)",
+        )) {
+            val block = body(ref, roots)
+            block.renderText() shouldContain text
+            block.renderText() shouldContain "lexer output, not parsed source"
+            block.provenance.single().origin shouldBe Origin.LEXER
+        }
+        JdxService.source("$base.Repo", roots).renderText(false) shouldContain "trait Repo[F[_], +A, -K] {"
+        JdxService.doc("$base.Shape\$Builder", roots).renderText(false) shouldContain "A type that lives only inside an object."
+    }
+
+    @Test
+    fun `scala 2 overloads the lexer cannot tell apart are reconstructed, not picked`() {
+        val block = body("Overloads#put(Int)", roots(2))
+        block.provenance.single().origin shouldNotBe Origin.LEXER
+        val warning = block.warnings.single { it.code == WarningCode.SCALA_LEXER_DEGRADED }
+        warning.message shouldContain "ambiguous: 4 declarations of put with 1 parameters"
+    }
+
+    @Test
+    fun `a scala 2 file whose code has moved is refused`(@TempDir temp: Path) {
+        assumeTrue(ScalaFixtureJars.available(), "no Scala fixture corpus")
+        val jar = Files.copy(ScalaFixtureJars.jar(2).toPath(), temp.resolve("moved.jar"))
+        rewriteSources(temp.resolve("moved-sources.jar"), version = 2) { "\n\n\n$it" }
+        val block = body("Overloads#curried", RootsSpec(jarSpecs = listOf(jar.toString()), includeJdk = false))
+        block.provenance.single().origin shouldNotBe Origin.LEXER
+        block.warnings.map { it.code } shouldContain WarningCode.SCALA_LEXER_DEGRADED
     }
 
     @Test
@@ -83,7 +118,7 @@ class ScalaSourcesServiceTest {
         val undocumented = JdxService.doc("$base.Shape#area", roots)
         undocumented.exitCode shouldBe 1
         undocumented.renderText(false) shouldContain "no scaladoc comment"
-        JdxService.doc("$base.Shape", roots(2)).renderText(false) shouldContain "Scala 2 class files do not keep it"
+        JdxService.doc("$base.Shape#area", roots(2)).renderText(false) shouldContain "Scala 2 class files do not keep it"
     }
 
     @Test
@@ -107,8 +142,8 @@ class ScalaSourcesServiceTest {
         body("Overloads#curried", roots).provenance.single().origin shouldBe Origin.SOURCES
     }
 
-    private fun rewriteSources(target: Path, edit: (String) -> String) {
-        ZipFile(ScalaFixtureJars.sourcesJar(3)).use { zip ->
+    private fun rewriteSources(target: Path, version: Int = 3, edit: (String) -> String) {
+        ZipFile(ScalaFixtureJars.sourcesJar(version)).use { zip ->
             ZipOutputStream(Files.newOutputStream(target)).use { out ->
                 for (entry in zip.entries().asSequence().filter { it.name.endsWith(".scala") }) {
                     val text = zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }

@@ -50,10 +50,10 @@ public fun scanScala(text: String): ScalaScan = try {
 
 private class ScalaScanRefusal(message: String) : RuntimeException(message)
 
-private enum class Tok { ID, OPERATOR, LITERAL, OPEN, CLOSE, PUNCTUATION }
+private enum class ScalaTokenKind { ID, OPERATOR, LITERAL, OPEN, CLOSE, PUNCTUATION }
 
-private class Token(
-    val kind: Tok,
+private class ScalaToken(
+    val kind: ScalaTokenKind,
     val text: String,
     val start: Int,
     val end: Int,
@@ -67,8 +67,8 @@ private class Token(
     val doc: IntRange?,
     val isQuoted: Boolean = false,
 ) {
-    fun isWord(word: String) = kind == Tok.ID && !isQuoted && text == word
-    fun isPunctuation(sign: String) = kind != Tok.LITERAL && !isQuoted && text == sign
+    fun isWord(word: String) = kind == ScalaTokenKind.ID && !isQuoted && text == word
+    fun isPunctuation(sign: String) = kind != ScalaTokenKind.LITERAL && !isQuoted && text == sign
 }
 
 // -- lexer --------------------------------------------------------------------------
@@ -81,9 +81,9 @@ private class ScalaLexer(private val text: String) {
     private var lineHasToken = false
     private var lineStart = 0
     private var doc: IntRange? = null
-    private val out = ArrayList<Token>()
+    private val out = ArrayList<ScalaToken>()
 
-    fun tokens(): List<Token> {
+    fun tokens(): List<ScalaToken> {
         run(untilBrace = false)
         return out
     }
@@ -103,15 +103,15 @@ private class ScalaLexer(private val text: String) {
                 char == '`' -> backquoted()
                 char in "([{" -> {
                     nesting.addLast(char)
-                    emit(Tok.OPEN, at, at + 1)
+                    emit(ScalaTokenKind.OPEN, at, at + 1)
                 }
                 char in ")]}" -> {
                     if (char == '}' && untilBrace && nesting.isEmpty()) return
                     val open = nesting.removeLastOrNull() ?: refuse("unmatched '$char'")
                     if (CLOSERS.getValue(open) != char) refuse("'$open' closed by '$char'")
-                    emit(Tok.CLOSE, at, at + 1)
+                    emit(ScalaTokenKind.CLOSE, at, at + 1)
                 }
-                char in ";,." && !(char == '.' && text.getOrNull(at + 1)?.isDigit() == true) -> emit(Tok.PUNCTUATION, at, at + 1)
+                char in ";,." && !(char == '.' && text.getOrNull(at + 1)?.isDigit() == true) -> emit(ScalaTokenKind.PUNCTUATION, at, at + 1)
                 char.isDigit() || char == '.' -> number()
                 isWordStart(char) -> word()
                 isOperatorChar(char) -> operator()
@@ -132,9 +132,9 @@ private class ScalaLexer(private val text: String) {
         lineHasToken = false
     }
 
-    private fun emit(kind: Tok, start: Int, end: Int, isQuoted: Boolean = false, startLine: Int = line, name: String = text.substring(start, end)) {
+    private fun emit(kind: ScalaTokenKind, start: Int, end: Int, isQuoted: Boolean = false, startLine: Int = line, name: String = text.substring(start, end)) {
         if (!lineHasToken) indentation = start - lineStart
-        out.add(Token(kind, name, start, end, startLine, line, newlines, indentation, doc, isQuoted))
+        out.add(ScalaToken(kind, name, start, end, startLine, line, newlines, indentation, doc, isQuoted))
         lineHasToken = true
         newlines = 0
         doc = null
@@ -148,7 +148,7 @@ private class ScalaLexer(private val text: String) {
         val isFirst = !lineHasToken
         scan()
         val indentationBefore = if (isFirst) column else indentation
-        out.add(Token(Tok.LITERAL, "\"\"", from, at, startLine, line, newlines, indentationBefore, doc))
+        out.add(ScalaToken(ScalaTokenKind.LITERAL, "\"\"", from, at, startLine, line, newlines, indentationBefore, doc))
         indentation = indentationBefore
         lineHasToken = true
         newlines = 0
@@ -257,7 +257,7 @@ private class ScalaLexer(private val text: String) {
     private fun backquoted() {
         val close = text.indexOf('`', at + 1)
         if (close == -1 || '\n' in text.substring(at, close)) refuse("unterminated backquote")
-        emit(Tok.ID, at, close + 1, isQuoted = true, name = text.substring(at + 1, close))
+        emit(ScalaTokenKind.ID, at, close + 1, isQuoted = true, name = text.substring(at + 1, close))
     }
 
     private fun number() = literal {
@@ -280,7 +280,7 @@ private class ScalaLexer(private val text: String) {
             literal(start) { string(interpolated = true) }
             return
         }
-        emit(Tok.ID, start, end)
+        emit(ScalaTokenKind.ID, start, end)
     }
 
     private fun operator() {
@@ -295,7 +295,7 @@ private class ScalaLexer(private val text: String) {
         }
         var end = at
         while (end < text.length && isOperatorChar(text[end]) && !(end > start && (text.startsWith("//", end) || text.startsWith("/*", end)))) end++
-        emit(Tok.OPERATOR, start, end)
+        emit(ScalaTokenKind.OPERATOR, start, end)
     }
 
     private fun isWordStart(char: Char) = char.isLetter() || char == '_' || char == '$'
@@ -311,15 +311,15 @@ private class ScalaLexer(private val text: String) {
 
 // -- declarations --------------------------------------------------------------------
 
-private class ScalaDeclarations(private val text: String, private val tokens: List<Token>) {
+private class ScalaDeclarations(private val text: String, private val tokens: List<ScalaToken>) {
     private val out = ArrayList<ScalaDecl>()
 
     /** For each opening bracket, the index of its closing one. */
     private val closing = IntArray(tokens.size) { -1 }.also { closing ->
         val open = ArrayDeque<Int>()
         for ((index, token) in tokens.withIndex()) {
-            if (token.kind == Tok.OPEN) open.addLast(index)
-            if (token.kind == Tok.CLOSE) closing[open.removeLast()] = index
+            if (token.kind == ScalaTokenKind.OPEN) open.addLast(index)
+            if (token.kind == ScalaTokenKind.CLOSE) closing[open.removeLast()] = index
         }
     }
 
@@ -343,8 +343,8 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
                 continue
             }
             var at = first + 1
-            while (at <= statement.last && (tokens[at].kind == Tok.ID || tokens[at].isPunctuation("."))) {
-                if (tokens[at].kind == Tok.ID) path += ScalaNames.encode(tokens[at].text) + "/"
+            while (at <= statement.last && (tokens[at].kind == ScalaTokenKind.ID || tokens[at].isPunctuation("."))) {
+                if (tokens[at].kind == ScalaTokenKind.ID) path += ScalaNames.encode(tokens[at].text) + "/"
                 at++
             }
             if (at <= statement.last && tokens[at].isPunctuation("{")) {
@@ -374,7 +374,7 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
                 start = -1
             }
             if (start == -1) start = at
-            at = if (token.kind == Tok.OPEN) closing[at] + 1 else at + 1
+            at = if (token.kind == ScalaTokenKind.OPEN) closing[at] + 1 else at + 1
         }
         if (start != -1) found.add(Statement(start, to - 1))
         doubtOddLayout(found)
@@ -390,18 +390,18 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
         return canEnd(previous) && canBegin(next)
     }
 
-    private fun canEnd(token: Token): Boolean = when (token.kind) {
-        Tok.LITERAL, Tok.CLOSE -> true
-        Tok.ID -> token.isQuoted || token.text !in CANNOT_END
-        Tok.OPERATOR -> token.text !in RESERVED_OPERATORS
+    private fun canEnd(token: ScalaToken): Boolean = when (token.kind) {
+        ScalaTokenKind.LITERAL, ScalaTokenKind.CLOSE -> true
+        ScalaTokenKind.ID -> token.isQuoted || token.text !in CANNOT_END
+        ScalaTokenKind.OPERATOR -> token.text !in RESERVED_OPERATORS
         else -> false
     }
 
-    private fun canBegin(token: Token): Boolean = when (token.kind) {
-        Tok.LITERAL -> true
-        Tok.ID -> token.isQuoted || token.text !in CANNOT_BEGIN
-        Tok.OPERATOR -> token.text == "@" || token.text !in RESERVED_OPERATORS
-        Tok.OPEN -> token.text != "["
+    private fun canBegin(token: ScalaToken): Boolean = when (token.kind) {
+        ScalaTokenKind.LITERAL -> true
+        ScalaTokenKind.ID -> token.isQuoted || token.text !in CANNOT_BEGIN
+        ScalaTokenKind.OPERATOR -> token.text == "@" || token.text !in RESERVED_OPERATORS
+        ScalaTokenKind.OPEN -> token.text != "["
         else -> false
     }
 
@@ -416,7 +416,7 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
             val token = tokens[statement.first]
             if (token.newlines == 0) continue
             val isDeeper = token.indentation > margin
-            val isInfix = token.kind == Tok.OPERATOR && token.text != "@" && tokens.getOrNull(statement.first + 1)?.let { it.start > token.end } == true
+            val isInfix = token.kind == ScalaTokenKind.OPERATOR && token.text != "@" && tokens.getOrNull(statement.first + 1)?.let { it.start > token.end } == true
             if (isDeeper || isInfix) found[index - 1].doubt = "its end is not clear from the layout at line ${token.line}"
         }
     }
@@ -427,15 +427,15 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
         // Annotations: `@name`, `@a.b[T](…)`.
         while (at <= last && tokens[at].isPunctuation("@")) {
             at++
-            while (at <= last && (tokens[at].kind == Tok.ID || tokens[at].isPunctuation(".")) && !(tokens[at].kind == Tok.ID && tokens[at - 1].kind == Tok.ID)) at++
-            while (at <= last && tokens[at].kind == Tok.OPEN && !tokens[at].isPunctuation("{") && tokens[at].newlines == 0) at = closing[at] + 1
+            while (at <= last && (tokens[at].kind == ScalaTokenKind.ID || tokens[at].isPunctuation(".")) && !(tokens[at].kind == ScalaTokenKind.ID && tokens[at - 1].kind == ScalaTokenKind.ID)) at++
+            while (at <= last && tokens[at].kind == ScalaTokenKind.OPEN && !tokens[at].isPunctuation("{") && tokens[at].newlines == 0) at = closing[at] + 1
         }
         val start = at
-        while (at <= last && tokens[at].kind == Tok.ID && !tokens[at].isQuoted && tokens[at].text in MODIFIERS) {
+        while (at <= last && tokens[at].kind == ScalaTokenKind.ID && !tokens[at].isQuoted && tokens[at].text in MODIFIERS) {
             at++
             if (at <= last && tokens[at].isPunctuation("[")) at = closing[at] + 1
         }
-        if (at >= last || tokens[at].kind != Tok.ID || tokens[at].isQuoted) return
+        if (at >= last || tokens[at].kind != ScalaTokenKind.ID || tokens[at].isQuoted) return
         when (tokens[at].text) {
             "class", "trait" -> type(statement, start, at + 1, owner, isObject = false)
             "object" -> type(statement, start, at + 1, owner, isObject = true)
@@ -486,7 +486,7 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
         val braces = ArrayList<Int>()
         while (at <= statement.last) {
             if (tokens[at].isPunctuation("{")) braces.add(at)
-            at = if (tokens[at].kind == Tok.OPEN) closing[at] + 1 else at + 1
+            at = if (tokens[at].kind == ScalaTokenKind.OPEN) closing[at] + 1 else at + 1
         }
         // `extends { val early = 1 } with Base { … }`: only a brace that ends the statement is the body.
         val body = braces.lastOrNull()?.takeIf { closing[it] == statement.last } ?: return
@@ -504,15 +504,15 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
             val token = tokens[at]
             if (token.isPunctuation("=>")) return at + 1
             if (token.isPunctuation("=") || token.isPunctuation(";") || token.isPunctuation("{") && at > from) return from
-            if (token.kind == Tok.ID && !token.isQuoted && token.text in STATEMENT_WORDS) return from
-            at = if (token.kind == Tok.OPEN) closing[at] + 1 else at + 1
+            if (token.kind == ScalaTokenKind.ID && !token.isQuoted && token.text in STATEMENT_WORDS) return from
+            at = if (token.kind == ScalaTokenKind.OPEN) closing[at] + 1 else at + 1
         }
         return from
     }
 
     private fun method(statement: Statement, start: Int, nameAt: Int, owner: String) {
         val token = tokens[nameAt]
-        if (token.kind != Tok.ID && token.kind != Tok.OPERATOR) return
+        if (token.kind != ScalaTokenKind.ID && token.kind != ScalaTokenKind.OPERATOR) return
         val name = if (token.isWord("this")) "<init>" else ScalaNames.encode(token.text)
         val lists = Lists(nameAt + 1, statement.last)
         add(ScalaDeclKind.DEF, owner, listOf(name), lists.parameterCount, start, statement.last, statement)
@@ -524,11 +524,11 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
         val isTuple = tokens[from].isPunctuation("(")
         var at = if (isTuple) from + 1 else from
         val end = if (isTuple) closing[from] else statement.last + 1
-        while (at < end && (tokens[at].kind == Tok.ID || tokens[at].kind == Tok.OPERATOR)) {
+        while (at < end && (tokens[at].kind == ScalaTokenKind.ID || tokens[at].kind == ScalaTokenKind.OPERATOR)) {
             names.add(ScalaNames.encode(tokens[at].text))
             at++
             // `a: Int` inside a tuple pattern
-            if (isTuple) while (at < end && !tokens[at].isPunctuation(",")) at = if (tokens[at].kind == Tok.OPEN) return else at + 1
+            if (isTuple) while (at < end && !tokens[at].isPunctuation(",")) at = if (tokens[at].kind == ScalaTokenKind.OPEN) return else at + 1
             if (at >= end || !tokens[at].isPunctuation(",")) break
             at++
         }
@@ -542,14 +542,14 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
         var at = parameter.first
         while (at <= parameter.last && tokens[at].isPunctuation("@")) {
             at += 2
-            while (at <= parameter.last && tokens[at].kind == Tok.OPEN) at = closing[at] + 1
+            while (at <= parameter.last && tokens[at].kind == ScalaTokenKind.OPEN) at = closing[at] + 1
         }
-        while (at <= parameter.last && tokens[at].kind == Tok.ID && !tokens[at].isQuoted && tokens[at].text in PARAMETER_MODIFIERS) {
+        while (at <= parameter.last && tokens[at].kind == ScalaTokenKind.ID && !tokens[at].isQuoted && tokens[at].text in PARAMETER_MODIFIERS) {
             if (tokens.getOrNull(at + 1)?.isPunctuation(":") == true) break // a parameter called `using`
             at++
             if (at <= parameter.last && tokens[at].isPunctuation("[")) at = closing[at] + 1
         }
-        return at.takeIf { it < parameter.last && tokens[it].kind == Tok.ID && tokens[it + 1].isPunctuation(":") }
+        return at.takeIf { it < parameter.last && tokens[it].kind == ScalaTokenKind.ID && tokens[it + 1].isPunctuation(":") }
     }
 
     /** Type and term parameter lists right after a name. */
@@ -574,7 +574,7 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
                 if (tokens[at].isPunctuation("@")) at++
                 at++
                 if (at <= limit && tokens[at].isPunctuation("[")) at = closing[at] + 1
-                if (tokens[at - 1].kind == Tok.ID && tokens.getOrNull(at - 2)?.isPunctuation("@") == true &&
+                if (tokens[at - 1].kind == ScalaTokenKind.ID && tokens.getOrNull(at - 2)?.isPunctuation("@") == true &&
                     at <= limit && tokens[at].isPunctuation("(") && closing[at] < limit && tokens[closing[at] + 1].let { it.isPunctuation("(") || it.isWord("private") || it.isWord("protected") }
                 ) {
                     at = closing[at] + 1
@@ -595,7 +595,7 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
                     if (at > start) parameters.add(start until at)
                     start = at + 1
                 }
-                at = if (tokens[at].kind == Tok.OPEN) closing[at] + 1 else at + 1
+                at = if (tokens[at].kind == ScalaTokenKind.OPEN) closing[at] + 1 else at + 1
             }
             if (at > start) parameters.add(start until at)
         }
@@ -606,7 +606,7 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
             var at = open + 1
             while (at < closing[open]) {
                 if (tokens[at].isPunctuation(":") || tokens[at].isPunctuation("<%")) count++
-                at = if (tokens[at].kind == Tok.OPEN) closing[at] + 1 else at + 1
+                at = if (tokens[at].kind == ScalaTokenKind.OPEN) closing[at] + 1 else at + 1
             }
             return count
         }
