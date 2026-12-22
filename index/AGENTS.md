@@ -119,7 +119,9 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
   JVM descriptors, so a pair is made only when it is the only possible one both ways; anything
   outside the file (alias, value class) is `POSSIBLE`, never `MATCH`; all recursion spends
   `ScalaBudget`. `AsmClassReader.read` decodes only when given `ScalaSiblings`, which
-  `JdxService.Workspace` passes and whole-artifact scans do not; `isScala` and the `object`
+  `JdxService.Workspace(scalaViews = true)` passes for `show`/`members`/`outline`/`signature`/
+  `body`. Graph queries and whole-artifact scans never do: they load a different set of classes
+  with the edge cache warm, so a signature warning there would break its byte-identity rule; `isScala` and the `object`
   kind come from the class file alone. A new Scala release: bump `scala3` in the catalog,
   diff `TastyFormat.scala` for new tags, then raise `MAX_MINOR_VERSION`.
 - `usages/SourceUsages` — textual whole-word mentions (`ref` kind, file:line).

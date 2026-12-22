@@ -1519,7 +1519,7 @@ public object JdxService {
                 )
             }
 
-            val workspace = Workspace(opened, providers, warnings)
+            val workspace = Workspace(opened, providers, warnings, scalaViews = true)
             val target = workspace.load(binary)
             if (target == null) {
                 // The entry exists but its bytes cannot serve the query.
@@ -1623,6 +1623,12 @@ public object JdxService {
         private val opened: List<OpenRoot>,
         private val providers: Map<String, List<Int>>,
         private val warnings: MutableList<Warning>,
+        /**
+         * Whether to decode Scala signatures (issue #30): only for the queries that print
+         * declarations. Graph queries print none, and must not: how many classes they load
+         * depends on the edge cache, so a broken signature would warn cold and not warm.
+         */
+        private val scalaViews: Boolean = false,
     ) {
         private val cache = mutableMapOf<String, ClassInfo?>()
         private val reported = mutableSetOf<String>()
@@ -1670,7 +1676,7 @@ public object JdxService {
                     null
                 }
             }
-            return when (val read = AsmClassReader.read(bytes, hint, partResolver, scalaSiblingsOf(open))) {
+            return when (val read = AsmClassReader.read(bytes, hint, partResolver, if (scalaViews) scalaSiblingsOf(open) else null)) {
                 is ClassReadResult.Ok -> {
                     // Once per artifact: an unsupported format affects every class in it, and a
                     // class loads its supertypes too, so per-class lines would bury the answer.
@@ -7221,7 +7227,7 @@ public object JdxService {
                 )
             }
 
-            val workspace = Workspace(opened, providers, warnings)
+            val workspace = Workspace(opened, providers, warnings, scalaViews = true)
             val target = workspace.load(binary)
             if (target == null) {
                 return failure(
@@ -8291,7 +8297,7 @@ public object JdxService {
                 )
             }
 
-            val workspace = Workspace(opened, providers, warnings)
+            val workspace = Workspace(opened, providers, warnings, scalaViews = true)
             val target = workspace.load(binary)
             if (target == null) {
                 return failure(

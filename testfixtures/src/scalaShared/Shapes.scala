@@ -81,6 +81,18 @@ class Meters(val value: Double) extends AnyVal {
   def plus(other: Meters): Meters = new Meters(value + other.value)
 }
 
+/** A class whose own name is symbolic: `$bar$greater` in the class file. */
+class |>(val left: Shape) {
+  def run(): Double = left.area + Shape.Default.area
+}
+
+/** Holds an anonymous class, whose name (`Anonymous$$anon$1`) the model cannot represent. */
+object Anonymous {
+  def job(shape: Shape): Runnable = new Runnable {
+    def run(): Unit = { new |>(shape).run(); () }
+  }
+}
+
 /** A plain object: `Util.class` holds only static forwarders. */
 object Util {
   final val Limit = 42
