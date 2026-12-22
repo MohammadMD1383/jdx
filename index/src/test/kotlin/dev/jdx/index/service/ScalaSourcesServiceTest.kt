@@ -47,6 +47,8 @@ class ScalaSourcesServiceTest {
             "Shape#label" to "sealed abstract class Shape(val label: String) {",
             "Shape#counter" to "var counter: Int = 0",
             "Overloads#<init>" to "class Overloads(prefix: String) {",
+            "Annotated#<init>" to "@SerialVersionUID(1L)\nclass Annotated:",
+            "Annotated#marked" to "@inline\n  final def marked: Int = 1",
             "Scala3Only#second" to "def second: Option[A] = xs.drop(1).headOption",
             "Scala3Only\$package#topLevel" to "def topLevel(n: Int, by: Int = 2): Int = n * by",
         )) {
