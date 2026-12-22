@@ -50,6 +50,11 @@ class ScalaViewsServiceTest {
         put("int[]") shouldContain "def put(x: Array[Int]): java.lang.String"
         // The spelling the Scala view prints works too.
         put("Int") shouldBe put("int")
+        put("scala.Int") shouldBe put("int")
+        put("scala.Predef.String") shouldBe put("java.lang.String")
+        put("scala.List") shouldBe put("scala.collection.immutable.List")
+        // Another package's `List` is no namesake of it (issue #366).
+        JdxService.signature("$base.Overloads#put(java.util.List)", roots).exitCode shouldBe 1
     }
 
     @ParameterizedTest

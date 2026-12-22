@@ -41,6 +41,22 @@ class ExactOverloadsServiceTest {
                 public <T> void generic(T t) { String mark = "generic"; }
             }
         """,
+        "Names" to """
+            package a;
+            public class Names {
+                public void list(java.util.List<String> l) { String mark = "util list"; }
+                public void list(java.awt.List l) { String mark = "awt list"; }
+                public void awt(java.awt.List l) { String mark = "awt only"; }
+                public void both(int i) { String mark = "int"; }
+                public void both(Integer i) { String mark = "Integer"; }
+                public void boxed(Integer i) { String mark = "boxed"; }
+                public void array(int i) { String mark = "no array"; }
+                public void array(int[] i) { String mark = "array"; }
+                public void text(String s) { String mark = "text"; }
+                public void any(Object o) { String mark = "any"; }
+                public void entry(java.util.Map.Entry<String, String> e) { String mark = "entry"; }
+            }
+        """,
         "Base" to """
             package a;
             public class Base {
@@ -156,6 +172,39 @@ class ExactOverloadsServiceTest {
                 outcome.renderText(false) shouldContain "\"$mark\""
             }
         }
+    }
+
+    @Test
+    fun `a qualified kotlin built-in is its JVM type and no namesake`() {
+        val roots = roots()
+        val spellings = mapOf(
+            "list(kotlin.collections.List)" to "util list",
+            "list(kotlin.collections.MutableList)" to "util list",
+            "list(java.util.List)" to "util list",
+            "list(java.awt.List)" to "awt list",
+            "boxed(kotlin.Int)" to "boxed",
+            "array(kotlin.Int)" to "no array",
+            "array(kotlin.IntArray)" to "array",
+            "array(kotlin.Int[])" to "array",
+            "text(kotlin.String)" to "text",
+            "any(kotlin.Any)" to "any",
+            "entry(kotlin.collections.Map.Entry)" to "entry",
+        )
+        for ((spelling, mark) in spellings) {
+            withClue(spelling) {
+                val body = JdxService.body("a.Names#$spelling", roots)
+                body.exitCode shouldBe 0
+                body.renderText(false) shouldContain "\"$mark\""
+            }
+        }
+        JdxService.body("a.Names#awt(kotlin.collections.List)", roots).exitCode shouldBe 1
+        // `Int` or `Int?`: the ref does not say, so neither is guessed.
+        val both = JdxService.body("a.Names#both(kotlin.Int)", roots)
+        both.exitCode shouldBe 2
+        both.renderText(false) shouldContain "a.Names#both(java.lang.Integer)"
+        // The array rule for inherited members sees through the Kotlin spelling too.
+        JdxService.callers("a.Sub#put(kotlin.Int)", roots).renderText(false) shouldContain "a.Caller#plain("
+        JdxService.callers("a.Sub#put(kotlin.IntArray)", roots).renderText(false) shouldContain "a.Caller#array("
     }
 
     @Test

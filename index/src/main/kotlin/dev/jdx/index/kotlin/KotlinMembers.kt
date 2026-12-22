@@ -1,9 +1,13 @@
 package dev.jdx.index.kotlin
 
 import dev.jdx.core.model.Access
+import dev.jdx.core.model.JvmPrimitive
 import dev.jdx.core.model.KotlinMethodView
 import dev.jdx.core.model.KotlinPropertyView
+import dev.jdx.core.model.TypeName
+import dev.jdx.core.model.arrayTypeName
 import dev.jdx.core.model.kotlinViewKey
+import dev.jdx.core.model.typeNameFromBinaryName
 import kotlin.metadata.KmClass
 import kotlin.metadata.KmClassifier
 import kotlin.metadata.KmDeclarationContainer
@@ -453,4 +457,65 @@ public object KotlinMembers {
         "kotlin/collections/Iterator" to "java.util.Iterator",
         "kotlin/collections/MutableIterator" to "java.util.Iterator",
     )
+
+    /**
+     * More qualified names a Kotlin parameter can be written with, for [jvmParameterTypes]:
+     * mapped types the display table above leaves out, and the standard library's aliases.
+     */
+    private val parameterOnlyMappings: Map<String, String> = mapOf(
+        "kotlin.Annotation" to "java.lang.annotation.Annotation",
+        "kotlin.Cloneable" to "java.lang.Cloneable",
+        "kotlin.Comparable" to "java.lang.Comparable",
+        "kotlin.Enum" to "java.lang.Enum",
+        "kotlin.collections.ListIterator" to "java.util.ListIterator",
+        "kotlin.collections.MutableListIterator" to "java.util.ListIterator",
+        "kotlin.collections.Map.Entry" to "java.util.Map\$Entry",
+        "kotlin.collections.MutableMap.MutableEntry" to "java.util.Map\$Entry",
+        "kotlin.collections.ArrayList" to "java.util.ArrayList",
+        "kotlin.collections.HashMap" to "java.util.HashMap",
+        "kotlin.collections.HashSet" to "java.util.HashSet",
+        "kotlin.collections.LinkedHashMap" to "java.util.LinkedHashMap",
+        "kotlin.collections.LinkedHashSet" to "java.util.LinkedHashSet",
+        "kotlin.collections.RandomAccess" to "java.util.RandomAccess",
+        "kotlin.text.Appendable" to "java.lang.Appendable",
+        "kotlin.text.CharacterCodingException" to "java.nio.charset.CharacterCodingException",
+        "kotlin.text.StringBuilder" to "java.lang.StringBuilder",
+        "kotlin.Comparator" to "java.util.Comparator",
+        "kotlin.NoSuchElementException" to "java.util.NoSuchElementException",
+        "kotlin.ConcurrentModificationException" to "java.util.ConcurrentModificationException",
+    ) + listOf(
+        "ArithmeticException", "AssertionError", "ClassCastException", "Error", "Exception",
+        "IllegalArgumentException", "IllegalStateException", "IndexOutOfBoundsException",
+        "NullPointerException", "NumberFormatException", "RuntimeException", "UnsupportedOperationException",
+    ).associate { "kotlin.$it" to "java.lang.$it" }
+
+    /** Dotted Kotlin name to the JVM types it can compile to; exact, both ways round. */
+    private val parameterTypes: Map<String, List<TypeName>> = buildMap {
+        for ((name, jvm) in kotlinMappings.mapKeys { it.key.replace('/', '.') } + parameterOnlyMappings) {
+            val type = typeNameFromBinaryName(jvm)
+            if (type !is TypeName.PrimitiveType) {
+                put(name, listOf(type))
+            } else if (type.primitive != JvmPrimitive.VOID) {
+                // `Int` is `int`, `Int?` is `Integer`, and a ref does not keep the `?`.
+                put(name, listOf(type, typeNameFromBinaryName(boxPrimitive(jvm))))
+                put(name + "Array", listOf(arrayTypeName(type, 1)))
+            }
+        }
+    }
+
+    /** Every name [jvmParameterTypes] knows, function types aside. */
+    internal val parameterTypeNames: Set<String> get() = parameterTypes.keys
+
+    private val functionType = Regex("""kotlin\.Function(\d+)""")
+
+    /**
+     * What the qualified Kotlin type [name] (`kotlin.String`, `kotlin.collections.Map.Entry`)
+     * can be in a JVM descriptor, or nothing when it is no built-in: those names have no class
+     * file, so a ref that uses one means these types and no others.
+     */
+    public fun jvmParameterTypes(name: String): List<TypeName> =
+        parameterTypes[name]
+            ?: functionType.matchEntire(name)?.let {
+                listOf(typeNameFromBinaryName("kotlin.jvm.functions.Function${it.groupValues[1]}"))
+            }.orEmpty()
 }

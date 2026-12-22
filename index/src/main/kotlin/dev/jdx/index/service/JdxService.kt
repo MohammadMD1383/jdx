@@ -31,6 +31,7 @@ import dev.jdx.core.model.TypeKind
 import dev.jdx.core.model.TypeName
 import dev.jdx.index.scala.ScalaInheritance
 import dev.jdx.index.scala.ScalaSiblings
+import dev.jdx.index.scala.ScalaWellKnown
 import dev.jdx.index.scala.ScalaViews
 import dev.jdx.core.model.TypeSymbolRef
 import dev.jdx.core.model.Visibility
@@ -179,6 +180,7 @@ import dev.jdx.index.diff.ApiSnapshotResult
 import dev.jdx.index.diff.ArtifactSnapshots
 import dev.jdx.index.diff.ConsumerFacts
 import dev.jdx.index.diff.sortedDiffWarnings
+import dev.jdx.index.kotlin.KotlinMembers
 import dev.jdx.index.maven.MavenCoords
 import dev.jdx.index.maven.MavenResolveFn
 import dev.jdx.index.maven.MavenResolver
@@ -5286,7 +5288,7 @@ public object JdxService {
                 }
             }
             if (matches.isEmpty()) continue
-            val wanted = ref.parameterTypes
+            val wanted = writtenParameters(ref)
             if (wanted == null || matches.any { it is BytecodeMember.Method && hasSameArrays(it.info, wanted) }) {
                 return superInfo to matches
             }
@@ -9836,7 +9838,7 @@ public object JdxService {
         matches: List<BytecodeMember>,
     ): List<MemberSymbolRef> {
         val have = (matches.firstOrNull() as? BytecodeMember.Method)?.info?.descriptor?.parameters
-        val wanted = ref.parameterTypes
+        val wanted = writtenParameters(ref)
         val written = if (have == null || wanted == null || have.size < wanted.size) {
             ref
         } else {
@@ -9946,7 +9948,7 @@ public object JdxService {
     ): List<BytecodeMember> {
         if (ref.name == "<clinit>") return emptyList()
         val scalaView = target.isScala && !jvmView
-        val wanted = if (scalaView) ref.parameterTypes?.map(::erasedScalaType) else ref.parameterTypes
+        val wanted = writtenParameters(ref).let { if (scalaView) it?.map(::erasedScalaType) else it }
         if (ref.name == "<init>") {
             val ctors = target.methods.filter { it.name == "<init>" }
             if (wanted == null) return ctors.map { BytecodeMember.Method(it) }
@@ -10008,7 +10010,10 @@ public object JdxService {
         val name = (type as? TypeName.ClassType)?.takeIf { it.packageName.isEmpty() || it.packageName == "scala" }
             ?: return if (type is TypeName.ArrayType) arrayTypeName(erasedScalaType(type.elementType), type.dimensions) else type
         SCALA_PRIMITIVES[name.simpleName]?.let { return TypeName.PrimitiveType(it) }
-        return if (name.simpleName in SCALA_TOP_TYPES) TypeName.ClassType("java.lang", listOf("Object")) else type
+        if (name.simpleName in SCALA_TOP_TYPES) return TypeName.ClassType("java.lang", listOf("Object"))
+        // `scala.Predef.String` and `scala.List` are aliases with no class of their own.
+        val target = ScalaWellKnown.dealias(name.fqn)
+        return if (target == name.fqn) type else typeNameFromBinaryName(target)
     }
 
     private val SCALA_TOP_TYPES = setOf("Any", "AnyRef", "AnyVal", "Matchable")
@@ -10091,7 +10096,7 @@ public object JdxService {
         ref: MemberSymbolRef,
         workspace: Workspace,
     ): Boolean {
-        val wanted = ref.parameterTypes ?: return false
+        val wanted = writtenParameters(ref) ?: return false
         if (declared.isEmpty() || declared.any { hasSameArrays(it, wanted) }) return false
         return findInheritedMember(target, ref, workspace)?.second.orEmpty()
             .any { it is BytecodeMember.Method && hasSameArrays(it.info, wanted) }
@@ -10122,13 +10127,26 @@ public object JdxService {
     /**
      * Whether the ref's [want] names [have], array dimensions aside: a simple name names any
      * type called that, a qualified one only that type (`java.util.Date` is not
-     * `java.sql.Date`), and `Map.Entry` is qualified as far as it goes.
+     * `java.sql.Date`), and `Map.Entry` is qualified as far as it goes. A Kotlin built-in
+     * means its JVM type: `kotlin.collections.List` is `java.util.List`, not `java.awt.List`.
      */
     private fun namesType(want: TypeName, have: TypeName): Boolean {
         val wanted = elementOf(want)
         val actual = elementOf(have)
+        val builtIn = KotlinMembers.jvmParameterTypes(wanted.fqn)
+        if (builtIn.isNotEmpty()) return actual in builtIn
         if (wanted !is TypeName.ClassType || actual !is TypeName.ClassType) return wanted == actual
         return actual.fqn == wanted.fqn || actual.fqn.endsWith("." + wanted.fqn)
+    }
+
+    /** [ref]'s parameter types with `kotlin.IntArray` written as the `int[]` it is. */
+    private fun writtenParameters(ref: MemberSymbolRef): List<TypeName>? = ref.parameterTypes?.map { type ->
+        val array = KotlinMembers.jvmParameterTypes(elementOf(type).fqn).singleOrNull() as? TypeName.ArrayType
+        when {
+            array == null -> type
+            type is TypeName.ArrayType -> arrayTypeName(array, type.dimensions)
+            else -> array
+        }
     }
 
     private fun elementOf(type: TypeName): TypeName = (type as? TypeName.ArrayType)?.elementType ?: type
