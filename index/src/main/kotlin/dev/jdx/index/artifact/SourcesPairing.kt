@@ -90,7 +90,7 @@ public object SourcesPairing {
             ZipFile(binaryJar.toFile()).use { zip ->
                 zip.entries().asSequence().any { entry ->
                     val name = ZipSafety.normalizeEntryName(entry.name) ?: return@any false
-                    name.endsWith(".java") || name.endsWith(".kt")
+                    name.endsWith(".java") || name.endsWith(".kt") || name.endsWith(".scala")
                 }
             }
         } catch (_: Exception) {

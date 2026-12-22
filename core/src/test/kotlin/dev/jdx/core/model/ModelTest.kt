@@ -27,6 +27,7 @@ class ModelTest {
             "DECOMPILER_FALLBACK",
             "SCALA_SIGNATURE_UNREADABLE",
             "KOTLIN_COMPILER_UNAVAILABLE",
+            "SCALA_LEXER_DEGRADED",
         )
     }
 

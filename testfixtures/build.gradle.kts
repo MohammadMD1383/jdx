@@ -231,6 +231,9 @@ val mrJar = tasks.register<Jar>("mrJar") {
 // and real TASTy (3.x), so the soak-style tests need no network of their own.
 val scala2Compiler = configurations.create("scala2Compiler")
 val scala3Compiler = configurations.create("scala3Compiler")
+// One configuration each: in a shared one the higher version would win and hide the other.
+val scala2LibrarySources = configurations.create("scala2LibrarySources") { isTransitive = false }
+val scala3LibrarySources = configurations.create("scala3LibrarySources") { isTransitive = false }
 
 fun registerScalaJar(version: String, compiler: Configuration, mainClassName: String): TaskProvider<Jar> {
     val classesDir = layout.buildDirectory.dir("classes/scala$version")
@@ -270,9 +273,22 @@ fun registerScalaJar(version: String, compiler: Configuration, mainClassName: St
 val scala2Jar = registerScalaJar("2", scala2Compiler, "scala.tools.nsc.Main")
 val scala3Jar = registerScalaJar("3", scala3Compiler, "dotty.tools.dotc.Main")
 
+// Each jar's `-sources.jar` beside it, which is where source pairing looks (issue #351).
+val scalaSourceJars = listOf("2", "3").map { version ->
+    tasks.register<Jar>("scala${version}SourcesJar") {
+        archiveBaseName.set("scala-fixtures-$version")
+        archiveClassifier.set("sources")
+        destinationDirectory.set(layout.buildDirectory.dir("scala-fixtures"))
+        from("src/scalaShared", "src/scala$version")
+        into("dev/jdx/scalafix")
+    }
+}
+
 val scalaLibraries = tasks.register<Sync>("scalaLibraries") {
     description = "Copies both scala-library jars beside the fixtures as a real-world corpus."
     into(layout.buildDirectory.dir("scala-libraries"))
+    // Both libraries' sources: the exact Scala 3 positions check the Scala 2 lexer (issue #351).
+    from(scala2LibrarySources, scala3LibrarySources)
     from(scala2Compiler) { include("scala-library-*.jar") }
     from(scala3Compiler) { include("scala-library-*.jar", "scala3-library_3-*.jar") }
 }
@@ -309,7 +325,7 @@ val groovyJar = tasks.register<Jar>("groovyJar") {
 // task produces it on a clean check without a fifth jar property
 // (verifyFixtureCorpusWiring asserts exactly jar, sourcesJar, diffV1Jar, diffV2Jar).
 tasks.named<Jar>("jar") {
-    dependsOn(mrJar, scala2Jar, scala3Jar, scalaLibraries, groovyJar)
+    dependsOn(mrJar, scala2Jar, scala3Jar, scalaLibraries, scalaSourceJars, groovyJar)
 }
 tasks.named("build") {
     dependsOn(mrJar)
@@ -321,5 +337,7 @@ dependencies {
     testImplementation(libs.kotest.property)
     scala2Compiler(libs.scala2.compiler)
     scala3Compiler(libs.scala3.compiler)
+    scala2LibrarySources(variantOf(libs.scala2.library) { classifier("sources") })
+    scala3LibrarySources(variantOf(libs.scala3.library) { classifier("sources") })
     groovyCompiler(libs.groovy)
 }

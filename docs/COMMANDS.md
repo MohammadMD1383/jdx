@@ -183,6 +183,8 @@ Run `jdx kotlin install` to fetch the sidecar set (SHA-1 checked) from Maven Cen
 `KmPackage` the same way classes use `KmClass` (`suspend`, properties, `@JvmName`);
 a multi-file facade umbrella merges its parts when the jar is open. Corrupt metadata
 still falls back to the JVM projection.
+Nullability from `@Metadata` (`String?`, `List<String?>`, boxed `Integer?`) renders on
+method params/returns and properties; canonical symbol refs strip the `?` marker.
 
 ## Scala note
 
@@ -193,7 +195,10 @@ the default *language* view, so it covers Scala too, and `--view jvm` shows the 
 Refs keep their class-file spelling (`List#$colon$colon(…)`), and `List#::` is accepted on input.
 An object is the type `Foo$`; on `Foo` itself, `static` marks forwarders to it. When a signature
 is missing, corrupt or newer than jdx reads, a `SCALA_SIGNATURE_UNREADABLE` warning says so and
-the JVM view is shown. `.scala` sources are not parsed: `body` and `source` reconstruct.
+the JVM view is shown. For Scala 3, `body` and `source` show the real `.scala` text from a paired
+sources jar, and `doc` shows scaladoc straight from the binary jar. For Scala 2 a
+lexer finds the declaration in the sources jar, and the output says it is lexer output. When it
+cannot be sure of exactly one, a `SCALA_LEXER_DEGRADED` warning says why and `body` reconstructs.
 
 ## Groovy note
 
@@ -202,5 +207,3 @@ overloads made for default arguments become one method with `= ...`, `getMetaCla
 hide, and a trait's implemented methods are not called `abstract`. `def` prints as
 `java.lang.Object` and `@CompileStatic` is not reported, because the class file records neither.
 `--view jvm` shows the class file. `.groovy` sources are not parsed.
-Nullability from `@Metadata` (`String?`, `List<String?>`, boxed `Integer?`) renders on
-method params/returns and properties; canonical symbol refs strip the `?` marker.

@@ -100,6 +100,13 @@ public fun sourceCandidatesFor(binaryName: String): List<String> {
 }
 
 /**
+ * Whether a source root lists [path]. `.scala` files are listed so a query can slice
+ * them by the positions scalac recorded (issue #351); nothing here parses them.
+ */
+internal fun isSourceFile(path: String): Boolean =
+    path.endsWith(".java") || path.endsWith(".kt") || path.endsWith(".scala")
+
+/**
  * Normalises a raw zip entry name to a forward-slash relative path, or
  * returns `null` when the name is unsafe: empty, absolute, or escaping its
  * root via `..` (D-017 zip-slip defence).
@@ -153,7 +160,7 @@ public class JarSourceRoot(private val jar: Path) : SourceRoot {
             val raw = enumeration.nextElement()
             if (raw.isDirectory) continue
             val normalised = normalizeSourceEntryName(raw.name) ?: continue
-            if (!normalised.endsWith(".java") && !normalised.endsWith(".kt")) continue
+            if (!isSourceFile(normalised)) continue
             mapped.putIfAbsent(normalised, raw.name)
         }
         mapped
@@ -198,7 +205,7 @@ public class MemorySourceRoot(files: Map<String, String>) : SourceRoot {
 
     private val entries: Map<String, String> = files.mapNotNull { (raw, text) ->
         val normalised = normalizeSourceEntryName(raw) ?: return@mapNotNull null
-        if (!normalised.endsWith(".java") && !normalised.endsWith(".kt")) return@mapNotNull null
+        if (!isSourceFile(normalised)) return@mapNotNull null
         normalised to text
     }.toMap()
 
@@ -230,7 +237,7 @@ public class DirSourceRoot(private val dir: Path) : SourceRoot {
             walk.filter { it.isRegularFile() }.forEach { file ->
                 val relative = base.relativize(file.toAbsolutePath().normalize()).joinToString("/")
                 val normalised = normalizeSourceEntryName(relative) ?: return@forEach
-                if (normalised.endsWith(".java") || normalised.endsWith(".kt")) {
+                if (isSourceFile(normalised)) {
                     found.add(normalised)
                 }
             }
@@ -243,7 +250,7 @@ public class DirSourceRoot(private val dir: Path) : SourceRoot {
             ?: throw SourceReadException("source read error: unsafe source path: $path")
         // Mirrors JarSourceRoot: only listed source kinds are servable, so a
         // stray `.class` or text file in the tree is not misread as source.
-        if (!normalised.endsWith(".java") && !normalised.endsWith(".kt")) {
+        if (!isSourceFile(normalised)) {
             throw SourceReadException("source read error: no such source: $path in $displayName")
         }
         val file = base.resolve(normalised).normalize()

@@ -17,6 +17,12 @@ object Show:
   given listShow[A](using inner: Show[A]): Show[List[A]] with
     def show(a: List[A]): String = a.map(inner.show).mkString
 
+@deprecated("for the test", "1")
+@SerialVersionUID(1L)
+class Annotated:
+  @inline
+  final def marked: Int = 1
+
 object Scala3Only:
   opaque type Token = String
   def token(s: String): Token = s

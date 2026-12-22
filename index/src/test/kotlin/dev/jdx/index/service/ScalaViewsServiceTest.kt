@@ -136,7 +136,7 @@ class ScalaViewsServiceTest {
     fun `a val has a body and callers like any method`(version: Int) {
         val roots = roots(version)
         val body = JdxService.body("$base.Circle#radius", roots)
-        ok(body) shouldContain "radius()"
+        ok(body) shouldContain "radius"
         ok(JdxService.body("$base.Repo#+", roots)) shouldContain "\$plus"
         ok(JdxService.callers("$base.Circle#radius", roots)) shouldContain "area"
     }

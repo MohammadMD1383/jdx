@@ -57,6 +57,10 @@ class ScalaSignatureFaultTest {
                         } catch (_: ScalaUnsupportedException) {
                             null
                         } ?: continue
+                        if (unit is TastyUnit) {
+                            unit.typeSpan(internalName)
+                            declaration.members.forEach { unit.memberSpan(internalName, it) }
+                        }
                         // The views resolve types lazily, so matching is part of reading.
                         ScalaMembers.viewsFor(info, declaration, declaration)
                     }

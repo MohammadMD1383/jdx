@@ -30,8 +30,15 @@ import dev.jdx.core.model.ReferenceKind
 import dev.jdx.core.model.SymbolRef
 import dev.jdx.core.model.TypeKind
 import dev.jdx.core.model.TypeName
+import dev.jdx.index.scala.ScalaDoc
+import dev.jdx.index.scala.ScalaScanLookup
+import dev.jdx.index.scala.ScalaScanMatch
 import dev.jdx.index.scala.ScalaInheritance
 import dev.jdx.index.scala.ScalaSiblings
+import dev.jdx.index.scala.ScalaSourceResult
+import dev.jdx.index.scala.ScalaSourceSpan
+import dev.jdx.index.scala.ScalaSources
+import dev.jdx.index.scala.ScalaTarget
 import dev.jdx.index.scala.ScalaViews
 import dev.jdx.core.model.TypeSymbolRef
 import dev.jdx.core.model.Visibility
@@ -1652,6 +1659,12 @@ public object JdxService {
                 classBytes = { name -> open.root.openClass("$name.class").use { it.readBytes() } },
                 resourceBytes = { path -> open.root.openResource(path).use { it.readBytes() } },
             )
+        }
+
+        /** Where [target], or its [method], sits in its `.scala` file (issue #351). */
+        fun locateScala(target: ClassInfo, method: MethodInfo?): ScalaSourceResult {
+            val winner = providers[target.name.binaryName]?.firstOrNull() ?: return ScalaSourceResult.Unknown
+            return ScalaSources.locate(target, method, scalaSiblingsOf(opened[winner]))
         }
 
         /** Scala views as seen from [target] (issue #352); `null` for any other language. */
@@ -7537,6 +7550,13 @@ public object JdxService {
                 )
             }
 
+            if (target.isScala) {
+                val winner = providers.getValue(binary).first()
+                return scalaDocOutcome(
+                    ref as? MemberSymbolRef, rawRef, target, workspace, opened[winner], warnings, options,
+                    classRelease(opened, winner, binary),
+                )
+            }
             return if (ref is MemberSymbolRef) {
                 memberDocOutcome(ref, rawRef, binary, target, workspace, opened, providers, warnings, options, ktParser)
             } else {
@@ -8074,6 +8094,7 @@ public object JdxService {
         lines: List<String>,
         inheritedFrom: String?,
         release: Int? = null,
+        origin: Origin = Origin.SOURCES,
     ): ServiceOutcome {
         return ServiceOutcome.Doc(
             buildDocBlock(
@@ -8087,7 +8108,7 @@ public object JdxService {
                 provenance = listOf(
                     Provenance(
                         artifact = displayName,
-                        origin = Origin.SOURCES,
+                        origin = origin,
                         file = doc.file,
                         lineRange = doc.startLine..doc.endLine,
                         release = release,
@@ -8422,7 +8443,12 @@ public object JdxService {
             // `--with-doc` (T-072): docs come from the paired sources even
             // when the body itself is reconstructed — the doc block is
             // ground truth while the slice may be a reconstruction.
-            val bodyDoc: List<String>? = if (options.withDoc) {
+            val scalaPlace = if (target.isScala && scalaMethod != null) workspace.locateScala(target, scalaMethod) else null
+            val scalaSpan = (scalaPlace as? ScalaSourceResult.Located)?.span
+            val bodyDoc: List<String>? = if (options.withDoc && target.isScala) {
+                scalaSpan?.doc?.toSourceDoc(scalaSpan, "", dev.jdx.sources.SourceDocKind.METHOD)
+                    ?.let { docLines(it, raw = false, inheritDocReplacement = null) }?.takeIf { it.isNotEmpty() }
+            } else if (options.withDoc) {
                 val docCache = mutableMapOf<Int, dev.jdx.sources.SourceRoot?>()
                 try {
                     withDocLines(
@@ -8475,6 +8501,44 @@ public object JdxService {
                     warnings = warnings,
                     options = options,
                 )
+            }
+            val scalaLines = scalaSpan?.lines
+            val scalaBody = { file: ScalaFile, slice: IntRange, origin: Origin, doc: List<String>? ->
+                bodyOutcome(
+                    body = dev.jdx.sources.SourceBody(
+                        kind = if (scalaMethod?.name == "<init>") dev.jdx.sources.SourceBodyKind.CONSTRUCTOR else dev.jdx.sources.SourceBodyKind.METHOD,
+                        name = effectiveRef.name,
+                        parameterTypes = emptyList(),
+                        returnType = null,
+                        file = file.path,
+                        startLine = slice.first,
+                        endLine = slice.last,
+                        text = file.lines.subList(slice.first - 1, slice.last).joinToString("\n"),
+                        origin = origin,
+                    ),
+                    sources = file.root,
+                    label = file.root.displayName,
+                    binary = binary,
+                    canonicalRef = matchRefs.single(),
+                    warnings = warnings,
+                    options = options,
+                    rawRef = rawRef,
+                    signature = signatureLine,
+                    doc = doc,
+                    release = classRelease(opened, winner, binary),
+                )
+            }
+            if (scalaSpan != null && scalaLines != null) {
+                withScalaFile(opened[winner], scalaSpan, binary, warnings) { file ->
+                    scalaBody(file, scalaLines, Origin.SOURCES, bodyDoc)
+                }?.let { return it }
+            }
+            if (scalaPlace is ScalaSourceResult.NotRecorded) {
+                withScannedScala(opened[winner], target, scalaPlace.target, warnings) { file, declaration ->
+                    val doc = declaration.doc?.takeIf { options.withDoc }
+                        ?.let { renderJavadoc(it, null) }?.takeIf { it.isNotEmpty() }
+                    scalaBody(file, declaration.startLine..declaration.endLine, Origin.LEXER, doc)
+                }?.let { return it }
             }
             val sources = sliceableSourcesFor(opened[winner], target)
                 // No sources root is routine (most jars ship without one): the
@@ -8630,6 +8694,180 @@ public object JdxService {
         } finally {
             opened.forEach { it.root.close() }
             runCatching { ktParser.close() }
+        }
+    }
+
+    // -- scala sources (issue #351) -------------------------------------------------
+
+    /** A `.scala` file proven to be the one [ScalaSourceSpan] was recorded from. */
+    private class ScalaFile(val root: dev.jdx.sources.SourceRoot, val path: String, val lines: List<String>)
+
+    /**
+     * Opens the `.scala` file behind [span] and hands it to [use], or returns `null` when
+     * the paired sources do not hold it. A same-named file with other contents is a
+     * version mismatch: it warns, and the caller falls back to the reconstruction.
+     */
+    private fun <T> withScalaFile(
+        open: OpenRoot,
+        span: ScalaSourceSpan,
+        binary: String,
+        warnings: MutableList<Warning>,
+        use: (ScalaFile) -> T,
+    ): T? = openSourcesFor(open)?.let { sources ->
+        try {
+            val candidates = sources.sourcePaths().filter { it.endsWith(".scala") && it.substringAfterLast('/') == span.fileName }
+                .sortedWith(compareByDescending<String> { it.commonSuffixWith(span.sourceFile).length }.thenBy { it })
+            for (path in candidates) {
+                val text = runCatching { sources.openSource(path).use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull() ?: continue
+                if (span.matches(text)) return@let use(ScalaFile(sources, path, splitTextLines(text)))
+            }
+            if (candidates.isNotEmpty()) {
+                warnings.add(
+                    Warning(
+                        WarningCode.SOURCES_VERSION_MISMATCH,
+                        "${span.fileName} in ${sources.displayName} is not the file $binary was compiled from; showing the reconstruction",
+                        binary,
+                    ),
+                )
+            }
+            null
+        } finally {
+            runCatching { sources.close() }
+        }
+    }
+
+    /**
+     * Finds [wanted] in the paired `.scala` files with the lexer, for Scala 2 (issue #351),
+     * and hands it to [use]. `null` without a sources jar; also `null`, with a warning that
+     * says why, unless exactly one declaration fits.
+     */
+    private fun <T> withScannedScala(
+        open: OpenRoot,
+        target: ClassInfo,
+        wanted: ScalaTarget,
+        warnings: MutableList<Warning>,
+        use: (ScalaFile, dev.jdx.sources.ScalaDecl) -> T,
+    ): T? = openSourcesFor(open)?.let { sources ->
+        val binary = target.name.binaryName
+        val fileName = target.sourceFileName ?: return@let null
+        fun degrade(reason: String): T? {
+            warnings.add(
+                Warning(
+                    WarningCode.SCALA_LEXER_DEGRADED,
+                    "scala lexer could not slice ${wanted.method ?: binary} from $fileName in ${sources.displayName}: $reason; showing the reconstruction",
+                    binary,
+                ),
+            )
+            return null
+        }
+        try {
+            val scans = sources.sourcePaths().filter { it.endsWith(".scala") && it.substringAfterLast('/') == fileName }.mapNotNull { path ->
+                runCatching { sources.openSource(path).use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
+                    ?.let { Triple(path, it, dev.jdx.sources.scanScala(it)) }
+            }
+            if (scans.isEmpty()) return@let degrade("the sources hold no such file")
+            // Same-named files are routine; the one that declares the class is the one meant.
+            val owner = wanted.copy(method = null, recordedLine = null)
+            val declaring = scans.filter { (_, _, scan) ->
+                scan is dev.jdx.sources.ScalaScan.Scanned && scan.declarations.any { owner.owner in it.names }
+            }
+            val (path, text, scan) = when (declaring.size) {
+                0 -> return@let degrade(
+                    scans.firstNotNullOfOrNull { (_, _, scan) -> (scan as? dev.jdx.sources.ScalaScan.Refused)?.reason }
+                        ?: "it does not declare ${owner.owner.substringAfterLast('/')}",
+                )
+                1 -> declaring.single()
+                else -> return@let degrade("ambiguous: ${declaring.size} files declare ${owner.owner.substringAfterLast('/')}")
+            }
+            val declarations = (scan as dev.jdx.sources.ScalaScan.Scanned).declarations
+            // The enclosing class must itself be certain, or its members' path is a guess.
+            for (step in listOf(owner, wanted).distinct()) {
+                when (val match = ScalaScanLookup.find(declarations, step)) {
+                    is ScalaScanMatch.Failed -> return@let degrade(match.reason)
+                    is ScalaScanMatch.Found -> if (step == wanted) return@let use(ScalaFile(sources, path, splitTextLines(text)), match.declaration)
+                }
+            }
+            null
+        } finally {
+            runCatching { sources.close() }
+        }
+    }
+
+    private fun ScalaDoc.toSourceDoc(span: ScalaSourceSpan, name: String, kind: dev.jdx.sources.SourceDocKind) =
+        dev.jdx.sources.SourceDoc(kind, name, span.sourceFile, lines.first, lines.last, text)
+
+    /**
+     * Serves `doc` for a Scala class. The comment comes out of the `.tasty` file, so it
+     * needs no sources jar. A Scala 2 class file keeps none, and the answer says so.
+     */
+    private fun scalaDocOutcome(
+        ref: MemberSymbolRef?,
+        rawRef: String,
+        target: ClassInfo,
+        workspace: Workspace,
+        open: OpenRoot,
+        warnings: List<Warning>,
+        options: DocOptions,
+        release: Int?,
+    ): ServiceOutcome {
+        val binary = target.name.binaryName
+        val label = rootLabel(open, binary)
+        var method: MethodInfo? = null
+        if (ref != null) {
+            val matches = matchBytecodeMembers(target, ref).filter { it !is BytecodeMember.Method || !isSyntheticMember(it) }
+            if (matches.isEmpty()) return ServiceOutcome.Failure(ErrorResult.notFound(rawRef, suggestSimilarMember(target, ref.name)))
+            val methods = matches.filterIsInstance<BytecodeMember.Method>()
+            if (methods.size > 1) return ServiceOutcome.Failure(ErrorResult.ambiguous(rawRef, canonicalMemberRefs(target, methods)))
+            method = methods.singleOrNull()?.info
+        }
+        val missing = { detail: String -> ServiceOutcome.Failure(ErrorResult.notFound(rawRef, detail = detail)) }
+        val span = when (val located = workspace.locateScala(target, method)) {
+            is ScalaSourceResult.Located -> located.span
+            is ScalaSourceResult.NotRecorded ->
+                return scannedDocOutcome(located.target, rawRef, target, method, open, warnings, options, release)
+                    ?: missing("no scaladoc comment for '$rawRef' in the sources of $label (Scala 2 class files do not keep it)")
+            is ScalaSourceResult.Unknown -> return missing("no scaladoc comment for '$rawRef' in $label")
+        }
+        val doc = span.doc ?: return missing("no scaladoc comment for '$rawRef' in $label")
+        val kind = scalaDocKind(method)
+        val sourceDoc = doc.toSourceDoc(span, method?.name ?: target.name.simpleName, kind)
+        val lines = docLines(sourceDoc, options.raw, inheritDocReplacement = null)
+        if (lines.isEmpty()) return missing("no scaladoc comment for '$rawRef' in $label")
+        val canonicalRef = method?.let { canonicalMemberRefs(target, listOf(BytecodeMember.Method(it))).single() } ?: binary
+        return docOutcome(sourceDoc, label, binary, canonicalRef, docSubjectOf(kind), warnings, options, lines, inheritedFrom = null, release = release)
+    }
+
+    private fun scalaDocKind(method: MethodInfo?): dev.jdx.sources.SourceDocKind = when {
+        method == null -> dev.jdx.sources.SourceDocKind.TYPE
+        method.name == "<init>" -> dev.jdx.sources.SourceDocKind.CONSTRUCTOR
+        else -> dev.jdx.sources.SourceDocKind.METHOD
+    }
+
+    /** Scala 2 `doc`: the comment above the declaration the lexer found, or `null`. */
+    private fun scannedDocOutcome(
+        wanted: ScalaTarget,
+        rawRef: String,
+        target: ClassInfo,
+        method: MethodInfo?,
+        open: OpenRoot,
+        warnings: List<Warning>,
+        options: DocOptions,
+        release: Int?,
+    ): ServiceOutcome? {
+        // A failed scan answers "not found" below; its warning would only repeat that.
+        return withScannedScala(open, target, wanted, mutableListOf()) { file, declaration ->
+            val text = declaration.doc
+            val at = declaration.docLines
+            if (text == null || at == null) return@withScannedScala null
+            val kind = scalaDocKind(method)
+            val doc = dev.jdx.sources.SourceDoc(kind, declaration.names.first(), file.path, at.first, at.last, text)
+            val lines = docLines(doc, options.raw, inheritDocReplacement = null).ifEmpty { return@withScannedScala null }
+            val binary = target.name.binaryName
+            val canonicalRef = method?.let { canonicalMemberRefs(target, listOf(BytecodeMember.Method(it))).single() } ?: binary
+            docOutcome(
+                doc, file.root.displayName, binary, canonicalRef, docSubjectOf(kind), warnings, options, lines,
+                inheritedFrom = null, release = release, origin = Origin.LEXER,
+            )
         }
     }
 
@@ -9531,6 +9769,24 @@ public object JdxService {
             // class is always disassembled, even when sources are paired.
             if (options.engine == DecompilerId.JAVAP) {
                 return javapSourceOutcome(rawRef, binary, label, target, opened, winner, options, warnings)
+            }
+            val scalaPlace = if (target.isScala && options.aroundRef == null) workspace.locateScala(target, null) else null
+            val scalaSpan = (scalaPlace as? ScalaSourceResult.Located)?.span
+            if (scalaPlace is ScalaSourceResult.NotRecorded) {
+                withScannedScala(opened[winner], target, scalaPlace.target, warnings) { file, _ ->
+                    fileSourceOutcome(
+                        binary, rawRef, file.root.displayName, file.path, file.lines, options.lines, Origin.LEXER, warnings, options,
+                        classRelease(opened, winner, binary),
+                    )
+                }?.let { return it }
+            }
+            if (scalaSpan != null) {
+                withScalaFile(opened[winner], scalaSpan, binary, warnings) { file ->
+                    fileSourceOutcome(
+                        binary, rawRef, file.root.displayName, file.path, file.lines, options.lines, Origin.SOURCES, warnings, options,
+                        classRelease(opened, winner, binary),
+                    )
+                }?.let { return it }
             }
             val sources = sliceableSourcesFor(opened[winner], target)
                 // No sources root is routine (most jars ship without one): the
