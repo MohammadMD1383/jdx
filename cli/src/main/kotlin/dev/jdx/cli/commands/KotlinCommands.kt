@@ -9,6 +9,8 @@ import com.github.ajalt.clikt.parameters.options.option
 import dev.jdx.cli.effectiveJson
 import dev.jdx.cli.render.JdxJson
 import dev.jdx.cli.render.envelopeJson
+import dev.jdx.core.paths.NativeImage
+import dev.jdx.sources.NATIVE_KOTLIN_LIMIT
 import dev.jdx.index.kotlin.KotlinSidecarOutcome
 import dev.jdx.index.kotlin.fetchKotlinSidecar
 import dev.jdx.index.maven.MavenCoords
@@ -101,6 +103,8 @@ class KotlinInstallCommand(
     private val userHome: Path = defaultKotlinUserHome(),
     private val terminate: (Int) -> Nothing = ::exitProcess,
     private val fetcher: MavenFetch.Fetcher? = null,
+    /** The native binary (issue #31) cannot load what this command downloads. */
+    private val nativeBuild: Boolean = NativeImage.isNative(),
 ) : CoreCliktCommand(name = "install") {
     override fun help(context: Context): String =
         "Download and verify the Kotlin PSI sidecar set " +
@@ -129,6 +133,15 @@ class KotlinInstallCommand(
 
     override fun run() {
         val json = effectiveJson(json)
+        if (nativeBuild) {
+            val message = "usage error: nothing to install: $NATIVE_KOTLIN_LIMIT"
+            finishKotlinInstall(
+                message,
+                KotlinInstallPayload(emptyList(), emptyList(), message).toJson(ok = false),
+                json, 3, terminate,
+            )
+            return
+        }
         for (url in repo) {
             MavenCoords.invalidRepoReason(url)?.let { reason ->
                 val message = "usage error: $reason"

@@ -76,7 +76,7 @@ public class NestedJarArtifact private constructor(
         ZipSafety.checkTotalSize(knownBytes, displayName)
         entries = named
         val files = named.keys
-        val running = Runtime.version().feature()
+        val running = HostJdk.feature()
         val selected = release ?: running
         resolved = MultiRelease.resolve(
             actualEntries = files,

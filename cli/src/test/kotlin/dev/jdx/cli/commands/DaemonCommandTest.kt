@@ -100,6 +100,12 @@ class DaemonCommandTest {
     }
 
     @Test
+    fun `a native binary starts its daemon from itself, a JVM from its classpath (issue 31)`() {
+        env().launchPrefix() shouldBe listOf("java-stub", "-cp", "cp-stub", "dev.jdx.cli.JdxCliKt")
+        env().copy(nativeExe = "/opt/jdx").launchPrefix() shouldBe listOf("/opt/jdx")
+    }
+
+    @Test
     fun `status json on a stopped daemon is an ok-false envelope`() {
         var code = -1
         val out = capturedStdout {

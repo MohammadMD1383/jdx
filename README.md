@@ -117,6 +117,10 @@ brew install mohammadmd1383/jdx/jdx
 git clone https://github.com/MohammadMD1383/jdx && cd jdx/packaging/aur && makepkg -si
 ```
 
+Releases also carry an optional native binary for Linux x64 and macOS arm64 that starts
+without a JVM. It cannot parse Kotlin sources; see
+[the installation guide](docs/guide/installation.md#native-binary-optional).
+
 Linux/macOS installs per-user into `~/.local/share/jdx` and links `~/.local/bin/jdx`.
 Windows installs into `%LOCALAPPDATA%\Programs\jdx` and adds that directory to
 the user PATH (`jdx.bat` is the entry point). Verify with `jdx version`

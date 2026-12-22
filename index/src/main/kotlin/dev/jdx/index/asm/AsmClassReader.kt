@@ -1,5 +1,6 @@
 package dev.jdx.index.asm
 
+import dev.jdx.index.artifact.HostJdk
 import dev.jdx.core.model.Access
 import dev.jdx.core.model.AnnotationInfo
 import dev.jdx.core.model.AnnotationValue
@@ -151,7 +152,7 @@ public object AsmClassReader {
     ): ClassReadResult = read(stream.readAllBytes(), sourceHint, partResolver)
 
     /** The class-file major version the running JDK understands: `feature + 44`. */
-    public fun runtimeMajorVersion(): Int = Runtime.version().feature() + 44
+    public fun runtimeMajorVersion(): Int = HostJdk.feature() + 44
 
     private fun corrupt(hint: String, subject: String?, reason: String): ClassReadResult.Corrupt =
         ClassReadResult.Corrupt(

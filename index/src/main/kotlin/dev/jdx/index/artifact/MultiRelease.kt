@@ -71,7 +71,7 @@ public object MultiRelease {
     public fun resolve(
         actualEntries: Set<String>,
         multiRelease: Boolean,
-        runtimeVersion: Int = Runtime.version().feature(),
+        runtimeVersion: Int = HostJdk.feature(),
     ): Map<String, String> {
         val base = mutableMapOf<String, String>()
         // Highest-numbered applicable variant per base path.

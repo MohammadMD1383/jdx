@@ -1,0 +1,167 @@
+name: native
+
+# The opt-in GraalVM native binary (issue #31, docs/PROPOSAL.md §17.3).
+#
+# Builds `jdx` with native-image and compares it with the JVM CLI over
+# scripts/native_image.py's cases, byte for byte, against two JDKs. This is the only
+# guard against missing reachability metadata, which fails at run time and not at build
+# time: a new reflective dependency needs a new case there.
+#
+# release.yml calls this workflow with `version` after the ordinary release is public;
+# only then does it upload the packed assets. To refresh the metadata, dispatch it with
+# `train` and commit the `native-metadata` artifact as
+# app/src/nativeImage/metadata/reachability-metadata.json.
+
+on:
+  pull_request:
+    paths:
+      - "*/src/main/**"
+      - "app/**"
+      - "gradle/libs.versions.toml"
+      - "scripts/native_image.py"
+      - ".github/workflows/native.yml"
+  workflow_dispatch:
+    inputs:
+      train:
+        description: "Regenerate the reachability metadata instead of building"
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      version:
+        description: "Release tag (vX.Y.Z); packs and uploads the assets"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        # ubuntu-22.04 is the oldest supported runner, so the binary asks for the oldest glibc.
+        # macOS builds take 13 minutes on a scarce runner, so pull requests skip them; the
+        # release and a manual run compare the macOS binary before anything is uploaded.
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '[{"os":"ubuntu-22.04","platform":"linux-x64"}]'
+          || '[{"os":"ubuntu-22.04","platform":"linux-x64"},{"os":"macos-latest","platform":"macos-arm64"}]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      RELEASE_TAG: ${{ inputs.version }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up GraalVM
+        uses: graalvm/setup-graalvm@v1
+        with:
+          distribution: graalvm-community
+          java-version: "25.0.2"
+
+      - name: Set up JDK 21
+        id: jdk
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the JVM distribution and the fixtures
+        run: |
+          version="${RELEASE_TAG#v}"
+          echo "VERSION_FLAG=${version:+-PjdxVersion=$version}" >> "$GITHUB_ENV"
+          ./gradlew :app:installDist :testfixtures:jar :testfixtures:sourcesJar :testfixtures:mrJar ${version:+-PjdxVersion=$version}
+
+      - name: Gather the input jars
+        run: |
+          mkdir -p in/plain in/paired kotlin-cache
+          maven=https://repo1.maven.org/maven2
+          curl -fsSL --retry 3 -o in/plain/gson.jar $maven/com/google/code/gson/gson/2.11.0/gson-2.11.0.jar
+          curl -fsSL --retry 3 -o in/paired/gson-sources.jar $maven/com/google/code/gson/gson/2.11.0/gson-2.11.0-sources.jar
+          curl -fsSL --retry 3 -o in/plain/gson-old.jar $maven/com/google/code/gson/gson/2.10.1/gson-2.10.1.jar
+          curl -fsSL --retry 3 -o in/plain/kotlin.jar $maven/org/jetbrains/kotlin/kotlin-stdlib/2.0.0/kotlin-stdlib-2.0.0.jar
+          curl -fsSL --retry 3 -o in/plain/scala2.jar $maven/org/scala-lang/scala-library/2.13.15/scala-library-2.13.15.jar
+          curl -fsSL --retry 3 -o in/plain/scala3.jar $maven/org/scala-lang/scala3-library_3/3.5.2/scala3-library_3-3.5.2.jar
+          cp in/plain/gson.jar in/paired/
+          cp testfixtures/build/mr-fixtures/mr-fixtures-*.jar in/plain/mr.jar
+          for jar in testfixtures/build/libs/testfixtures-*.jar; do
+            case $jar in
+              *-sources.jar) cp "$jar" in/paired/fixtures-sources.jar ;;
+              *) cp "$jar" in/paired/fixtures.jar ;;
+            esac
+          done
+          echo "not a jar" > in/plain/corrupt.jar
+          JDX_CACHE_DIR="$PWD/kotlin-cache" app/build/jdx kotlin install
+          ls -l in/plain in/paired kotlin-cache/kotlin
+
+      - name: Train the reachability metadata
+        if: inputs.train
+        run: |
+          python3 scripts/native_image.py train --java "$GRAALVM_HOME/bin/java" --fat-jar app/build/libs/jdx-*-all.jar --jars in --out train
+          inputs=()
+          for dir in train/*/; do inputs+=(--input-dir="$dir"); done
+          "$GRAALVM_HOME/bin/native-image-configure" generate "${inputs[@]}" --output-dir=metadata
+
+      - name: Upload the metadata
+        if: inputs.train
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-metadata-${{ matrix.platform }}
+          path: metadata
+
+      - name: Build the native binary
+        if: ${{ !inputs.train }}
+        run: |
+          ./gradlew :app:nativeCompile $VERSION_FLAG
+          ls -l app/build/native
+
+      - name: Hide the GraalVM that built it
+        # The binary must read the JDK it is pointed at, never the one it was built with.
+        if: ${{ !inputs.train }}
+        run: |
+          sudo mv "$GRAALVM_HOME" /opt/jdk25
+          test ! -e "$GRAALVM_HOME"
+
+      - name: Compare with the JVM CLI on JDK 21
+        if: ${{ !inputs.train }}
+        run: python3 scripts/native_image.py compare --jvm app/build/jdx --native app/build/native/jdx --jars in --kotlin-home kotlin-cache/kotlin
+
+      - name: Compare with the JVM CLI on JDK 25
+        if: ${{ !inputs.train && !cancelled() }}
+        run: JAVA_HOME=/opt/jdk25 python3 scripts/native_image.py compare --jvm app/build/jdx --native app/build/native/jdx --jars in --kotlin-home kotlin-cache/kotlin
+
+      - name: Measure cold start
+        if: ${{ !inputs.train && !cancelled() }}
+        run: python3 scripts/native_image.py bench --jvm app/build/jdx --native app/build/native/jdx --jars in --runs 9 | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Pack the asset
+        if: ${{ !inputs.train }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          if [ -n "$version" ]; then
+            test "$(app/build/native/jdx version)" = "jdx version $version"
+          fi
+          name="jdx-native-${version:-dev}-${{ matrix.platform }}.tar.gz"
+          mkdir -p dist
+          cp app/build/native/jdx LICENSE dist/
+          tar -czf "$name" -C dist jdx LICENSE
+          python3 -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest() + '  ' + sys.argv[1])" "$name" > "$name.sha256"
+          ls -l "$name"
+
+      - name: Upload the asset
+        if: ${{ !inputs.train }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: jdx-native-${{ matrix.platform }}
+          path: jdx-native-*.tar.gz*
+          if-no-files-found: error

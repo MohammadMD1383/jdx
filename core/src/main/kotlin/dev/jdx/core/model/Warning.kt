@@ -79,6 +79,13 @@ public enum class WarningCode {
     SCALA_SIGNATURE_UNREADABLE,
 
     /**
+     * The native jdx binary (issue #31) cannot load the Kotlin compiler, so a `.kt`
+     * source that the JVM build would show was not read. The answer is the
+     * reconstruction or carries no KDoc, and the message says how to get the source.
+     */
+    KOTLIN_COMPILER_UNAVAILABLE,
+
+    /**
      * The `.scala` lexer could not point at exactly one declaration for a Scala 2 member
      * (issue #351): none or several match, or its extent is not certain. The body is the
      * reconstruction instead, and the message says why.

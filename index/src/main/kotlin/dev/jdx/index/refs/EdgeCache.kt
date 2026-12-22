@@ -12,6 +12,7 @@ import dev.jdx.core.model.sortedEdges
 import dev.jdx.index.artifact.ArtifactHash
 import dev.jdx.index.artifact.ArtifactKind
 import dev.jdx.index.artifact.ArtifactRoot
+import dev.jdx.index.artifact.HostJdk
 import dev.jdx.index.artifact.NestedJarArtifact
 import dev.jdx.index.asm.AsmClassReader
 import dev.jdx.index.kotlin.KotlinMetadataReader
@@ -141,7 +142,7 @@ internal class EdgeCache(internal val dir: Path) {
                 if (outer == null || !Files.isRegularFile(outer)) {
                     null
                 } else {
-                    val feature = release ?: Runtime.version().feature()
+                    val feature = release ?: HostJdk.feature()
                     // Content-stamped (issue #249): the nested bytes are already in memory, so
                     // their hash is the validity signal; the outer jar's mtime plays no part.
                     Key(
@@ -157,7 +158,7 @@ internal class EdgeCache(internal val dir: Path) {
                     null
                 } else {
                     val real = jar.toRealPath()
-                    val feature = release ?: Runtime.version().feature()
+                    val feature = release ?: HostJdk.feature()
                     Key(
                         identity = "jar\n$real\n$feature",
                         size = Files.size(real),
@@ -173,7 +174,7 @@ internal class EdgeCache(internal val dir: Path) {
                     null
                 } else {
                     Key(
-                        identity = "jrt\n$home\n${Runtime.version()}",
+                        identity = "jrt\n$home\n${HostJdk.version()}",
                         size = Files.size(modules),
                         mtime = Files.getLastModifiedTime(modules).toMillis(),
                     )
@@ -213,7 +214,7 @@ internal class EdgeCache(internal val dir: Path) {
         val hash = digest.digest()
         var listing = 0L
         for (i in 0 until 8) listing = (listing shl 8) or (hash[i].toLong() and 0xff)
-        val feature = release ?: Runtime.version().feature()
+        val feature = release ?: HostJdk.feature()
         return Key(identity = "dir\n$real\n$feature", size = entries.size.toLong(), mtime = listing)
     }
 

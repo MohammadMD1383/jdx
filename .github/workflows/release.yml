@@ -433,3 +433,36 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh workflow run aur.yml --ref main
+
+  native:
+    # The opt-in native binary (issue #31, docs/PROPOSAL.md §17.3), built and compared with
+    # the JVM CLI by the same workflow that guards pull requests. It needs `publish`, so it
+    # starts only when the ordinary release is already public, and nothing but
+    # `native-upload` waits for it: a failure here costs the native assets alone.
+    needs: publish
+    uses: ./.github/workflows/native.yml
+    with:
+      version: ${{ github.ref_name }}
+    permissions:
+      contents: read
+
+  native-upload:
+    # Attaches every platform that passed; one failed platform does not hold back the other.
+    needs: native
+    if: ${{ !cancelled() && needs.native.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download the native assets
+        uses: actions/download-artifact@v4
+        with:
+          pattern: jdx-native-*
+          path: assets
+          merge-multiple: true
+
+      - name: Attach them to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          (cd assets && sha256sum -c jdx-native-*.sha256)
+          gh release upload "${GITHUB_REF_NAME}" assets/jdx-native-* --clobber --repo "${GITHUB_REPOSITORY}"

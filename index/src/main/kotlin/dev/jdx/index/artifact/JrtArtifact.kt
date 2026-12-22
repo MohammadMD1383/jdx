@@ -104,7 +104,7 @@ public class JrtArtifact private constructor(
     }
 
     override fun stableId(): String =
-        "jrt-" + System.getProperty("java.runtime.version", Runtime.version().toString())
+        "jrt-" + System.getProperty("java.runtime.version", HostJdk.version().toString())
 
     override fun close(): Unit = Unit
 

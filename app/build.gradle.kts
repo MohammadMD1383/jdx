@@ -178,6 +178,84 @@ val installDist = tasks.register("installDist") {
     }
 }
 
+// --- Native image (issue #31, opt-in) ---
+//
+// `./gradlew :app:nativeCompile` needs `GRAALVM_HOME` and about 8 GB of memory; nothing
+// depends on it, so an ordinary build never notices. The class path is the separate jars,
+// not the fat jar: sqlite-jdbc's image support lives under `META-INF/versions/9`, which
+// the fat jar (no `Multi-Release` attribute) hides.
+// `src/nativeImage/java` holds what only the image builder reads (substitutions); it is not
+// in the fat jar.
+val nativeImageSources = sourceSets.create("nativeImage")
+val nativeBinary = layout.buildDirectory.file(
+    if (System.getProperty("os.name").startsWith("Windows")) "native/jdx.exe" else "native/jdx",
+)
+val nativeMetadata = providers.gradleProperty("nativeMetadata")
+    .map { layout.projectDirectory.dir(it) }
+    .orElse(layout.projectDirectory.dir("src/nativeImage/metadata"))
+
+// Vineflower class-loads its bundled plugins (Kotlin output, `@NotNull` cleanup, variable
+// renaming) from jars inside its own jar, which an image cannot do. It also asks
+// `ServiceLoader`, so the same jars on the image's class path give the same plugins. The
+// name order is the order Vineflower itself registers them in.
+val vineflowerPlugins = tasks.register<Sync>("vineflowerPlugins") {
+    val vineflowerJar = configurations.runtimeClasspath.map { classpath ->
+        classpath.filter { it.name.startsWith("vineflower-") }
+    }
+    from(vineflowerJar.map { jars -> jars.map { zipTree(it) } }) {
+        include("META-INF/plugins/*.jar")
+        eachFile { path = name }
+        includeEmptyDirs = false
+    }
+    into(layout.buildDirectory.dir("vineflower-plugins"))
+}
+tasks.register<Exec>("nativeCompile") {
+    group = "distribution"
+    description = "Builds the opt-in GraalVM native binary app/build/native/jdx (needs GRAALVM_HOME)."
+    val classpathFiles = files(
+        sourceSets.main.get().output, nativeImageSources.output, configurations.runtimeClasspath,
+    )
+    val plugins = files(vineflowerPlugins).asFileTree
+    val output = nativeBinary.get().asFile
+    val home = System.getenv("GRAALVM_HOME").orEmpty()
+    val tool = if (output.name.endsWith(".exe")) "$home/bin/native-image.cmd" else "$home/bin/native-image"
+    inputs.files(classpathFiles, plugins)
+    inputs.dir(nativeMetadata)
+    inputs.property("graalvmHome", home)
+    outputs.file(nativeBinary)
+    executable = tool
+    val metadata = nativeMetadata.get().asFile
+    argumentProviders.add(
+        CommandLineArgumentProvider {
+            val pluginPath = plugins.files.sortedBy { it.name }.joinToString(File.pathSeparator)
+            check(pluginPath.isNotEmpty()) { "the Vineflower jar bundles no plugins: see vineflowerPlugins" }
+            listOf(
+                "-cp", classpathFiles.asPath + File.pathSeparator + pluginPath,
+                "--no-fallback",
+                // Reads `lib/modules` of the JDK found at run time (`java.home`).
+                "-H:+UnlockExperimentalVMOptions", "-H:+AllowJRTFileSystem",
+                // Its static initialiser records the JDK home. GraalVM 25.0 runs it while building
+                // the image, so the binary would read the *build* machine's JDK at that path.
+                // `SystemImageSubstitution` is the other half.
+                "--initialize-at-run-time=jdk.internal.jrtfs.SystemImage,jdk.internal.jimage.ImageReaderFactory",
+                "-H:ConfigurationFileDirectories=$metadata",
+                // `jdx -D...` is a usage error in the JVM CLI and must stay one here.
+                "-H:-ParseRuntimeOptions",
+                // `serve` and `daemon run` clean up in shutdown hooks on SIGINT/SIGTERM.
+                "--install-exit-handlers",
+                "--enable-url-protocols=http,https",
+                "-march=compatibility",
+                "-o", output.path.removeSuffix(".exe"),
+                "dev.jdx.cli.nativeimage.NativeMain",
+            )
+        },
+    )
+    doFirst {
+        check(home.isNotEmpty()) { "GRAALVM_HOME is not set: nativeCompile needs a GraalVM JDK 25" }
+        output.parentFile.mkdirs()
+    }
+}
+
 // The launcher and install.sh tests run the real built artifacts. Both tiers that run
 // them (`test` for the stub-JDK suites, `tier2Test` for the real-JVM end-to-end tests)
 // need the distribution built first.
@@ -187,5 +265,6 @@ listOf("test", "integrationTest").forEach { taskName ->
 
 dependencies {
     implementation(project(":cli"))
+    "nativeImageCompileOnly"(libs.graalvm.nativeimage)
     testImplementation(libs.kotest.property)
 }

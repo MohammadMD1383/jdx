@@ -107,6 +107,30 @@ Every release ships per-OS bundles — `jdx-<version>-<os>.tar.gz` and `.zip` fo
 `macos` and `windows`, each with a `.sha256` checksum and a startup-time archive trained on that
 OS. It also ships one MCP Bundle, `jdx-mcp-<version>.mcpb`, described below.
 
+### Native binary (optional)
+
+Releases also carry a native build of jdx, one executable that starts without a JVM:
+`jdx-native-<version>-linux-x64.tar.gz` and `jdx-native-<version>-macos-arm64.tar.gz`, each with
+a `.sha256`. Unpack it and put `jdx` on your `PATH`:
+
+```bash
+tar -xzf jdx-native-<version>-linux-x64.tar.gz jdx
+mv jdx ~/.local/bin/
+```
+
+It gives the same answers as the ordinary build, with these differences:
+
+- It finds a JDK 21+ the same way, but only to read the JDK's classes. Without one, add
+  `--no-jdk` to query jars alone; multi-release jars are then read as Java 25 unless you pass
+  `--release N`.
+- It cannot load the Kotlin compiler, so it does not read `.kt` files exactly. `body` and
+  `source` show the reconstruction with a `KOTLIN_COMPILER_UNAVAILABLE` warning, and `doc` on a
+  Kotlin symbol exits `1`. `jdx body --kotlin-mode lexer` still works.
+- `jdx upgrade` does not replace it. Download the newer asset instead.
+
+Use the ordinary build if you read Kotlin sources, or if you are on Windows or another
+architecture.
+
 Releases are not code-signed, so Windows SmartScreen and macOS Gatekeeper warn on first run.
 Clear the warning with `Unblock-File jdx.bat` (PowerShell) or
 `xattr -d com.apple.quarantine <install-dir>/jdx` (macOS).

@@ -316,4 +316,17 @@ class UpgradeServiceTest {
         UpgradeService.isArchPackageInstall(java.nio.file.Path.of("/usr/share/other/libs/x.jar")) shouldBe false
         UpgradeService.isArchPackageInstall(null) shouldBe false
     }
+
+    @Test
+    fun `the native binary is never swapped for a jar install (issue 31)`() {
+        val fetcher = FakeFetcher(
+            mapOf("https://api.github.com/repos/o/n/releases/latest" to apiLatest("v1.1.0")),
+        )
+        val service = UpgradeService("v1.0.0", installRoot = null, fetcher = fetcher, nativeBuild = true)
+
+        val outcome = service.run(UpgradeService.UpgradeRequest(repo = "o/n"))
+
+        (outcome as UpgradeService.UpgradeOutcome.NotReleaseInstall).reason shouldContain "native jdx binary"
+        exitCodeFor(outcome) shouldBe 3
+    }
 }

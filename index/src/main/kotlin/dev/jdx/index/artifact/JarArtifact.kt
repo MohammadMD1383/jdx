@@ -97,7 +97,7 @@ public class JarArtifact private constructor(
         ZipSafety.checkEntryCount(names.size, displayName)
         ZipSafety.checkTotalSize(knownBytes, displayName)
         val files = names.filter { !it.endsWith("/") }.toSet()
-        val running = Runtime.version().feature()
+        val running = HostJdk.feature()
         val selected = release ?: running
         // Spring Boot / WAR layout (issue #204): the app's own classes sit under
         // BOOT-INF/classes/ or WEB-INF/classes/ and are served by their real name.

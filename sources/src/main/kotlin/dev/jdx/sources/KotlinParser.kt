@@ -1,6 +1,7 @@
 package dev.jdx.sources
 
 import dev.jdx.core.model.Origin
+import dev.jdx.core.paths.NativeImage
 import java.io.Closeable
 import java.net.URLClassLoader
 import java.nio.file.Path
@@ -21,6 +22,13 @@ import java.nio.file.Path
 public interface KotlinSourceParser : Closeable {
     /** True when the isolated compiler loader opened and presence-checked. */
     public val available: Boolean
+
+    /**
+     * True once a `.kt` file was there to be read and only the build prevented it: the
+     * native binary (issue #31), where no install can help. Always false on a JVM. Lets a
+     * command that merely omits Kotlin docs or snippets say that it did.
+     */
+    public val skippedKotlinSource: Boolean get() = false
 
     /** Human reason: version+path when available, the install hint otherwise. Single line. */
     public val detail: String
@@ -124,6 +132,7 @@ private fun openKotlinPsiParser(
     os: dev.jdx.core.paths.JdxOs,
     env: Map<String, String>,
 ): KotlinSourceParser {
+    if (NativeImage.isNative()) return NativeKotlinParser()
     val status = probeKotlinToolchain(userHome, os, env)
     if (status is KotlinToolchainStatus.Missing) {
         return UnavailableKotlinParser(
@@ -678,6 +687,30 @@ private fun kotlinChildrenOf(classes: KotlinPsiClasses, node: Any): List<KotlinD
         if (child != null && classes.primary?.isInstance(child) == true) return@mapNotNull null
         buildKotlinDecl(classes, child)
     }
+}
+
+/**
+ * The native binary's parser (issue #31). [available] is asked only after a candidate
+ * `.kt` file was found, so the asking itself is what [skippedKotlinSource] records.
+ */
+internal class NativeKotlinParser : KotlinSourceParser {
+    override var skippedKotlinSource: Boolean = false
+        private set
+
+    override val available: Boolean
+        get() {
+            skippedKotlinSource = true
+            return false
+        }
+
+    override val detail: String = NATIVE_KOTLIN_LIMIT
+
+    override fun parseKotlin(text: String, fileName: String): KotlinParse {
+        skippedKotlinSource = true
+        return KotlinParse.Unavailable(detail)
+    }
+
+    override fun close(): Unit = Unit
 }
 
 private class UnavailableKotlinParser(override val detail: String) : KotlinSourceParser {

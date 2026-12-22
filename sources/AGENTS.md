@@ -44,6 +44,9 @@ dependency, never in the fat jar. `explicitApi()` is on.
 
 ## Rules
 
+- In the native binary `openKotlinParser` returns `NativeKotlinParser` (issue #31), which never
+  parses. A command that leaves out Kotlin docs or snippets because of it must check
+  `skippedKotlinSource` and warn (`JdxService.skippedKotlinWarning`).
 - Structure stays bytecode-authoritative: ambiguity is decided before sources load;
   the per-command parser instance is shared, never throws.
 - KDoc attaches to the *following* declaration — pin type docs only on classes whose

@@ -1199,7 +1199,7 @@ a per-adapter pile of goldens.
 
 | Path | Target | Technique |
 |---|---|---|
-| Cold CLI, simple query | ≤ 250 ms | AppCDS archive; lazy module loading; no eager index scan |
+| Cold CLI, simple query | ≤ 250 ms | AppCDS archive; lazy module loading; no eager index scan; opt-in native binary (§17.3) |
 | Warm (daemon/MCP) query | ≤ 20 ms | hot index, prepared statements, in-memory LRU |
 | First index of a 20k-class jar | ≤ 8 s | virtual-thread fan-out, ASM `SKIP_FRAMES`, batched inserts |
 | Re-run on unchanged workspace | ~0 ms | content-hash short-circuit |
@@ -1274,6 +1274,7 @@ be opened (`NESTED_JAR_SKIPPED`), a default-ladder `body`/`source` answer that f
 Vineflower to `javap` (`DECOMPILER_FALLBACK`, naming the Vineflower failure; issue #335),
 a Scala class whose signature is missing, corrupt or too new to read
 (`SCALA_SIGNATURE_UNREADABLE`, once per artifact, naming the reason; the JVM view is shown),
+Kotlin sources the native binary could not parse (`KOTLIN_COMPILER_UNAVAILABLE`, §17.3),
 a Scala 2 member the lexer could not tie to one declaration (`SCALA_LEXER_DEGRADED`; issue #351),
 sealed/hidden classes —
 all surface as named warning codes. Text mode prints them on **stderr** (soft-capped per
@@ -1422,6 +1423,69 @@ First-run warnings are expected: `Unblock-File` (PowerShell) on Windows,
 `xattr -d com.apple.quarantine <install-dir>/jdx` on macOS. Adding signing is
 tracked in #31 (packaging), not here.
 
+### 17.3 Native binary (issue #31, opt-in)
+
+Each release also gets `jdx-native-<version>-<platform>.tar.gz` (+ `.sha256`) for
+`linux-x64` (glibc) and `macos-arm64`: one GraalVM native executable, `jdx`, plus the
+license. It is an addition. The installers, `jdx upgrade`, Homebrew and the Arch package
+keep using the JVM bundles. The `native` job of `release.yml` runs after the ordinary
+release is public and nothing else waits for it, so its failure costs only these assets.
+
+**What it reads.** The binary needs no JVM to run, but it still answers about a JDK. It
+finds one in the launcher's order (`JAVA_HOME`, `java` on `PATH`, `/usr/libexec/java_home`,
+`$JDX_JVM_DEFAULT_DIR`), takes the version from that JDK's `release` file, and reads
+`jrt:/` from its `lib/modules` (`-H:+AllowJRTFileSystem`). `HostJdk` carries that version
+to every rule that depends on the JDK release. With no JDK it exits `6` and says so;
+`--no-jdk` queries, `version` and `help` still work. Such a query reads a multi-release jar
+as Java 25 (the version the image was built from, named in `MULTI_RELEASE_VARIANT`) unless
+`--release N` says otherwise.
+
+**What it cannot do.** A native image cannot define classes at run time, so it cannot load
+the side-loaded Kotlin compiler (§12.2):
+
+| Request | Native answer |
+|---|---|
+| `.kt` source through PSI (`body`, `source`, `--with-doc`, `samples`) | the reconstruction, or the answer without docs or snippets, with a `KOTLIN_COMPILER_UNAVAILABLE` warning |
+| `doc` on a Kotlin symbol | exit `1` naming the limit |
+| `body --kotlin-mode lexer` and `auto` | same as the JVM build without the compiler |
+| `jdx kotlin install` | exit `3`: nothing to install |
+| `jdx upgrade` | exit `3`: names the native asset to download |
+
+Everything else, Vineflower with its plugins, SQLite, `@Metadata`, `daemon`, `serve` and
+`mcp` included, is in the image. `.github/workflows/native.yml` holds it to that: it builds
+the binary, compares it with the JVM CLI on JDK 21 and JDK 25, and fails on any byte of
+difference in stdout, stderr or exit code. Linux runs on every pull request that can change
+the result. macOS runs in the release and on demand, before anything is uploaded.
+Two differences are known and allowed there: under an ASCII-only locale the JVM prints `?`
+for characters such as `·` while the binary prints UTF-8, and Vineflower's comment about a
+method it crashed on lacks the JVM's explanation of a `NullPointerException`.
+
+**Why ship it (decision, issue #31).** Medians on a GitHub `ubuntu-22.04` runner with JDK 21,
+against the launcher with its AppCDS archive
+([run](https://github.com/MohammadMD1383/jdx/actions/runs/51022258690)):
+
+| Command | JVM | Native |
+|---|---:|---:|
+| `version` | 120 ms | 6 ms |
+| `members com.google.gson.Gson --no-jdk` | 157 ms | 9 ms |
+| `members com.google.gson.Gson` | 399 ms | 210 ms |
+| `body`, from sources | 608 ms | 249 ms |
+| `body`, decompiled (first time) | 608 ms | 249 ms |
+| `search` over a jar and the JDK | 576 ms | 342 ms |
+| `hierarchy java.util.Map` | 2488 ms | 2742 ms |
+| `usages`, live scan | 3914 ms | 2191 ms |
+
+A cold query costs roughly half as much. That is what puts `members` and `body` within
+the 250 ms budget (§15) here, where the JVM build misses it. Runners vary: the slowest measured
+354 ms and 414 ms against 705 ms and 1079 ms
+([run](https://github.com/MohammadMD1383/jdx/actions/runs/51029919737)).
+Long scans gain less or nothing; `hierarchy java.util.Map` is slightly slower, because nothing
+optimises the hot loop at run time. The daemon stays the answer for repeated queries, and it
+works from either build. What decides it is that cost and risk are contained: the image builds
+in 2 to 4 minutes on a Linux runner (13 on macOS) with under 4.5 GB of memory, the metadata is
+one generated file, and the comparison catches a missing entry. It stays opt-in because it
+cannot read Kotlin sources and covers two platforms.
+
 ---
 
 ## 18. Testing strategy
@@ -1473,10 +1537,11 @@ it kills testing — that budget is enforced.
 | kotlinx-serialization-json | JSON envelope | Apache-2.0 |
 | MCP Kotlin SDK | MCP transport *(fallback: ~300 LoC hand-rolled JSON-RPC)* | MIT |
 | JDK `com.sun.net.httpserver` | HTTP server | — (JDK builtin) |
+| GraalVM CE runtime | linked into the native binary only (§17.3) | GPL-2.0 with Classpath Exception |
 | JUnit 5 + kotlin-test | tests | EPL-2.0 / Apache-2.0 |
 | scala-compiler 2.13, scala3-compiler, groovy | compile the Scala and Groovy test fixtures *(build-time only, never shipped)* | Apache-2.0 |
 
-All permissive; all compatible with shipping `jdx` itself under **Apache-2.0**.
+All permissive, or GPL with the Classpath Exception (the GraalVM runtime); all compatible with shipping `jdx` itself under **Apache-2.0**.
 Bundled third-party notices go in `NOTICE`.
 
 ---
@@ -1560,7 +1625,10 @@ Explicitly out of v1 scope, recorded so they are not lost:
   `scripts/update-aur-package.sh`. `aur.yml` builds, installs and runs it in an Arch container,
   and the release workflow's `aur` job bumps it on `main` and pushes it to the AUR once the
   `AUR_SSH_PRIVATE_KEY` secret exists. It is not on the AUR yet.
-  Still open on #31: the first AUR push (needs an AUR account) and native-image.
+  A native binary ships beside the JVM bundles for Linux x64 and macOS arm64 (§17.3, with the
+  measurements and the decision). Not built: Windows, Linux arm64 and musl binaries, and
+  Kotlin sources in the native binary.
+  Still open on #31: the first AUR push (needs an AUR account).
 
 ---
 
