@@ -77,6 +77,13 @@ public enum class WarningCode {
      * Reported once per artifact, since one cause usually affects the whole jar.
      */
     SCALA_SIGNATURE_UNREADABLE,
+
+    /**
+     * The `.scala` lexer could not point at exactly one declaration for a Scala 2 member
+     * (issue #351): none or several match, or its extent is not certain. The body is the
+     * reconstruction instead, and the message says why.
+     */
+    SCALA_LEXER_DEGRADED,
 }
 
 /**

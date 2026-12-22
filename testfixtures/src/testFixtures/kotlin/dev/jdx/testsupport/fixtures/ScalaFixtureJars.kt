@@ -26,6 +26,9 @@ object ScalaFixtureJars {
     /** `scala-library` 3.x: the same library with TASTy. */
     fun scala3Library(): File = single("scala-libraries", "scala-library-3.")
 
+    /** The `-sources.jar` of a [library] jar. */
+    fun librarySources(library: File): File = File(library.path.removeSuffix(".jar") + "-sources.jar")
+
     /** Whether the corpus is there; suites skip rather than fail without it (issue #66). */
     fun available(): Boolean =
         runCatching { listOf(jar(2), jar(3), scala2Library(), scala3Library()) }.isSuccess

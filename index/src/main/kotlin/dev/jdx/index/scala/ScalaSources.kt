@@ -36,8 +36,8 @@ internal data class ScalaDoc(val text: String, val lines: IntRange)
 internal sealed interface ScalaSourceResult {
     data class Located(val span: ScalaSourceSpan) : ScalaSourceResult
 
-    /** Scala 2: the class file keeps neither positions nor docs. */
-    data object NotRecorded : ScalaSourceResult
+    /** Scala 2: the class file keeps neither positions nor docs, only enough to look [target] up. */
+    data class NotRecorded(val target: ScalaTarget) : ScalaSourceResult
 
     /** No readable signature, or no declaration behind this method. */
     data object Unknown : ScalaSourceResult
@@ -51,7 +51,7 @@ internal object ScalaSources {
         val internalName = info.name.binaryName.replace('.', '/')
         when (val unit = ScalaViews.unitOf(internalName, siblings)) {
             null -> ScalaSourceResult.Unknown
-            !is TastyUnit -> ScalaSourceResult.NotRecorded
+            !is TastyUnit -> ScalaSourceResult.NotRecorded(scanTarget(unit, internalName, info, method, siblings))
             else -> {
                 val span = if (method == null) unit.typeSpan(internalName) else memberSpan(unit, internalName, info, method)
                 span?.let(ScalaSourceResult::Located) ?: ScalaSourceResult.Unknown
@@ -62,13 +62,33 @@ internal object ScalaSources {
     }
 
     private fun memberSpan(unit: TastyUnit, internalName: String, info: ClassInfo, method: MethodInfo): ScalaSourceSpan? {
+        val owner = ownerOf(internalName, method)
+        return unit.memberSpan(owner, memberOf(unit, owner, info, method) ?: return null)
+    }
+
+    /** A static method of `Foo` is a forwarder to the object `Foo$`, which is where it is written. */
+    private fun ownerOf(internalName: String, method: MethodInfo): String =
+        if (method.access.has(AccessFlag.STATIC)) "$internalName$" else internalName
+
+    private fun memberOf(unit: ScalaUnit, owner: String, info: ClassInfo, method: MethodInfo): ScalaMember? {
         val isStatic = method.access.has(AccessFlag.STATIC)
-        val owner = if (isStatic) "$internalName$" else internalName
         val declaration = unit.declaration(owner) ?: return null
         val candidates = info.methods.filter {
             it.access.has(AccessFlag.STATIC) == isStatic && !it.access.has(AccessFlag.SYNTHETIC) && !it.access.has(AccessFlag.BRIDGE)
         }
-        val member = ScalaMembers.pair(declaration.members, candidates, info.outerClass).firstOrNull { it.second == method }?.first ?: return null
-        return unit.memberSpan(owner, member)
+        return ScalaMembers.pair(declaration.members, candidates, info.outerClass).firstOrNull { it.second == method }?.first
+    }
+
+    private fun scanTarget(unit: ScalaUnit, internalName: String, info: ClassInfo, method: MethodInfo?, siblings: ScalaSiblings): ScalaTarget {
+        if (method == null) return ScalaTarget(internalName, null, 0, null)
+        val owner = ownerOf(internalName, method)
+        val isConstructor = method.name == "<init>"
+        val compiled = method.descriptor.parameters
+        // Without a matched member, the descriptor still counts, less an inner class's outer instance.
+        val count = memberOf(unit, owner, info, method)?.parameters?.size
+            ?: (compiled.size - if (isConstructor && info.outerClass != null && compiled.firstOrNull() == info.outerClass) 1 else 0)
+        // A constructor's code runs through the whole class body, so its lines say nothing about its header.
+        val lines = if (isConstructor) null else siblings.methodLines(owner, method.name, method.descriptor.descriptor)
+        return ScalaTarget(owner, method.name, count, lines)
     }
 }

@@ -12,7 +12,8 @@ public enum class Origin {
     SOURCES,
 
     /**
-     * Brace-matched `.kt` text (`jdx body --kotlin-mode lexer|auto`).
+     * Brace-matched `.kt` text (`jdx body --kotlin-mode lexer|auto`), or Scala 2 source
+     * found by the `.scala` lexer.
      * The bytes are the source file, but the span was not produced by PSI.
      */
     LEXER,
