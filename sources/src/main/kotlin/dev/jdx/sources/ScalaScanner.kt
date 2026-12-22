@@ -608,8 +608,8 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
                 if (tokens[at].isPunctuation("@")) at++
                 at++
                 if (at <= limit && tokens[at].isPunctuation("[")) at = closing[at] + 1
-                if (tokens[at - 1].kind == ScalaTokenKind.ID && tokens.getOrNull(at - 2)?.isPunctuation("@") == true &&
-                    at <= limit && tokens[at].isPunctuation("(") && closing[at] < limit && tokens[closing[at] + 1].let { it.isPunctuation("(") || it.isWord("private") || it.isWord("protected") }
+                if (at <= limit && tokens[at - 1].kind == ScalaTokenKind.ID && tokens.getOrNull(at - 2)?.isPunctuation("@") == true &&
+                    tokens[at].isPunctuation("(") && closing[at] < limit && tokens[closing[at] + 1].let { it.isPunctuation("(") || it.isWord("private") || it.isWord("protected") }
                 ) {
                     at = closing[at] + 1
                 }

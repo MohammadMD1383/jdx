@@ -104,6 +104,21 @@ class ScalaScannerTest {
     }
 
     @Test
+    fun `a file cut off anywhere never throws`() {
+        val whole = "package a.b\n@(x @y)(1) private[a] class C[T: S] @Inject() private[a] (@z val x: Int) extends D { self => val (p, q) = 1; def +(a: Int)(implicit b: B) = a }"
+        for (length in 0..whole.length) {
+            // Closed again, or the lexer would refuse most cuts before the headers are read.
+            val open = ArrayDeque<Char>()
+            for (char in whole.take(length)) {
+                if (char in "([{") open.addLast(char) else if (char in ")]}") open.removeLast()
+            }
+            val text = whole.take(length) + open.asReversed().joinToString("") { mapOf('(' to ")", '[' to "]", '{' to "}").getValue(it) }
+            withClue(text) { scanScala(text) }
+        }
+        scanScala("class C @").shouldBeInstanceOf<ScalaScan.Scanned>()
+    }
+
+    @Test
     fun `random damage never throws`() {
         val original = "package a\n/** D. */\nclass C[T: S](val x: Int) { def f(a: Int) = s\"${'$'}{a}\" + '}' ; val (p, q) = (1, 2) }\n"
         val random = Random(351)
