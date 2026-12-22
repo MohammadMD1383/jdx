@@ -301,7 +301,7 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
         val isPrimary = member.kind == ScalaMemberKind.CONSTRUCTOR && member.address == primaryConstructor(internalName)
         val range = when {
             !isPrimary -> own
-            type == null -> null
+            type == null || type.isEmpty() -> null
             // No parameter list: from the class's annotations to its name.
             own == null || own.isEmpty() -> type.first..(known.namePoints[typeAddress] ?: type.first).coerceIn(type)
             else -> type.first..own.last
