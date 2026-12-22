@@ -64,6 +64,7 @@ public class JrtArtifact private constructor(
      * T-012 reports this as the artifact (e.g. `java.base`).
      */
     public fun moduleForClass(path: String): String? {
+        moduleByPath[path]?.let { return it } // listed paths are already normal
         val normal = ZipSafety.normalizeEntryName(path) ?: return null
         return moduleByPath[normal]
     }

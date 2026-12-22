@@ -188,6 +188,14 @@ costs more than the scan does.
   `jdx hierarchy java.util.AbstractList --down` (JDK only, 45 subtypes) took about
   3.4 s live, 1.1 s on the first cached run and 0.6 s after that. The JDK's `.supers`
   file is about 2.5 MB.
+- **`search` and lambdas.** The same `.supers` file also records each class's kind and the
+  functional interfaces of its lambdas
+  ([issue #356](https://github.com/MohammadMD1383/jdx/issues/356)). `search` reads kinds
+  from it instead of parsing every class whose name matches, and `hierarchy` on an
+  interface reads only the classes that hold a matching lambda. A `search` with few
+  matches in a jar parses just those; it writes the file only when at least a quarter of
+  the jar's classes match. `search --kind method` and `--kind field` still parse every
+  class in scope.
 - **Nested jars too.** Jar-in-jar libraries (`META-INF/jars/`, `META-INF/jarjar/`,
   `BOOT-INF/lib/`, `WEB-INF/lib/`) get their own `.edges` and `.supers` files
   ([issue #249](https://github.com/MohammadMD1383/jdx/issues/249)). Each is keyed by the
@@ -248,8 +256,29 @@ and per-process `jrt:/` listing reuse, the JDK `.edges` file shrinks to ~24 MB a
 warm `usages` fell from `9665 ms` to `216 ms` with the JDK (`4299 ms` → `186 ms` `--no-jdk`);
 on a 5,661-class 4-jar bundle (`byte-buddy`, `javaparser-core`, `kotlin-reflect`, `vineflower`),
 warm `usages` measured `102 ms` with the JDK (`68 ms` `--no-jdk`, vs `14978 ms` cold) — within
-the ≤ 150 ms §15 target. The vanilla Minecraft 1.21.1 table above stays as the v1 baseline
-until re-measured with `client.jar`.
+the ≤ 150 ms §15 target. The vanilla Minecraft 1.21.1 table above stays as the v1 baseline.
+
+The same `client.jar` measured on a GitHub runner (`ubuntu-latest`, JDK 21,
+`JDX_INDEX_CACHE=1`, warm, `jdx bench --include-usages --iterations 3`). "v2 edges" is
+the indexed edge format alone
+([issue #356](https://github.com/MohammadMD1383/jdx/issues/356)). "Before" and "class
+table" come from one later run, before and after `search` and `hierarchy` learned to
+answer from the class table. Runners differ by up to about 2× between runs, so compare
+within a run:
+
+| | v2 edges | before | class table | target |
+|---|---|---|---|---|
+| `usages` | 181 ms | 99 ms | 80 ms | ≤ 150 ms |
+| `usages --no-jdk` | 140 ms | 69 ms | 65 ms | ≤ 150 ms |
+| `hierarchy` | 725 ms | 450 ms | 110 ms | ≤ 250 ms |
+| `hierarchy --no-jdk` | 620 ms | 412 ms | 72 ms | ≤ 250 ms |
+| `search` | 3595 ms | 1298 ms | 137 ms | ≤ 250 ms |
+| `search --no-jdk` | 422 ms | 214 ms | 84 ms | ≤ 250 ms |
+
+On `kotlin-gradle-plugin-2.4.20-gradle96.jar` (15,199 classes) with the JDK, the later run
+took `search` from 2197 ms to 163 ms and `hierarchy` from 590 ms to 105 ms. These are
+in-process timings: a one-shot CLI call also pays for JVM start-up and opening the roots,
+about 1 s in total for these jars on that runner.
 
 The scale fixture is `minecraft-client.jar` under `~/.gradle/caches/fabric-loom/`
 (used when you pass no roots). Gson, from the local Gradle cache, is the everyday
