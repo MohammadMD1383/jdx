@@ -44,6 +44,7 @@ commonmark           = "0.30.0"
 # --- Scala fixtures (testfixtures/ only; build-time compilers, never on a product classpath) ---
 scala2               = "2.13.18"
 scala3               = "3.10.1"
+groovy               = "4.0.32"    # testfixtures/ only, like the Scala compilers
 
 # --- test ---
 junit                = "6.1.3"
@@ -90,6 +91,7 @@ commonmark-ext-gfm-tables   = { module = "org.commonmark:commonmark-ext-gfm-tabl
 commonmark-ext-autolink     = { module = "org.commonmark:commonmark-ext-autolink",   version.ref = "commonmark" }
 
 scala2-compiler             = { module = "org.scala-lang:scala-compiler",            version.ref = "scala2" }
+groovy                      = { module = "org.apache.groovy:groovy",                 version.ref = "groovy" }
 scala3-compiler             = { module = "org.scala-lang:scala3-compiler_3",         version.ref = "scala3" }
 
 junit-jupiter               = { module = "org.junit.jupiter:junit-jupiter",          version.ref = "junit" }

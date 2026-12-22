@@ -121,11 +121,15 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
   JVM descriptors, so a pair is made only when it is the only possible one both ways; anything
   outside the file (alias, value class) is `POSSIBLE`, never `MATCH`; all recursion spends
   `ScalaBudget`. `AsmClassReader.read` decodes only when given `ScalaSiblings`, which
-  `JdxService.Workspace(scalaViews = true)` passes for `show`/`members`/`outline`/`signature`/
+  `JdxService.Workspace(languageViews = true)` passes for `show`/`members`/`outline`/`signature`/
   `body`. Graph queries and whole-artifact scans never do: they load a different set of classes
   with the edge cache warm, so a signature warning there would break its byte-identity rule; `isScala` and the `object`
   kind come from the class file alone. A new Scala release: bump `scala3` in the catalog,
   diff `TastyFormat.scala` for new tags, then raise `MAX_MINOR_VERSION`.
+- `groovy/GroovyMembers` (issue #30) — the Groovy view, from groovyc's markers only:
+  `@Internal` plumbing hides, `@Generated` getters/setters fold, generated overloads become
+  `= ...`, and a trait's `@Implemented` methods lose the class file's false `abstract`. It
+  never guesses: overloads fold only when one choice of defaults explains them all.
 - `usages/SourceUsages` — textual whole-word mentions (`ref` kind, file:line).
 - `mappings/MappingService` — `jdx mappings` (issue #230): reads one mapping
   file (UTF-8, `Files.isRegularFile`), parses it with core `MappingReader`, runs

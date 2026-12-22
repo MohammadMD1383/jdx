@@ -70,6 +70,7 @@ internal object ScalaMembers {
                     displayType = ScalaTypeText.type(member.result),
                     access = method.access,
                     declaration = text,
+                    isAccessorNamed = true,
                 )
                 hiddenMethods.add(key)
                 candidates.filter { it.name == member.jvmName + "_\$eq" && it.descriptor.parameters.size == 1 }

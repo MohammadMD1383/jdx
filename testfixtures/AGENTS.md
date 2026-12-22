@@ -27,6 +27,9 @@ own configurations and reach no other module. `scalaLibraries` copies both `scal
 to `build/scala-libraries/`. All hang off `jar`, like `mrJar`. No `@ExpectedMembers`: the oracle
 is the bytecode, in `:index`'s `ScalaDifferentialTest`.
 
+**The Groovy jar** (`src/groovy/`, issue #30): `groovyJar` into `build/groovy-fixtures/`, compiled
+by the real groovyc from its own configuration. Resolved by `GroovyFixtureJars`.
+
 **The diff pair** (`src/diffV1/`, `src/diffV2/`, `src/diffAbsent/`) is a *second*,
 separate corpus for `jdx diff` (issue #23, `docs/TESTING.md` §11.2): two versions of
 the **same** package `dev.jdx.diffapi`, built into `build/diff-fixtures/`. Read those
