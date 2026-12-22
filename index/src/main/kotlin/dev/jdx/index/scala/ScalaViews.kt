@@ -91,9 +91,9 @@ internal object ScalaViews {
             null -> ScalaViewResult.None
             is ScalaSignature.Unreadable -> ScalaViewResult.Unreadable(signature.reason)
             is ScalaSignature.Readable -> {
-                val own = describe(signature.unit, node.name)
+                val own = signature.unit.declaration(node.name)
                 val hasForwarders = !node.name.endsWith("$") && info.methods.any { it.access.has(AccessFlag.STATIC) }
-                val companion = if (hasForwarders || own == null) describe(signature.unit, node.name + "$") else null
+                val companion = if (hasForwarders || own == null) signature.unit.declaration(node.name + "$") else null
                 if (own == null && companion == null) {
                     ScalaViewResult.None
                 } else {
@@ -105,12 +105,6 @@ internal object ScalaViews {
         ScalaViewResult.Unreadable(failure.message ?: "malformed signature")
     } catch (_: Exception) {
         ScalaViewResult.Unreadable("malformed signature")
-    }
-
-    private fun describe(unit: ScalaUnit, internalName: String): ScalaDeclaration? = try {
-        unit.declaration(internalName)
-    } catch (_: ScalaUnsupportedException) {
-        null
     }
 
     private fun signatureFor(node: ClassNode, siblings: ScalaSiblings): ScalaSignature? {

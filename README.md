@@ -168,6 +168,8 @@ jdx diff gson-2.11.0.jar gson-2.14.0.jar --fail-on breaking
 - **Sources when they exist, decompilation when they don't** — uniformly, behind one command.
 - **True Kotlin signatures** from `@Metadata`: `suspend`, properties, default arguments,
   `@JvmName` mappings — not the misleading JVM projection.
+- **True Scala signatures**, for Scala 2 and Scala 3: curried and implicit lists, by-name and
+  default parameters, givens, extensions.
 - **Javadoc/KDoc**, including documentation inherited from a supertype.
 - **`jdx samples`** — real call sites from the classpath as usage examples. Evidence instead
   of recollection.

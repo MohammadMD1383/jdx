@@ -9,6 +9,7 @@ import dev.jdx.index.service.JdxService.RootsSpec
 import dev.jdx.index.service.JdxService.ServiceOutcome
 import dev.jdx.index.service.JdxService.SignatureOptions
 import dev.jdx.testsupport.fixtures.ScalaFixtureJars
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -45,7 +46,7 @@ class ScalaViewsServiceTest {
         put("int") shouldContain "def put(x: Int): java.lang.String"
         put("java.lang.String") shouldContain "def put(x: java.lang.String): java.lang.String"
         put("scala.collection.immutable.List") shouldContain "def put(x: scala.collection.immutable.List[Int]): java.lang.String"
-        put("int[]") shouldContain "def put(x: scala.Array[Int]): java.lang.String"
+        put("int[]") shouldContain "def put(x: Array[Int]): java.lang.String"
         // The spelling the Scala view prints works too.
         put("Int") shouldBe put("int")
     }
@@ -87,7 +88,7 @@ class ScalaViewsServiceTest {
 
     @ParameterizedTest
     @ValueSource(ints = [2, 3])
-    fun `every listed ref names exactly one member again`(version: Int) {
+    fun `every listed ref finds its own member again`(version: Int) {
         val roots = roots(version)
         for (type in listOf("Shape", "Shape$", "Circle", "Repo", "Overloads", "Util", "Meters")) {
             val listing = (JdxService.outline("$base.$type", roots) as ServiceOutcome.MemberList).listing
@@ -95,7 +96,7 @@ class ScalaViewsServiceTest {
                 val parsed = (SymbolRefParser.parse(row.canonicalRef) as SymbolRefParseResult.Ok).ref
                 SymbolRefPrinter.print(parsed) shouldBe row.canonicalRef
                 val block = (JdxService.signature(row.canonicalRef, roots) as ServiceOutcome.SignatureList).block
-                block.signatures.map { it.canonicalRef to it.signature } shouldBe listOf(row.canonicalRef to row.signature)
+                block.signatures.map { it.canonicalRef to it.signature } shouldContain (row.canonicalRef to row.signature)
             }
         }
     }

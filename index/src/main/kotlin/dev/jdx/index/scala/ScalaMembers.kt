@@ -46,7 +46,11 @@ internal object ScalaMembers {
         for ((declaration, candidates) in listOf(own to instances, companion to statics)) {
             if (declaration == null) continue
             val static = candidates === statics
-            for ((member, method) in pair(declaration.members, candidates, info.outerClass)) {
+            // An object's constructor is private and synthetic in all but name: keep the JVM line.
+            val members = declaration.members.filterNot {
+                it.kind == ScalaMemberKind.CONSTRUCTOR && info.kind == TypeKind.OBJECT || DEFAULT_GETTER.containsMatchIn(it.jvmName)
+            }
+            for ((member, method) in pair(members, candidates, info.outerClass)) {
                 val text = try {
                     ScalaTypeText.member(member, static)
                 } catch (_: ScalaUnsupportedException) {
@@ -57,7 +61,7 @@ internal object ScalaMembers {
                 methods[key] = KotlinMethodView(displayName, declaration = text)
                 val isAccessor = member.kind == ScalaMemberKind.VAL || member.kind == ScalaMemberKind.VAR
                 if (!isAccessor || member.jvmName in properties) {
-                    hiddenMethods.addAll(defaultGetters(method, candidates))
+                    hiddenMethods.addAll(defaultGetters(method, info.methods))
                     continue
                 }
                 properties[member.jvmName] = KotlinPropertyView(
@@ -81,8 +85,9 @@ internal object ScalaMembers {
 
     /** `f$default$2` and friends: already shown as `= ...` on the parameter. */
     private fun defaultGetters(method: MethodInfo, all: List<MethodInfo>): List<String> {
-        val stem = (if (method.name == "<init>") "\$lessinit\$greater" else method.name) + "\$default$"
-        return all.filter { it.name.startsWith(stem) && it.name.substring(stem.length).toIntOrNull() != null }.map(::keyOf)
+        // A constructor's defaults live on the companion, so its getters are the static ones here.
+        val stem = if (method.name == "<init>") "\$lessinit\$greater" else method.name
+        return all.filter { it.name.startsWith(stem) && DEFAULT_GETTER.replace(it.name, "") == stem && it.name != stem }.map(::keyOf)
     }
 
     /** `$init$` and the static `f$` twins a trait's default methods compile to. */
@@ -94,6 +99,8 @@ internal object ScalaMembers {
                 (method.name == "\$init$" || method.name.endsWith("$") && method.name.dropLast(1) in names)
         }.map(::keyOf)
     }
+
+    private val DEFAULT_GETTER = Regex("""\$default\$\d+$""")
 
     /** Every member that maps to exactly one method, with that method. */
     internal fun pair(

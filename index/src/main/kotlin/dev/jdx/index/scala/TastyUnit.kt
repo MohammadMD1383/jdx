@@ -586,9 +586,8 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
         val body = type(end, depth + 1)
         val parameters = buildList {
             while (position < end) {
-                val address = nat(end)
-                val name = name(end)
-                add(ScalaTypeText.typeParameter(name, "", at(address) { type(astEnd, depth + 1) }))
+                val bounds = type(end, depth + 1)
+                add(ScalaTypeText.typeParameter(name(end), "", bounds))
             }
         }
         return ScalaType.Lambda(parameters, body)
@@ -600,11 +599,12 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
         if (tag != LAMBDA_TYPE && tag != POLY_TYPE && tag != METHOD_TYPE) throw ScalaFormatException("tag $tag binds no parameters")
         val end = end(astEnd)
         skipTree(end)
+        // Each parameter is its bounds, then its name.
         repeat(index) {
-            nat(end)
+            skipTree(end)
             nat(end)
         }
-        nat(end)
+        skipTree(end)
         ScalaType.Ref(name(end), resolves = UNKNOWN)
     }
 
@@ -641,10 +641,16 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
     private fun declarationOf(definition: ClassDefinition): ScalaDeclaration {
         position = definition.template + 1
         val end = end(astEnd)
-        val isTrait = TRAIT in definition.modifiers
+        val headerStart = position
         val header = mutableListOf<ScalaClause>()
-        clauses(end, isClassHeader = true, isCase = CASE in definition.modifiers, into = header)
-        val parents = parents(end)
+        val text = try {
+            headerText(definition, end, header)
+        } catch (_: ScalaUnsupportedException) {
+            null
+        }
+        // The members follow the header whether or not the header could be read.
+        position = headerStart
+        while (position < end && peek() !in STATEMENTS) skipTree(end)
         val members = mutableListOf<ScalaMember>()
         while (position < end) {
             val start = position
@@ -659,21 +665,27 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
         }
         // A trait or class parameter that is a member has an accessor but no VALDEF of its own.
         val fromHeader = header.filterIsInstance<ScalaClause.Terms>().flatMap { it.parameters }.mapNotNull(::accessorOf)
+        return ScalaDeclaration(text, fromHeader + members)
+    }
+
+    /** Reads the parameters into [header], then the parents, and renders the declaration line. */
+    private fun headerText(definition: ClassDefinition, end: Int, header: MutableList<ScalaClause>): String {
+        clauses(end, isClassHeader = true, isCase = CASE in definition.modifiers, into = header)
+        val parents = parents(end)
         val keyword = when {
             definition.isModule -> "object"
-            isTrait -> "trait"
+            TRAIT in definition.modifiers -> "trait"
             ENUM in definition.modifiers && CASE !in definition.modifiers -> "enum"
             else -> "class"
         }
         val shownParents = if (keyword == "enum") parents.filterNot { it is ScalaType.Ref && it.path == "scala.reflect.Enum" } else parents
-        val text = ScalaClassText.render(
+        return ScalaClassText.render(
             modifiers(definition.modifiers, isClass = true, isEnum = keyword == "enum") + keyword,
             definition.name,
             header,
             shownParents,
             CASE in definition.modifiers,
         )
-        return ScalaDeclaration(text, fromHeader + members)
     }
 
     private fun accessorOf(parameter: ScalaParameter): ScalaMember? {
@@ -703,7 +715,7 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
                     position++
                     break
                 }
-                DEFDEF, VALDEF, TYPEDEF, IMPORT, EXPORT -> break
+                in STATEMENTS -> break
             }
             val start = position
             val parent = try {
@@ -877,7 +889,12 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
 
     internal companion object {
         /** Reads a whole `.tasty` file; throws [ScalaFormatException] when it cannot. */
-        fun read(bytes: ByteArray): TastyUnit = TastyUnit(bytes)
+        fun read(bytes: ByteArray): TastyUnit = try {
+            TastyUnit(bytes)
+        } catch (failure: ScalaUnsupportedException) {
+            // Package and boundary names have one shape; another one means damage, not a newer feature.
+            throw ScalaFormatException("unexpected ${failure.message}")
+        }
 
         /** Marks an object's class in a name; not a character any Scala name can hold. */
         private const val OBJECT_MARK = "\u0000object"
@@ -1017,6 +1034,9 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
         private const val MATCH_TYPE = 190
         private const val MATCH_TYPE_TREE = 191
         private const val FLEXIBLE_TYPE = 193
+
+        /** What can follow a class header; no parameter or parent starts with one of these. */
+        private val STATEMENTS = setOf(DEFDEF, VALDEF, TYPEDEF, IMPORT, EXPORT)
 
         private val TYPE_QUALIFIERS = setOf(
             TYPE_REF_DIRECT, TYPE_REF_PACKAGE, TYPE_REF_SYMBOL, TYPE_REF, TYPE_REF_IN, IDENT_TYPE_TREE,

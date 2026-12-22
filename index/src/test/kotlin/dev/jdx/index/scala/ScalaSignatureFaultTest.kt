@@ -95,7 +95,9 @@ class ScalaSignatureFaultTest {
         warning.code shouldBe WarningCode.SCALA_SIGNATURE_UNREADABLE
         warning.message shouldContain "dev.jdx.scalafix.Shape"
         warning.message shouldContain "showing the JVM view"
-        result.info shouldBe (corpus.read(topLevel, siblings = null) as ClassReadResult.Ok).info
+        // The annotation is the one thing this test changed on purpose.
+        result.info.copy(annotations = emptyList()) shouldBe
+            (corpus.read(topLevel, siblings = null) as ClassReadResult.Ok).info.copy(annotations = emptyList())
     }
 
     @Test

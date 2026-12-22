@@ -47,8 +47,8 @@ internal class ScalaBudget(private var remaining: Int = MAX_NODES) {
 
 /** A class, trait or object: its declaration line and its members in file order. */
 internal data class ScalaDeclaration(
-    /** `sealed abstract class Shape(val label: java.lang.String)`. */
-    val text: String,
+    /** `sealed abstract class Shape(val label: java.lang.String)`; `null` when it uses a shape not modelled. */
+    val text: String?,
     val members: List<ScalaMember>,
 )
 

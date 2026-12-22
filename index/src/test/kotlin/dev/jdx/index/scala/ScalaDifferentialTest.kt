@@ -26,19 +26,21 @@ import org.junit.jupiter.api.Test
 @Tag("tier2")
 class ScalaDifferentialTest {
 
-    private class Tally(var methods: Int = 0, var viewed: Int = 0, val problems: MutableList<String> = mutableListOf())
+    private val GENERATED = Regex("""x\$\d+""")
+
+    private class Tally(var methods: Int = 0, var viewed: Int = 0, val problems: MutableList<String> = mutableListOf(), val missed: MutableList<String> = mutableListOf())
 
     @Test
-    fun `scala 2 fixtures agree with their bytecode`() = verify("fixtures-2", 0.85) { ScalaFixtureJars.jar(2) }
+    fun `scala 2 fixtures agree with their bytecode`() = verify("fixtures-2", 0.95) { ScalaFixtureJars.jar(2) }
 
     @Test
-    fun `scala 3 fixtures agree with their bytecode`() = verify("fixtures-3", 0.70) { ScalaFixtureJars.jar(3) }
+    fun `scala 3 fixtures agree with their bytecode`() = verify("fixtures-3", 0.95) { ScalaFixtureJars.jar(3) }
 
     @Test
-    fun `the scala 2 library agrees with its bytecode`() = verify("library-2", 0.70) { ScalaFixtureJars.scala2Library() }
+    fun `the scala 2 library agrees with its bytecode`() = verify("library-2", 0.95) { ScalaFixtureJars.scala2Library() }
 
     @Test
-    fun `the scala 3 library agrees with its bytecode`() = verify("library-3", 0.70) { ScalaFixtureJars.scala3Library() }
+    fun `the scala 3 library agrees with its bytecode`() = verify("library-3", 0.95) { ScalaFixtureJars.scala3Library() }
 
     private fun verify(label: String, minimumCoverage: Double, jar: () -> File) {
         assumeTrue(ScalaFixtureJars.available(), "no Scala fixture corpus")
@@ -46,8 +48,10 @@ class ScalaDifferentialTest {
         ScalaCorpus.open(jar()).use { corpus ->
             for (name in corpus.internalNames) check(corpus, name, tally)
         }
-        println("scala differential $label: ${tally.viewed} of ${tally.methods} public methods have a Scala view, ${tally.problems.size} problems")
-        tally.problems.take(40).shouldBeEmpty()
+        println("scala differential $label: ${tally.viewed} of ${tally.methods} declared public methods have a Scala view, ${tally.problems.size} problems")
+        tally.problems.take(60).forEach { println("  problem: ${it.take(300)}") }
+        tally.missed.take(60).forEach { println("  missed: $it") }
+        tally.problems.take(5).shouldBeEmpty()
         tally.methods shouldBeGreaterThan 50
         tally.viewed.toDouble() / tally.methods shouldBeGreaterThan minimumCoverage
     }
@@ -58,15 +62,23 @@ class ScalaDifferentialTest {
         result.warnings.forEach { tally.problems.add(it.message) }
         val info = result.info
         if (!info.isScala || info.scalaDeclaration == null) return
+        val declaredNames = declaredNames(corpus, name)
         for (method in info.methods) {
+            // Mixin forwarders are compiled into a class that never declared them; they are not its members.
+            if (method.name !in declaredNames) continue
             val isShown = method.access.has(AccessFlag.PUBLIC) && !method.access.has(AccessFlag.SYNTHETIC) &&
                 !method.access.has(AccessFlag.BRIDGE) && method.name != "<clinit>" &&
                 kotlinViewKey(method.name, method.descriptor.descriptor) !in helperKeys(info)
             if (!isShown) continue
             tally.methods++
-            if (kotlinViewKey(method.name, method.descriptor.descriptor) in info.kotlinMethodViews) tally.viewed++
+            if (kotlinViewKey(method.name, method.descriptor.descriptor) in info.kotlinMethodViews) tally.viewed++ else tally.missed.add("$name#${method.name}${method.descriptor.descriptor}")
         }
         checkNames(corpus, name, info, tally)
+    }
+
+    private fun declaredNames(corpus: ScalaCorpus, name: String): Set<String> {
+        val signature = ScalaViewsProbe.signature(corpus, name) ?: return emptySet()
+        return listOf(name, "$name$").mapNotNull(signature::declaration).flatMap { it.members }.mapTo(HashSet()) { it.jvmName }
     }
 
     /** Hidden methods without a view of their own: default getters and trait helpers. */
@@ -76,11 +88,7 @@ class ScalaDifferentialTest {
     private fun checkNames(corpus: ScalaCorpus, name: String, info: ClassInfo, tally: Tally) {
         val signature = ScalaViewsProbe.signature(corpus, name) ?: return
         for ((internalName, isStatic) in listOf(name to false, "$name$" to true)) {
-            val declaration = try {
-                signature.declaration(internalName)
-            } catch (_: ScalaUnsupportedException) {
-                null
-            } ?: continue
+            val declaration = signature.declaration(internalName) ?: continue
             val candidates = info.methods.filter { it.access.has(AccessFlag.STATIC) == isStatic && !it.access.has(AccessFlag.SYNTHETIC) }
             for ((member, method) in ScalaMembers.pair(declaration.members, candidates, info.outerClass)) {
                 val described = "$name#${method.name}${method.descriptor.descriptor} vs ${ScalaTypeText.member(member, false)}"
@@ -95,7 +103,10 @@ class ScalaDifferentialTest {
     private fun namesAgree(member: ScalaMember, method: MethodInfo): Boolean {
         val declared = member.parameters.map { ScalaNames.encode(it.name) }
         val compiled = method.parameterNames.takeLast(declared.size)
-        return declared.zip(compiled).all { (scala, jvm) -> jvm == null || scala == jvm }
+        return declared.zip(compiled).all { (scala, jvm) ->
+            // `x$0` and friends are the compiler's own, numbered afresh in each phase.
+            jvm == null || scala == jvm || GENERATED.matches(scala) && GENERATED.matches(jvm)
+        }
     }
 }
 

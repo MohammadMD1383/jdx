@@ -200,8 +200,9 @@ turns, and golden-file testing is possible.
 - **N3** Not a build tool. It reads Gradle/Maven *outputs and caches*; it does not run builds
   or resolve full dependency graphs with conflict resolution.
 - **N4** Not a general decompiler UI. Decompilation is a means to answer questions.
-- **N5** Not multi-language. JVM only (Java, Kotlin, and the JVM projection of anything else
-  — Scala/Groovy/Clojure classes are readable as bytecode, but get no language-specific view).
+- **N5** Not multi-language. JVM only: Java, Kotlin, Scala *signatures* (§12.3, issue #30), and
+  the JVM projection of anything else — Groovy/Clojure classes are readable as bytecode, but get
+  no language-specific view. No Scala *sources*: `.scala` files are not parsed.
 
 ---
 
@@ -965,6 +966,38 @@ declarations and the bytecode disagree.
 
 Java sources use **JavaParser**, which is small and fast and needs none of this.
 
+### 12.3 Scala — signatures from pickles and TASTy (issue #30)
+
+The JVM view of Scala misleads in the same way: a curried method flattens, a by-name
+parameter turns into a `Function0`, `implicit` disappears, a default argument becomes
+`f$default$2`, `Int` inside a generic reads `Object`, and `::` is `$colon$colon`. `members`,
+`outline`, `signature`, `body --with-signature` and `show` print the Scala declaration instead:
+
+```
+extension [A](xs: scala.collection.immutable.List[A]) def second: scala.Option[A]
+static def largest[A <: a.Shape](first: A, rest: A*)(implicit ord: scala.math.Ordering[A]): A
+```
+
+- **Where it comes from.** Scala 2: the pickle in `@ScalaSignature` / `@ScalaLongSignature`.
+  Scala 3: the `.tasty` file beside the class. Both describe a whole top-level class, so
+  `Foo$` and `Foo$Inner` read their enclosing class's file.
+- **No dependency.** Both readers are hand-written (`index/scala/`). The official ones
+  (scalap, scala-reflect, tasty-core) need scala-library: 6 to 10 MB for a few hundred lines
+  of format. The Scala compilers appear only in `testfixtures`, at build time.
+- **Matching is by evidence.** Neither format names the JVM method. A declaration is tied to
+  a method by encoded name, parameter count and erased types, and only when that pair is the
+  only one possible in both directions. Anything else keeps its JVM line.
+- **Canonical refs stay JVM refs** (`List#$colon$colon(java.lang.Object)`, `Circle#radius()`),
+  so they work in every command. Input is generous: `List#::` and `put(Int)` resolve too.
+- **`static`** on a Scala line marks a forwarder to the companion object. The object itself
+  is the type `Foo$`.
+- **TASTy versions.** Released versions up to 28.10 (Scala 3.10) are read. A newer minor or an
+  experimental one is refused with `SCALA_SIGNATURE_UNREADABLE`, never guessed at.
+- **Bounds.** Signatures are untrusted input: lengths, indexes and addresses are checked, depth
+  is capped at 200 and total work per file at two million nodes.
+- **Not shown:** refinement members (`{ ... }`), match-type cases (`match { ... }`), and
+  annotations on types. An inherited member keeps its declaring type's type parameters.
+
 ---
 
 ## 13. Classpath resolution
@@ -1195,6 +1228,8 @@ whose own name carries an empty `$`-separated segment — JFR `Exception$JB$$Ass
 skipped with `UNNAMEABLE_CLASS`, never `CORRUPT_CLASS`), a jar-in-jar library that could not
 be opened (`NESTED_JAR_SKIPPED`), a default-ladder `body`/`source` answer that fell back from
 Vineflower to `javap` (`DECOMPILER_FALLBACK`, naming the Vineflower failure; issue #335),
+a Scala class whose signature is missing, corrupt or too new to read
+(`SCALA_SIGNATURE_UNREADABLE`, once per artifact, naming the reason; the JVM view is shown),
 sealed/hidden classes —
 all surface as named warning codes. Text mode prints them on **stderr** (soft-capped per
 code so a corrupt-heavy workspace cannot bury the answer; issue #86); `--json` carries the
@@ -1394,6 +1429,7 @@ it kills testing — that budget is enforced.
 | MCP Kotlin SDK | MCP transport *(fallback: ~300 LoC hand-rolled JSON-RPC)* | MIT |
 | JDK `com.sun.net.httpserver` | HTTP server | — (JDK builtin) |
 | JUnit 5 + kotlin-test | tests | EPL-2.0 / Apache-2.0 |
+| scala-compiler 2.13, scala3-compiler | compile the Scala test fixtures *(build-time only, never shipped)* | Apache-2.0 |
 
 All permissive; all compatible with shipping `jdx` itself under **Apache-2.0**.
 Bundled third-party notices go in `NOTICE`.
@@ -1468,7 +1504,8 @@ Explicitly out of v1 scope, recorded so they are not lost:
   and HTTP stay on the running JDK. Resources, services and the manifest still
   list versioned copies as stored. Listing every variant in one answer is not
   built.
-- **Scala/Groovy language views.**
+- **Scala/Groovy language views.** **Partial:** Scala signatures ship (issue #30, §12.3), for
+  Scala 2 pickles and Scala 3 TASTy. Not built: `.scala` source parsing, and Groovy.
 - **Publishing** — Homebrew/AUR packaging, GitHub Releases with a native-image build.
   **Partial:** GitHub Releases ship (v1.0.0). Homebrew ships as an in-repo tap (issue #289):
   `Formula/jdx.rb` is generated by `scripts/update-homebrew-formula.sh`. The release workflow's

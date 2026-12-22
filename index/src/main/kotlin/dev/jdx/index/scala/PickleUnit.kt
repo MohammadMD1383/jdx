@@ -79,7 +79,12 @@ internal class PickleUnit private constructor(private val bytes: ByteArray) : Sc
                 null
             }
         }
-        return ScalaDeclaration(classText(symbol, declared), members)
+        val text = try {
+            classText(symbol, declared)
+        } catch (_: ScalaUnsupportedException) {
+            null
+        }
+        return ScalaDeclaration(text, members)
     }
 
     // -- table access --------------------------------------------------------------

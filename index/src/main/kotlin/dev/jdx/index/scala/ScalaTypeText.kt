@@ -23,7 +23,9 @@ internal object ScalaTypeText {
             clauses(header, out)
             out.add(" ")
         }
-        out.add(member.prefix).add(" ").add(quoteScalaName(member.name))
+        // `this` is the constructor's name here, not the keyword a member would have to quote.
+        val name = if (member.kind == ScalaMemberKind.CONSTRUCTOR) member.name else quoteScalaName(member.name)
+        out.add(member.prefix).add(" ").add(name)
         clauses(member.clauses.drop(member.extensionClauses), out)
         // Constructors and objects have no result type to state.
         if (member.kind != ScalaMemberKind.CONSTRUCTOR && !member.prefix.endsWith("object")) {
@@ -227,10 +229,10 @@ internal object ScalaTypeText {
 /** Names whose meaning never depends on what is on the classpath. */
 internal object ScalaWellKnown {
 
-    /** Types with no class of their own, printed bare. */
+    /** Types with no class of their own to look up, printed bare. */
     private val bare = listOf(
         "Any", "AnyRef", "AnyVal", "Nothing", "Null", "Unit", "Boolean", "Byte", "Short", "Char",
-        "Int", "Long", "Float", "Double", "Singleton", "Matchable",
+        "Int", "Long", "Float", "Double", "Array", "Singleton", "Matchable",
     ).associateBy { "scala.$it" } + mapOf("java.lang.Object" to "AnyRef")
 
     /**

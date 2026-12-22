@@ -197,3 +197,16 @@ class bodies answer nested `$ENTRY` queries, and generic extension receivers (`L
 against `List` / `java.util.List` parameter keys.
 
 When the reader is an agent and the subject is a dependency, [Help AI coding agents understand Java dependencies](reduce-agent-tokens-java.md) is the short path: `show`, `outline`, `members`, then one `body`.
+
+## Scala
+
+Scala 2 and Scala 3 classes print as Scala, read from the signature the compiler leaves in the
+jar. There is nothing to install.
+
+```bash
+jdx signature 'scala.collection.immutable.List#::' --coord org.scala-lang:scala-library:2.13.18 --fetch
+```
+
+An `object` is a type of its own, named with a trailing `$`: `jdx members 'scala.util.Try$'`. On the
+class beside it, `static` marks the methods forwarded to that object. `--view jvm` shows the class
+file. `.scala` sources are not parsed, so `body` shows a labelled reconstruction.
