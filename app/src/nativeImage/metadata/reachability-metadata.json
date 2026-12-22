@@ -793,6 +793,21 @@
       "glob": "dev/jdx/index/asm/AsmClassReader.class"
     },
     {
+      "glob": "dev/jdx/core/model/TypeKind.class"
+    },
+    {
+      "glob": "dev/jdx/index/kotlin/KotlinMetadataReader.class"
+    },
+    {
+      "glob": "dev/jdx/index/refs/LambdaExtractor.class"
+    },
+    {
+      "glob": "dev/jdx/index/scala/ScalaViews.class"
+    },
+    {
+      "glob": "kotlin/metadata/jvm/KotlinClassMetadata.class"
+    },
+    {
       "glob": "dev/jdx/index/refs/ReferenceExtractor.class"
     },
     {
