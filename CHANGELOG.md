@@ -2,6 +2,58 @@
 
 ## Unreleased
 
+## v1.8.17 (2026-12-22)
+
+- `jdx diff --used-by <jar|dir|glob>` answers "which of these changes hit my
+  mod?" (issue #338). Only findings the consumer's bytecode touches are kept,
+  each with where it is used:
+  `  used by mod.Uses#put(...) (call)  Uses.java:6`. Matching is on the JVM
+  identity, not names. A call or field access matches when the name and
+  erased descriptor match and the owner is the finding's type or inherits
+  from it (a call through `ServerPlayer` reaches a `Player` member), so a
+  same-name member of an unrelated type never matches. Overrides, supertypes,
+  annotations and types in the consumer's own signatures count too, as do
+  classes and lambdas left without an implementation of a newly abstract
+  method, and so do
+  Mixins: `@Mixin` targets act as supertypes, and `method = "..."` selectors and
+  `@At(target = "...")` strings match. Text mode shows up to 3 sites per finding;
+  `--json` lists all of them in `findings[].usedBy`.
+- `jdx diff --package P` / `--exclude-package P` (repeatable) limit the
+  comparison to some packages, for example `--exclude-package '*.mixin'` for
+  packages that are not API (issue #338). Like `--used-by`, they narrow the
+  tally and the `--fail-on` gate. A line under the tally says how many
+  findings were left out, and `--json` has the same count as `result.scope`.
+  When both sides share a file name, the header now tells them apart:
+  `26.3/minecraft-common.jar -> 26.4/minecraft-common.jar`.
+- Fabric Loom projects auto-discover with no flags (issue #336). Script
+  versions written as Gradle properties (`${project.property("x")}`,
+  `${property("x")}`, `${x}`, `$x`, …) are read from `gradle.properties`, and
+  jdx adds the Minecraft jar Loom built for the project's version (the
+  project's loom cache, then `~/.gradle/caches/fabric-loom`). If Loom has not
+  built that version yet, a warning and the `net.minecraft` not-found hint
+  name the version and `./gradlew build`.
+- `jdx body` and `jdx source --around` now read Vineflower output that uses
+  numeric anonymous-class names (`import ...Player.1;`, `return new 1(this);`).
+  `Player#giveExperiencePoints` returns its decompiled body again (issue
+  #335). When the default ladder still has to fall back to `javap`, a new
+  `DECOMPILER_FALLBACK` warning says why Vineflower could not serve it.
+- Quieter warnings (issue #337): `PROJECT_DISCOVERY_FALLBACK` ("pass --jars
+  for dependencies") is no longer printed when `--jars` or `--coord` was
+  passed, and `members --no-jdk` no longer warns that `java.lang.Object` is
+  unresolved.
+- `jdx diff` reports an abstract method added to a class that others can extend
+  as breaking, with the new rule `ABSTRACT_METHOD_ADDED` (issue #346). It was
+  informational before, so `--fail-on breaking` passed although compiled
+  subclasses would throw `AbstractMethodError`.
+- Warm `usages` with the opt-in index cache (`JDX_INDEX_CACHE=1`) is much
+  faster (issue #269): cache files are now indexed, so a query decodes only
+  the references it needs. On the Minecraft 1.21.1 client jar it measured
+  181 ms on a GitHub runner (140 ms with `--no-jdk`). Existing cache files are
+  rebuilt once on the next query.
+- Arch Linux package `jdx-bin` (issue #316): build and install it from
+  `packaging/aur` with `makepkg -si`. It is not on the AUR yet. `jdx upgrade`
+  on such an install names the right way to upgrade.
+
 ## v1.8.16 (2026-12-11)
 
 - `jdx since` covers the rest of issue #27. `--history JAR` (repeat it, oldest
