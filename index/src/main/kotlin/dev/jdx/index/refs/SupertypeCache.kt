@@ -1,6 +1,8 @@
 package dev.jdx.index.refs
 
 import dev.jdx.index.artifact.ArtifactRoot
+import dev.jdx.index.asm.AsmClassReader
+import dev.jdx.index.asm.ClassReadResult
 import org.objectweb.asm.ClassReader
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -14,13 +16,15 @@ import java.util.zip.CRC32
 /**
  * Opt-in on-disk index of each artifact's direct supertype edges (issue #242, slice of
  * #5): for every class entry, the binary names of its superclass and interfaces as the
- * class header declares them, or `null` when the header could not be read.
+ * class header declares them, or `null` when [AsmClassReader] cannot load the class
+ * (unreadable, corrupt, too new, unnameable). A live walk warns when it loads such a
+ * class, and a header that reads fine does not prove the class loads (issue #355).
  *
  * `hierarchy --down` uses it as a pre-filter: only a class that can reach the target
  * through these edges (or whose edges are unknown) is fully parsed. The files live next
  * to the reference-edge files (`<cache-dir>/index/edges/<id>.supers`) and share
- * [EdgeCache.Key]'s identity and size/mtime invalidation, plus a format version and a
- * CRC32 trailer; any mismatch or IO error is a miss that rescans live. `jdx cache clear`
+ * [EdgeCache.Key]'s identity and size/mtime invalidation and [EdgeCache.extractorStamp]
+ * (which covers the reader's verdicts), plus a format version and a CRC32 trailer; any mismatch or IO error is a miss that rescans live. `jdx cache clear`
  * removes them with the edges directory and `cache gc` sweeps stale ones with the edge
  * files' rules ([staleReason], issue #246); the daemon's indexed count only looks at
  * `*.edges` files.
@@ -30,9 +34,9 @@ internal class SupertypeCache(private val dir: Path) {
     fun fileFor(key: EdgeCache.Key): Path = dir.resolve(key.fileName.removeSuffix(".edges") + ".supers")
 
     /**
-     * Binary name -> direct supertype binary names (`null` = header unreadable, treat as
-     * unknown) for every class entry of [root]. Served from the cache file when it is valid
-     * for [key], else read live from the class headers and written for next time.
+     * Binary name -> direct supertype binary names (`null` = class cannot be loaded, treat
+     * as unknown) for every class entry of [root]. Served from the cache file when it is valid
+     * for [key], else read live from the classes and written for next time.
      */
     fun supertypes(root: ArtifactRoot, key: EdgeCache.Key): Map<String, List<String>?> {
         read(key)?.let { return it }
@@ -40,10 +44,15 @@ internal class SupertypeCache(private val dir: Path) {
         for (entry in root.classEntryPaths()) {
             val binary = entry.removeSuffix(".class").replace('/', '.')
             live[binary] = try {
-                val reader = ClassReader(root.openClass(entry).use { it.readBytes() })
-                buildList {
-                    reader.superName?.let { add(it.replace('/', '.')) }
-                    reader.interfaces.forEach { add(it.replace('/', '.')) }
+                val bytes = root.openClass(entry).use { it.readBytes() }
+                if (AsmClassReader.read(bytes, binary) is ClassReadResult.Ok) {
+                    val reader = ClassReader(bytes)
+                    buildList {
+                        reader.superName?.let { add(it.replace('/', '.')) }
+                        reader.interfaces.forEach { add(it.replace('/', '.')) }
+                    }
+                } else {
+                    null
                 }
             } catch (_: Exception) {
                 null
@@ -67,7 +76,8 @@ internal class SupertypeCache(private val dir: Path) {
             if (crc.value != stored) return null
             val input = DataInputStream(bytes.inputStream(0, bytes.size - TRAILER_BYTES))
             if (input.readInt() != MAGIC || input.readInt() != FORMAT_VERSION) return null
-            if (input.readUTF() != key.identity || input.readLong() != key.size || input.readLong() != key.mtime) return null
+            if (input.readUTF() != key.identity || input.readUTF() != EdgeCache.extractorStamp) return null
+            if (input.readLong() != key.size || input.readLong() != key.mtime) return null
             val count = input.readInt()
             val result = LinkedHashMap<String, List<String>?>(count * 2)
             repeat(count) {
@@ -89,6 +99,7 @@ internal class SupertypeCache(private val dir: Path) {
                 out.writeInt(MAGIC)
                 out.writeInt(FORMAT_VERSION)
                 out.writeUTF(key.identity)
+                out.writeUTF(EdgeCache.extractorStamp)
                 out.writeLong(key.size)
                 out.writeLong(key.mtime)
                 out.writeInt(entries.size)
@@ -122,14 +133,14 @@ internal class SupertypeCache(private val dir: Path) {
     }
 
     internal companion object {
-        const val FORMAT_VERSION: Int = 1
+        const val FORMAT_VERSION: Int = 2
         private const val MAGIC: Int = 0x4A445853 // "JDXS"
         private const val TRAILER_BYTES = 8
 
         /**
          * Why the `.supers` file [file] (named [name]) can never be hit again, or `null` when
          * it might be (issue #246, `jdx cache gc`): corrupt or truncated, another format
-         * version, a name that is not its identity's hash, or a source jar / JDK that is gone
+         * version or extractor stamp than this build's, a name that is not its identity's hash, or a source jar / JDK that is gone
          * or whose size/mtime differ from the header. Anything unreadable about the *source*
          * reads as "keep" (the caller catches).
          */
@@ -146,16 +157,19 @@ internal class SupertypeCache(private val dir: Path) {
             } catch (_: Exception) {
                 return "corrupt"
             }
-            val (identity, size, mtime) = try {
+            val (key, stamp) = try {
                 val format = input.readInt()
                 if (format != FORMAT_VERSION) return "format version $format"
-                Triple(input.readUTF(), input.readLong(), input.readLong())
+                val source = input.readUTF()
+                val stamp = input.readUTF()
+                EdgeCache.Key(source, input.readLong(), input.readLong()) to stamp
             } catch (_: Exception) {
                 return "corrupt"
             }
-            val expected = EdgeCache.Key(identity, size, mtime).fileName.removeSuffix(".edges") + ".supers"
+            val expected = key.fileName.removeSuffix(".edges") + ".supers"
             if (expected != name) return "name does not match its identity"
-            return EdgeCache.sourceStaleReason(identity, size, mtime)
+            if (stamp != EdgeCache.extractorStamp) return "other jdx extractor"
+            return EdgeCache.sourceStaleReason(key.identity, key.size, key.mtime)
         }
     }
 }

@@ -247,8 +247,7 @@ internal class EdgeCache(internal val dir: Path) {
      * scanned live once, the v2 cache file is published, and matching items are delivered
      * directly with their already-read class bytes.
      *
-     * Callbacks arrive in artifact entry order either way. [preopened] is this [key]'s
-     * file when the caller already holds it from [openOrBuild], so it is not read twice.
+     * Callbacks arrive in artifact entry order either way.
      */
     fun lookupTargets(
         root: ArtifactRoot,
@@ -257,13 +256,12 @@ internal class EdgeCache(internal val dir: Path) {
         metaTarget: String? = null,
         wantThrows: Boolean = false,
         wantAnnotations: Boolean = false,
-        preopened: IndexedFile? = null,
         visitUnreadable: (entry: String, detail: String) -> Unit,
         visitEdge: (entry: String, edge: ReferenceEdge) -> Unit,
         visitMetaWarning: (entry: String, warning: Warning) -> Unit = { _, _ -> },
         visitMetaCandidate: (entry: String, preloadedBytes: ByteArray?) -> Unit = { _, _ -> },
     ) {
-        val cached = preopened ?: readValid(key)
+        val cached = readValid(key)
         if (cached != null) {
             val hit = cached.lookupTargets(targetOwners, metaTarget, wantThrows, wantAnnotations)
             if (hit != null) {
@@ -503,20 +501,6 @@ internal class EdgeCache(internal val dir: Path) {
         }
 
         /**
-         * Binary names (by entry path) of every class [AsmClassReader] cannot load from
-         * this artifact: unreadable, corrupt, too new or unnameable. Loading one of them
-         * live adds a warning. `null` if structurally invalid.
-         */
-        fun unloadableBinaries(): Set<String>? = try {
-            val out = HashSet<String>()
-            for (bad in readUnreadableList()) out.add(binaryOf(bad.entry))
-            for (bad in readMetaWarnings()) out.add(binaryOf(bad.entry))
-            out
-        } catch (_: Exception) {
-            null
-        }
-
-        /**
          * Entries that hold a class of another name than their path says (a class directory
          * rooted too high, a repackaged jar): class binary name to entry paths, in artifact
          * order. Entries without edges are left out — they have no outgoing calls to find.
@@ -552,8 +536,6 @@ internal class EdgeCache(internal val dir: Path) {
             }
             return Arrays.equals(bytes, path + nameLength, pathEnd, CLASS_SUFFIX, 0, CLASS_SUFFIX.size)
         }
-
-        private fun binaryOf(entry: String): String = entry.removeSuffix(".class").replace('/', '.')
 
         /**
          * Decodes only the edges targeting [targetOwners] (by `toOwner`), plus all
