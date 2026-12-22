@@ -209,6 +209,8 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
         val lineSizes: List<Int>,
         /** Character offsets, end exclusive, by definition address. */
         val spans: Map<Int, IntRange>,
+        /** Where a definition's name is, for those that recorded it. */
+        val namePoints: Map<Int, Int>,
         val docs: Map<Int, Pair<String, IntRange>>,
     ) {
         /** Offset of the first character of each line; a line's size leaves out its newline. */
@@ -240,6 +242,7 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
         if (lineCount > limit - position) throw ScalaFormatException("line count exceeds the data")
         val lineSizes = List(lineCount) { nat(limit) }
         val spans = HashMap<Int, IntRange>()
+        val namePoints = HashMap<Int, Int>()
         var sourceFile: String? = null
         var address = 0
         var start = 0
@@ -256,12 +259,12 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
             address += header shr 3
             if (header and 4 != 0) start += longInt(limit).toInt()
             if (header and 2 != 0) end += longInt(limit).toInt()
-            if (header and 1 != 0) longInt(limit)
+            if (header and 1 != 0) namePoints[address] = start + longInt(limit).toInt()
             if (start in 0..end) spans[address] = start until end
         }
         val file = (sourceFile ?: return null).replace('\\', '/')
         val isAbsolute = file.startsWith("/") || file.getOrNull(1) == ':'
-        return Positions(if (isAbsolute) file.substringAfterLast('/') else file, lineSizes, spans, readComments())
+        return Positions(if (isAbsolute) file.substringAfterLast('/') else file, lineSizes, spans, namePoints, readComments())
     }
 
     private fun readComments(): Map<Int, Pair<String, IntRange>> {
@@ -292,13 +295,15 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
     fun memberSpan(internalName: String, member: ScalaMember): ScalaSourceSpan? {
         val known = positions ?: return null
         val own = known.spans[member.address]
-        val type = classes[internalName]?.let { known.spans[it.address] }
+        val typeAddress = classes[internalName]?.address ?: -1
+        val type = known.spans[typeAddress]
         // A primary constructor is written as the class header, so that is what its span becomes.
         val isPrimary = member.kind == ScalaMemberKind.CONSTRUCTOR && member.address == primaryConstructor(internalName)
         val range = when {
             !isPrimary -> own
             type == null -> null
-            own == null || own.isEmpty() -> type.first..type.first
+            // No parameter list: from the class's annotations to its name.
+            own == null || own.isEmpty() -> type.first..(known.namePoints[typeAddress] ?: type.first).coerceIn(type)
             else -> type.first..own.last
         }
         return spanAt(member.address, range)
