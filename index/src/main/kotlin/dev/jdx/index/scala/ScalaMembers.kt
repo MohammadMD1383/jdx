@@ -100,7 +100,7 @@ internal object ScalaMembers {
         }.map(::keyOf)
     }
 
-    private val DEFAULT_GETTER = Regex("""\$default\$\d+$""")
+    private val DEFAULT_GETTER = Regex("\\\$default\\\$\\d+$")
 
     /** Every member that maps to exactly one method, with that method. */
     internal fun pair(
