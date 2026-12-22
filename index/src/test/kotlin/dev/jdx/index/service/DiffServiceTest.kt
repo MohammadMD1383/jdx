@@ -116,6 +116,118 @@ class DiffServiceTest {
         reportOf(scoped).report.outOfScope shouldBe 1
     }
 
+    /** A consumer class dir holding `c.Client#run()`, whose body calls `d.Greeter#[called]()`. */
+    private fun consumerDir(dir: Path, called: String): Path {
+        val writer = org.objectweb.asm.ClassWriter(org.objectweb.asm.ClassWriter.COMPUTE_MAXS)
+        writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "c/Client", null, "java/lang/Object", null)
+        writer.visitSource("Client.java", null)
+        val run = writer.visitMethod(Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC, "run", "()V", null, null)
+        run.visitCode()
+        val start = org.objectweb.asm.Label()
+        run.visitLabel(start)
+        run.visitLineNumber(12, start)
+        run.visitInsn(Opcodes.ACONST_NULL)
+        run.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "d/Greeter", called, "()V", false)
+        run.visitInsn(Opcodes.RETURN)
+        run.visitMaxs(0, 0)
+        run.visitEnd()
+        writer.visitEnd()
+        java.nio.file.Files.createDirectories(dir.resolve("c"))
+        java.nio.file.Files.write(dir.resolve("c/Client.class"), writer.toByteArray())
+        return dir
+    }
+
+    @Test
+    fun `used-by keeps only the findings the consumer calls and names the call site`(@TempDir temp: Path) {
+        val old = diffJar(temp.resolve("v1.jar"), greeter("greet", "legacy", "other"))
+        val new = diffJar(temp.resolve("v2.jar"), greeter("greet"))
+        val consumer = consumerDir(temp.resolve("classes"), "legacy")
+
+        val outcome = JdxService.diff(
+            side(old),
+            side(new),
+            DiffOptions(failOn = FailOn.BREAKING, usedBy = listOf(consumer.toString())),
+        )
+
+        outcome.exitCode shouldBe 1
+        val report = reportOf(outcome).report
+        report.findings.map { it.ref } shouldBe listOf("d.Greeter#legacy()")
+        report.outOfScope shouldBe 1
+        report.usedBy shouldBe listOf("classes")
+        outcome.renderText(false) shouldContain "  used by c.Client#run() (call)  Client.java:12"
+
+        // A consumer that touches nothing removed proves the upgrade safe.
+        val safe = JdxService.diff(
+            side(old),
+            side(new),
+            DiffOptions(failOn = FailOn.BREAKING, usedBy = listOf(consumerDir(temp.resolve("safe"), "greet").toString())),
+        )
+        safe.exitCode shouldBe 0
+        reportOf(safe).report.identical shouldBe true
+    }
+
+    /** `d/Listener`, an interface with the abstract methods [names]. */
+    private fun listener(vararg names: String): ByteArray {
+        val writer = org.objectweb.asm.ClassWriter(0)
+        val flags = Opcodes.ACC_PUBLIC or Opcodes.ACC_ABSTRACT
+        writer.visit(Opcodes.V17, flags or Opcodes.ACC_INTERFACE, "d/Listener", null, "java/lang/Object", null)
+        for (name in names) writer.visitMethod(flags, name, "()V", null, null).visitEnd()
+        writer.visitEnd()
+        return writer.toByteArray()
+    }
+
+    @Test
+    fun `used-by keeps a new interface method that a consumer lambda cannot implement`(@TempDir temp: Path) {
+        fun jar(name: String, bytes: ByteArray): Path = temp.resolve(name).also { path ->
+            java.util.jar.JarOutputStream(java.nio.file.Files.newOutputStream(path)).use { out ->
+                out.putNextEntry(java.util.jar.JarEntry("d/Listener.class"))
+                out.write(bytes)
+                out.closeEntry()
+            }
+        }
+        val old = jar("v1.jar", listener("on"))
+        val new = jar("v2.jar", listener("on", "off"))
+        val writer = org.objectweb.asm.ClassWriter(org.objectweb.asm.ClassWriter.COMPUTE_MAXS)
+        writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "c/Client", null, "java/lang/Object", null)
+        val run = writer.visitMethod(Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC, "run", "()V", null, null)
+        run.visitCode()
+        val metafactory = org.objectweb.asm.Handle(
+            Opcodes.H_INVOKESTATIC, "java/lang/invoke/LambdaMetafactory", "metafactory",
+            "(Ljava/lang/invoke/MethodHandles\$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;" +
+                "Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;)" +
+                "Ljava/lang/invoke/CallSite;",
+            false,
+        )
+        val noArgs = org.objectweb.asm.Type.getMethodType("()V")
+        val body = org.objectweb.asm.Handle(Opcodes.H_INVOKESTATIC, "c/Client", "run", "()V", false)
+        run.visitInvokeDynamicInsn("on", "()Ld/Listener;", metafactory, noArgs, body, noArgs)
+        run.visitInsn(Opcodes.POP)
+        run.visitInsn(Opcodes.RETURN)
+        run.visitMaxs(0, 0)
+        run.visitEnd()
+        writer.visitEnd()
+        val consumer = temp.resolve("classes")
+        java.nio.file.Files.createDirectories(consumer.resolve("c"))
+        java.nio.file.Files.write(consumer.resolve("c/Client.class"), writer.toByteArray())
+
+        val outcome = JdxService.diff(
+            side(old),
+            side(new),
+            DiffOptions(failOn = FailOn.BREAKING, usedBy = listOf(consumer.toString())),
+        )
+
+        outcome.exitCode shouldBe 1
+        reportOf(outcome).report.findings.map { it.ref } shouldBe listOf("d.Listener#off()")
+        outcome.renderText(false) shouldContain "  used by c.Client#run() (lambda)"
+    }
+
+    @Test
+    fun `a used-by glob that matches nothing is a usage error`(@TempDir temp: Path) {
+        val old = diffJar(temp.resolve("v1.jar"), greeter("greet"))
+        val outcome = JdxService.diff(side(old), side(old), DiffOptions(usedBy = listOf(globIn(temp, "nope-*.jar"))))
+        outcome.exitCode shouldBe 3
+    }
+
     @Test
     fun `a member only the new jar declares is reported as MEMBER_ADDED`(@TempDir temp: Path) {
         // The differ-level proof that the two snapshots are the two jars: if the

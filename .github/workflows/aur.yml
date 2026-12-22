@@ -1,0 +1,74 @@
+name: aur
+
+# Proves packaging/aur builds and works as a real Arch package (issue #316): .SRCINFO
+# matches the PKGBUILD, makepkg builds it from the published release asset as a
+# non-root user (makepkg refuses root), pacman installs it, and the installed jdx
+# answers. Nothing here talks to the AUR; release.yml's aur job does the push.
+
+on:
+  pull_request:
+    paths:
+      - "packaging/aur/**"
+      - "scripts/update-aur-package.sh"
+      - ".github/workflows/aur.yml"
+  push:
+    branches: [main]
+    paths:
+      - "packaging/aur/**"
+  # release.yml's aur job dispatches this after it bumps packaging/aur on main
+  # (a push made with GITHUB_TOKEN starts no workflow by itself).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: archlinux:base-devel
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the Java runtime and namcap
+        run: pacman -Syu --noconfirm --needed jre21-openjdk namcap
+
+      - name: Create the build user
+        run: |
+          useradd --create-home builder
+          install -d -o builder -g builder /home/builder/jdx-bin
+          install -o builder -g builder -m 644 \
+            packaging/aur/PKGBUILD packaging/aur/.SRCINFO /home/builder/jdx-bin/
+
+      - name: .SRCINFO matches the PKGBUILD
+        working-directory: /home/builder/jdx-bin
+        run: runuser -u builder -- makepkg --printsrcinfo | diff -u .SRCINFO -
+
+      - name: makepkg
+        working-directory: /home/builder/jdx-bin
+        run: runuser -u builder -- makepkg --noconfirm
+
+      # namcap exits 0 whatever it finds, so fail on its error (E:) lines only.
+      - name: namcap
+        working-directory: /home/builder/jdx-bin
+        run: |
+          namcap PKGBUILD jdx-bin-*.pkg.tar.zst | tee /tmp/namcap.txt
+          ! grep -E '(^| )E: ' /tmp/namcap.txt
+
+      - name: Install the package
+        working-directory: /home/builder/jdx-bin
+        run: pacman -U --noconfirm jdx-bin-*.pkg.tar.zst
+
+      - name: Installed jdx answers as a normal user
+        working-directory: /home/builder
+        run: |
+          version="$(sed -n 's/^pkgver=//p' jdx-bin/PKGBUILD)"
+          test "$(readlink /usr/bin/jdx)" = /usr/share/jdx/jdx
+          pacman -Ql jdx-bin | grep -qx 'jdx-bin /usr/share/licenses/jdx-bin/LICENSE'
+          runuser -u builder -- env HOME=/home/builder jdx version | tee /tmp/version.txt
+          grep -qxF "jdx version $version" /tmp/version.txt
+          runuser -u builder -- env HOME=/home/builder \
+            jdx signature 'java.util.List#of(java.lang.Object)' --no-daemon

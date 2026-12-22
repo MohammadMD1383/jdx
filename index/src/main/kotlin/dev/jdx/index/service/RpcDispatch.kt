@@ -143,7 +143,7 @@ import java.nio.file.Paths
  *   `fetch`, `repo` (comma-separated `--repo` mirrors), `visibility`
  *   (public|all), `includeSynthetic`, `severity` (all|suspicious|breaking),
  *   `failOn` (none|breaking|any), `limit`, and comma-separated `package` /
- *   `excludePackage` scope patterns (issue #338). `diff` ignores the classpath
+ *   `excludePackage` scope patterns and `usedBy` consumer specs (issue #338). `diff` ignores the classpath
  *   `roots` it is handed — it names its own two artifacts.
  *
  * `version`/`doctor`/`health` are transport-level (T-041): they never reach this
@@ -403,6 +403,7 @@ public fun JdxService.dispatch(request: RpcRequest, roots: RootsSpec): ServiceOu
                     packages = scope.csv("package"),
                     excludePackages = scope.csv("excludePackage"),
                 ),
+                usedBy = scope.csv("usedBy"),
             ),
             // `roots` is intentionally not passed on: a diff names its own two
             // artifacts and reads nothing else, so a classpath (and the JDK in

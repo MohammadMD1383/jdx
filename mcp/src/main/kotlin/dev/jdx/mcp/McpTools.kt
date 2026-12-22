@@ -1336,6 +1336,14 @@ public val ALL_MCP_TOOLS: List<McpToolDefinition> = listOf(
                 description = "Leave out types in these packages, comma-separated, same rules as package.",
                 examples = listOf("*.mixin,*.impl"),
             ),
+            stringParam(
+                name = "usedBy",
+                description = "Keep only findings that this consumer's bytecode touches: jars, class " +
+                    "directories or globs, comma-separated. Matches calls, field access, type mentions, " +
+                    "supertypes, overrides and Mixin targets on JVM identity. Each kept finding lists its " +
+                    "use sites in findings[].usedBy.",
+                examples = listOf("build/classes/java/main"),
+            ),
             enumParam(
                 name = "failOn",
                 description = "When the call is an error. none (default) is code 0 whenever the comparison " +

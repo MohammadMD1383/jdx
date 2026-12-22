@@ -6,6 +6,7 @@ import dev.jdx.core.model.TypeKind
 import dev.jdx.core.model.TypeName
 import dev.jdx.core.model.Visibility
 import dev.jdx.core.diff.CompatRule.ABSTRACT_ADDED
+import dev.jdx.core.diff.CompatRule.ABSTRACT_METHOD_ADDED
 import dev.jdx.core.diff.CompatRule.ABSTRACT_REMOVED
 import dev.jdx.core.diff.CompatRule.ANNOTATION_DEFAULT_CHANGED
 import dev.jdx.core.diff.CompatRule.CHECKED_EXCEPTION_ADDED
@@ -88,7 +89,7 @@ public object ApiDiffer {
                 findings.add(DiffFinding(TYPE_REMOVED, binaryName, oldType.canonicalRef))
             } else {
                 findings.addAll(typeFindings(oldType, newType))
-                findings.addAll(memberFindings(oldType, newType, new))
+                findings.addAll(memberFindings(oldType, newType, old, new))
             }
         }
         for ((binaryName, newType) in new.types) {
@@ -145,7 +146,12 @@ public object ApiDiffer {
 
     // -- members ----------------------------------------------------------------
 
-    private fun memberFindings(oldType: ApiType, newType: ApiType, new: ApiSnapshot): List<DiffFinding> {
+    private fun memberFindings(
+        oldType: ApiType,
+        newType: ApiType,
+        old: ApiSnapshot,
+        new: ApiSnapshot,
+    ): List<DiffFinding> {
         val oldMembers = oldType.members
         val newMembers = newType.members
         val removed = oldMembers.keys.filterNot { it in newMembers }.toMutableSet()
@@ -164,12 +170,14 @@ public object ApiDiffer {
                         // A field's canonical ref carries no type, so "now: <ref>" would
                         // print the same string twice. The types are the whole news.
                         detail = "${oldKey.type.binaryName} -> ${(newKey as ApiFieldKey).type.binaryName}",
+                        member = oldKey,
                     )
                     is ApiMethodKey -> DiffFinding(
                         rule = PARAMETER_TYPE_CHANGED,
                         type = oldType.binaryName,
                         ref = oldMembers.getValue(oldKey).canonicalRef,
                         detail = "now: " + newMembers.getValue(newKey).canonicalRef,
+                        member = oldKey,
                     )
                 }
             },
@@ -204,6 +212,7 @@ public object ApiDiffer {
                         } else {
                             "JVM name ${oldKey.name} -> ${newKey.name}"
                         },
+                        member = oldKey,
                     )
                 }
             },
@@ -219,6 +228,7 @@ public object ApiDiffer {
                         type = oldType.binaryName,
                         ref = ref,
                         detail = "declared by ${inherited.declaringType}",
+                        member = key,
                     ),
                 )
                 is Inheritance.Unchecked -> findings.add(
@@ -228,6 +238,7 @@ public object ApiDiffer {
                         ref = ref,
                         detail = "supertype ${inherited.missingType} is not in " +
                             "${new.artifact}; inheritance not checked",
+                        member = key,
                     ),
                 )
                 is Inheritance.Gone -> findings.add(
@@ -235,6 +246,7 @@ public object ApiDiffer {
                         rule = if (isEnumConstant(oldType, key, member)) ENUM_CONSTANT_REMOVED else MEMBER_REMOVED,
                         type = oldType.binaryName,
                         ref = ref,
+                        member = key,
                     ),
                 )
             }
@@ -242,12 +254,12 @@ public object ApiDiffer {
 
         for (key in added.sortedBy { apiKeySortText(it) }) {
             val member = newMembers.getValue(key)
-            val rule = if (isNewInterfaceRequirement(newType, key, member)) {
-                INTERFACE_METHOD_ADDED
-            } else {
-                MEMBER_ADDED
+            val rule = when {
+                isNewInterfaceRequirement(newType, key, member) -> INTERFACE_METHOD_ADDED
+                isNewSubclassRequirement(oldType, newType, key, member, old) -> ABSTRACT_METHOD_ADDED
+                else -> MEMBER_ADDED
             }
-            findings.add(DiffFinding(rule, oldType.binaryName, member.canonicalRef))
+            findings.add(DiffFinding(rule, oldType.binaryName, member.canonicalRef, member = key))
         }
 
         for (key in oldMembers.keys) {
@@ -278,6 +290,32 @@ public object ApiDiffer {
         if (owner.kind != TypeKind.INTERFACE) return false
         if (key !is ApiMethodKey) return false
         return member.access.has(AccessFlag.ABSTRACT) && !member.access.has(AccessFlag.STATIC)
+    }
+
+    /**
+     * The class twin of [isNewInterfaceRequirement] (issue #346): an abstract method
+     * added to a class that someone outside it could already extend — not final, with
+     * a constructor on the compared surface that is not private. Re-declaring an
+     * abstract method the old class already inherited obliges nobody to do anything
+     * new, so it stays additive.
+     */
+    private fun isNewSubclassRequirement(
+        oldType: ApiType,
+        newType: ApiType,
+        key: ApiMemberKey,
+        member: ApiMember,
+        old: ApiSnapshot,
+    ): Boolean {
+        if (oldType.kind != TypeKind.CLASS || newType.kind != TypeKind.CLASS) return false
+        if (key !is ApiMethodKey) return false
+        if (!member.access.has(AccessFlag.ABSTRACT) || member.access.has(AccessFlag.STATIC)) return false
+        if (oldType.access.has(AccessFlag.FINAL)) return false
+        val extensible = oldType.members.any { (memberKey, constructor) ->
+            memberKey is ApiMethodKey && memberKey.name == "<init>" && !constructor.access.has(AccessFlag.PRIVATE)
+        }
+        if (!extensible) return false
+        val inherited = inheritedFrom(oldType, key, member, old) as? Inheritance.Found ?: return true
+        return old.types[inherited.declaringType]?.members?.get(key)?.access?.has(AccessFlag.ABSTRACT) != true
     }
 
     /** The name an enum constant is stored under: `public static final` of the enum's own type. */
@@ -352,7 +390,7 @@ public object ApiDiffer {
         val findings = mutableListOf<DiffFinding>()
         val ref = old.canonicalRef
         fun emit(rule: CompatRule, detail: String = "") {
-            findings.add(DiffFinding(rule, oldType.binaryName, ref, detail))
+            findings.add(DiffFinding(rule, oldType.binaryName, ref, detail, old.key))
         }
 
         val shapeChanged = old.returnType != new.returnType
@@ -380,7 +418,7 @@ public object ApiDiffer {
         }
         parameterNameFindings(oldType, old.parameterNames, new.parameterNames) { rule, detail -> emit(rule, detail) }
         kotlinMethodFindings(old, new) { rule, detail -> emit(rule, detail) }
-        findings.addAll(annotationFindings(old.annotations, new.annotations, oldType.binaryName, ref))
+        findings.addAll(annotationFindings(old.annotations, new.annotations, oldType.binaryName, ref, old.key))
         if (!old.deprecated && new.deprecated) emit(DEPRECATED_ADDED)
         if (old.deprecated && !new.deprecated) emit(DEPRECATED_REMOVED)
         return findings
@@ -390,7 +428,7 @@ public object ApiDiffer {
         val findings = mutableListOf<DiffFinding>()
         val ref = old.canonicalRef
         fun emit(rule: CompatRule, detail: String = "") {
-            findings.add(DiffFinding(rule, oldType.binaryName, ref, detail))
+            findings.add(DiffFinding(rule, oldType.binaryName, ref, detail, old.key))
         }
 
         accessFindings(
@@ -406,7 +444,7 @@ public object ApiDiffer {
         }
         if (old.genericSignature != new.genericSignature) emit(GENERIC_SIGNATURE_CHANGED, "")
         kotlinFieldFindings(old, new) { rule, detail -> emit(rule, detail) }
-        findings.addAll(annotationFindings(old.annotations, new.annotations, oldType.binaryName, ref))
+        findings.addAll(annotationFindings(old.annotations, new.annotations, oldType.binaryName, ref, old.key))
         if (!old.deprecated && new.deprecated) emit(DEPRECATED_ADDED)
         if (old.deprecated && !new.deprecated) emit(DEPRECATED_REMOVED)
         return findings

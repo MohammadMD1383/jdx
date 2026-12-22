@@ -160,15 +160,23 @@ about 2.6 s live, 3.3 s on the first cached run, and 0.95 s after that. The JDK'
 edge file is about 30 MB. `callers` gains less, because building the call tree
 costs more than the scan does.
 
+- **Indexed reads (format v2, [issue #269](https://github.com/MohammadMD1383/jdx/issues/269)).**
+  Each `.edges` file carries a random-access UTF-8 string pool, a sorted `toOwner` target
+  index pointing into target-grouped edge buckets, a sorted `throws`/annotation metadata
+  index, and cached metadata warnings. Warm `usages`, `callers`, `calls` and `samples`
+  binary-search only the target buckets they need instead of decoding every edge in the
+  artifact, and `usages <Type>` opens only classes that actually declare `throws` or carry
+  annotations for the target. Older v1 `.edges` files are transparently rewritten on the
+  next query and swept by `jdx cache gc`.
 - **Same answers.** Output with the cache is byte-identical to output without it.
   Differential tests compare cache-off, cold and warm runs.
 - **Invalidation.** A cache file is keyed by the jar's real path plus the
   multi-release feature it was read for (`--release`, else the running JDK). For the
   JDK it is keyed by `java.home` plus the runtime version. A file is ignored and
   rewritten when the jar's (or `lib/modules`') size or mtime changes, or when a jdx
-  build extracts edges differently. A CRC check plus a structural pass over the whole
-  file (before any edge is used) turns a corrupt, truncated or malformed file into a
-  rescan, never an error or a partial answer.
+  build extracts edges differently. A CRC check, an O(1) section-directory check and
+  decode-before-visit validation on every accessed bucket turn a corrupt, truncated or
+  malformed file into a rescan, never an error or a partial answer.
 - **Never fails a query.** If the cache directory is unwritable or the disk is full,
   the query runs the normal live scan.
 - **`hierarchy` too.** With the cache on, `hierarchy --down` also keeps each jar's (and
@@ -205,9 +213,10 @@ costs more than the scan does.
 
 #### Minecraft-scale numbers
 
-Measured with jdx 1.8.11 on the vanilla Minecraft 1.21.1 client jar (8,269 classes,
-26.8 MB, obfuscated; the public `client.jar` from Mojang's version manifest), JDK 21,
-on a shared 8-core Linux box under load, so read them as an order of magnitude
+Baseline measured with jdx 1.8.11 (v1 sequential edge cache) on the vanilla Minecraft
+1.21.1 client jar (8,269 classes, 26.8 MB, obfuscated; the public `client.jar` from
+Mojang's version manifest), JDK 21, on a shared 8-core Linux box under load, so read
+them as an order of magnitude
 ([issue #263](https://github.com/MohammadMD1383/jdx/issues/263)):
 
 | `jdx bench --include-usages` (median of 3) | with JDK | `--no-jdk` | target |
@@ -218,10 +227,10 @@ on a shared 8-core Linux box under load, so read them as an order of magnitude
 | `search` | 3285 ms | 394 ms | ≤ 250 ms |
 | `hierarchy` | 5292 ms | 1371 ms | ≤ 250 ms |
 | `usages-cold` (live scan) | 6787 ms | 1376 ms | ≤ 3000 ms |
-| `usages` (warm edge cache) | 3224 ms | 845 ms | ≤ 150 ms |
+| `usages` (warm edge cache, v1) | 3224 ms | 845 ms | ≤ 150 ms |
 
 CLI wall time, `jdx usages 'java.util.List#of' --jars client.jar --no-daemon` (JDK on
-the classpath, 833 usages):
+the classpath, 833 usages, v1 edge cache):
 
 | `JDX_INDEX_CACHE` | wall |
 |---|---|
@@ -231,16 +240,16 @@ the classpath, 833 usages):
 
 `callers 'java.util.List#of' --depth 2` took 30.7 s off and 23.7 s warm: the call tree,
 not the scan, dominates. Output was byte-identical with the cache off and warm for both
-commands. The edge files were 6.5 MB for the client jar and 29 MB for the JDK.
+commands. The v1 edge files were 6.5 MB for the client jar and 29 MB for the JDK.
 
-So the edge cache cuts a Minecraft-scale `usages` by roughly 4×, but the warm
-`usages`, `search` and `hierarchy` rows are still over the §15 targets; the JDK's
-edges are most of the cost.
-
-This is the first slice of
-[persistent index acceleration](https://github.com/MohammadMD1383/jdx/issues/5)
-([issue #225](https://github.com/MohammadMD1383/jdx/issues/225)). Indexed lookups that
-skip decoding every edge are the next step.
+With indexed v2 edge files ([issue #269](https://github.com/MohammadMD1383/jdx/issues/269))
+and per-process `jrt:/` listing reuse, the JDK `.edges` file shrinks to ~24 MB and warm
+`usages` drops roughly 35–45×: on a 15,199-class jar (`kotlin-gradle-plugin-2.4.20`, JDK 21),
+warm `usages` fell from `9665 ms` to `216 ms` with the JDK (`4299 ms` → `186 ms` `--no-jdk`);
+on a 5,661-class 4-jar bundle (`byte-buddy`, `javaparser-core`, `kotlin-reflect`, `vineflower`),
+warm `usages` measured `102 ms` with the JDK (`68 ms` `--no-jdk`, vs `14978 ms` cold) — within
+the ≤ 150 ms §15 target. The vanilla Minecraft 1.21.1 table above stays as the v1 baseline
+until re-measured with `client.jar`.
 
 The scale fixture is `minecraft-client.jar` under `~/.gradle/caches/fabric-loom/`
 (used when you pass no roots). Gson, from the local Gradle cache, is the everyday

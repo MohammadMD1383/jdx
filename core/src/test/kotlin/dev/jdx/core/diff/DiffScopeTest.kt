@@ -70,7 +70,7 @@ class DiffScopeTest {
         val text = report.renderText()
         text shouldContain "2 findings outside --package net.fabricmc.fabric.api"
         report.toJson("diff") shouldContain
-            "\"scope\":{\"packages\":[\"net.fabricmc.fabric.api\"],\"excludePackages\":[],\"outOfScope\":2}"
+            "\"scope\":{\"packages\":[\"net.fabricmc.fabric.api\"],\"excludePackages\":[],\"usedBy\":[],\"outOfScope\":2}"
     }
 
     @Test

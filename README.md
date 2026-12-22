@@ -112,6 +112,9 @@ irm https://raw.githubusercontent.com/MohammadMD1383/jdx/main/install-release.ps
 brew tap mohammadmd1383/jdx https://github.com/MohammadMD1383/jdx
 brew trust mohammadmd1383/jdx   # Homebrew 7+
 brew install mohammadmd1383/jdx/jdx
+
+# Arch Linux: build the jdx-bin package (not on the AUR yet)
+git clone https://github.com/MohammadMD1383/jdx && cd jdx/packaging/aur && makepkg -si
 ```
 
 Linux/macOS installs per-user into `~/.local/share/jdx` and links `~/.local/bin/jdx`.

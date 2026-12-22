@@ -31,7 +31,7 @@ class UpgradeService(
     private val installRoot: Path? = detectInstallRoot(),
     private val fetcher: MavenFetch.Fetcher = MavenFetch.httpFetcher(),
     private val processRunner: ProcessRunner = RealProcessRunner,
-    /** Where the running fat jar lives; a Homebrew Cellar path gets a `brew upgrade` hint (issue #289). */
+    /** Where the running fat jar lives; a Homebrew (issue #289) or jdx-bin (issue #316) path gets that package manager's hint. */
     private val codeLocation: Path? = detectCodeLocation(),
 ) {
 
@@ -82,6 +82,13 @@ class UpgradeService(
         if (installRoot == null && isHomebrewInstall(codeLocation)) {
             return UpgradeOutcome.NotReleaseInstall(
                 "this jdx was installed by Homebrew — run 'brew upgrade jdx' (jdx upgrade never touches a Homebrew install)",
+            )
+        }
+        if (installRoot == null && isArchPackageInstall(codeLocation)) {
+            return UpgradeOutcome.NotReleaseInstall(
+                "this jdx was installed by the Arch package jdx-bin — upgrade it with your AUR helper " +
+                    "(for example 'yay -S jdx-bin'), or rebuild it with 'makepkg -si' if you built it yourself " +
+                    "(jdx upgrade never touches a pacman install)",
             )
         }
         val root = installRoot
@@ -281,6 +288,14 @@ class UpgradeService(
          */
         internal fun isHomebrewInstall(code: Path?): Boolean =
             code != null && code.toString().replace('\\', '/').contains("/Cellar/jdx/")
+
+        /**
+         * Whether [code] sits where the Arch package `jdx-bin` installs it
+         * (`packaging/aur/PKGBUILD`, issue #316): the release tarball without the
+         * `.jdx-release` marker, owned and upgraded by pacman.
+         */
+        internal fun isArchPackageInstall(code: Path?): Boolean =
+            code != null && code.toString().replace('\\', '/').startsWith("/usr/share/jdx/libs/")
 
         fun detectInstallRoot(): Path? {
             return try {
