@@ -84,7 +84,8 @@ internal class PickleUnit private constructor(private val bytes: ByteArray) : Sc
         } catch (_: ScalaUnsupportedException) {
             null
         }
-        return ScalaDeclaration(text, members)
+        val (typeParameters, parents) = headerOf(symbol)
+        return ScalaDeclaration(text, members, typeParameters.map { symbol(it).decodedName }, parents)
     }
 
     // -- table access --------------------------------------------------------------
@@ -307,7 +308,7 @@ internal class PickleUnit private constructor(private val bytes: ByteArray) : Sc
         val replaced = replace(body, wildcards, depth)
         val rest = quantified.filterNot { it.name.startsWith("_$") }
         if (rest.isEmpty()) return replaced
-        val clause = rest.joinToString("; ") { "type " + typeParameter(it.index, depth + 1) }
+        val clause = rest.joinToString("; ") { "type " + ScalaTypeText.typeParameter(typeParameter(it.index, depth + 1)) }
         return ScalaType.Existential(replaced, clause)
     }
 
@@ -348,14 +349,14 @@ internal class PickleUnit private constructor(private val bytes: ByteArray) : Sc
 
     // -- declarations --------------------------------------------------------------
 
-    private fun typeParameter(index: Int, depth: Int): String {
+    private fun typeParameter(index: Int, depth: Int): ScalaTypeParameter {
         val symbol = symbol(index)
         val variance = when {
             symbol.has(COVARIANT) -> "+"
             symbol.has(CONTRAVARIANT) -> "-"
             else -> ""
         }
-        return ScalaTypeText.typeParameter(symbol.decodedName, variance, type(symbol.info, depth + 1))
+        return ScalaTypeParameter(symbol.decodedName, variance, type(symbol.info, depth + 1))
     }
 
     private fun memberOf(symbol: Symbol, siblingNames: Set<String>): ScalaMember? {
@@ -440,7 +441,8 @@ internal class PickleUnit private constructor(private val bytes: ByteArray) : Sc
         if (symbol.has(CASE) && symbol.tag != VALUE_SYMBOL) append("case ")
     }
 
-    private fun classText(symbol: Symbol, declared: List<Symbol>): String {
+    /** The class's type parameters (as references) and its parents. */
+    private fun headerOf(symbol: Symbol): Pair<List<Int>, List<ScalaType>> {
         var info = symbol.info
         var typeParameters = emptyList<Int>()
         if (entry(info).tag == POLY_TYPE) {
@@ -449,6 +451,18 @@ internal class PickleUnit private constructor(private val bytes: ByteArray) : Sc
             typeParameters = parts.drop(1)
         }
         if (entry(info).tag != CLASS_INFO) throw ScalaFormatException("class without a class type")
+        val parents = references(info).drop(1).mapNotNull { parent ->
+            try {
+                type(parent)
+            } catch (_: ScalaUnsupportedException) {
+                null
+            }
+        }
+        return typeParameters to parents
+    }
+
+    private fun classText(symbol: Symbol, declared: List<Symbol>): String {
+        val (typeParameters, parents) = headerOf(symbol)
         val keyword = when {
             symbol.has(MODULE) -> "object"
             symbol.has(TRAIT) -> "trait"
@@ -457,13 +471,6 @@ internal class PickleUnit private constructor(private val bytes: ByteArray) : Sc
         val header = buildList {
             if (typeParameters.isNotEmpty()) add(ScalaClause.Types(typeParameters.map { typeParameter(it, 0) }))
             if (keyword == "class") addAll(constructorHeader(symbol, declared))
-        }
-        val parents = references(info).drop(1).mapNotNull { parent ->
-            try {
-                type(parent)
-            } catch (_: ScalaUnsupportedException) {
-                null
-            }
         }
         return ScalaClassText.render(modifiers(symbol) + keyword, symbol.decodedName, header, parents, symbol.has(CASE))
     }

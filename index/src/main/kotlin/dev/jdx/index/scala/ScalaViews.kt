@@ -110,7 +110,16 @@ internal object ScalaViews {
     private fun signatureFor(node: ClassNode, siblings: ScalaSiblings): ScalaSignature? {
         val own = siblings.remember(node.name) { readSignature(node, siblings) }
         if (own != null) return own
-        val name = node.name
+        return enclosingSignature(node.name, siblings)
+    }
+
+    /** The declarations covering [internalName], when its signature is there and readable. */
+    fun unitOf(internalName: String, siblings: ScalaSiblings): ScalaUnit? {
+        val signature = siblings.signatureOf(internalName) ?: enclosingSignature(internalName, siblings)
+        return (signature as? ScalaSignature.Readable)?.unit
+    }
+
+    private fun enclosingSignature(name: String, siblings: ScalaSiblings): ScalaSignature? {
         var dollar = name.indexOf('$', startIndex = name.lastIndexOf('/') + 2)
         repeat(MAX_OUTER_NAMES) {
             if (dollar == -1) return null

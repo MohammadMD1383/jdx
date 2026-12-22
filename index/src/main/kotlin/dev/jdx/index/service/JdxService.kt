@@ -29,7 +29,9 @@ import dev.jdx.core.model.ReferenceKind
 import dev.jdx.core.model.SymbolRef
 import dev.jdx.core.model.TypeKind
 import dev.jdx.core.model.TypeName
+import dev.jdx.index.scala.ScalaInheritance
 import dev.jdx.index.scala.ScalaSiblings
+import dev.jdx.index.scala.ScalaViews
 import dev.jdx.core.model.TypeSymbolRef
 import dev.jdx.core.model.Visibility
 import dev.jdx.core.model.kotlinViewKey
@@ -1562,9 +1564,10 @@ public object JdxService {
             if (mode == QueryMode.SHOW) {
                 return ServiceOutcome.Card(buildClassCard(target, provenance, sortedWarnings))
             }
+            val inheritance = if (filters.view == MemberView.JVM) null else workspace.scalaInheritance(target)
             val resolved = MemberResolver.resolve(
-                target,
-                workspace::loadByName,
+                inheritance?.view(target) ?: target,
+                { name -> workspace.loadByName(name)?.let { inheritance?.view(it) ?: it } },
                 MemberResolutionOptions(
                     includeSynthetic = includeSynthetic,
                     // `--view jvm` (T-037): the JVM projection ignores every Kotlin view.
@@ -1610,6 +1613,13 @@ public object JdxService {
     private fun relevantTo(view: MemberView, warnings: List<Warning>): List<Warning> =
         if (view == MemberView.JVM) warnings.filterNot { it.code == WarningCode.SCALA_SIGNATURE_UNREADABLE } else warnings
 
+    /**
+     * [target] with the Scala lines of the methods its traits mixed in (issue #352).
+     * Reads supertypes the caller did not ask about, so their warnings are dropped.
+     */
+    private fun withMixedInMembers(target: ClassInfo, opened: List<OpenRoot>, providers: Map<String, List<Int>>): ClassInfo =
+        Workspace(opened, providers, mutableListOf(), scalaViews = true).scalaInheritance(target)?.view(target) ?: target
+
     // -- workspace: lazy per-class loading over open roots ----------------------
 
     /**
@@ -1640,6 +1650,14 @@ public object JdxService {
                 classBytes = { name -> open.root.openClass("$name.class").use { it.readBytes() } },
                 resourceBytes = { path -> open.root.openResource(path).use { it.readBytes() } },
             )
+        }
+
+        /** Scala views as seen from [target] (issue #352); `null` for any other language. */
+        fun scalaInheritance(target: ClassInfo): ScalaInheritance? {
+            if (!scalaViews || !target.isScala) return null
+            return ScalaInheritance(target, ::load) { internalName ->
+                providers[internalName.replace('/', '.')]?.firstOrNull()?.let { ScalaViews.unitOf(internalName, scalaSiblingsOf(opened[it])) }
+            }
         }
 
         fun load(binary: String): ClassInfo? {
@@ -7214,14 +7232,15 @@ public object JdxService {
             }
 
             val workspace = Workspace(opened, providers, warnings, scalaViews = true)
-            val target = workspace.load(binary)
-            if (target == null) {
+            val loaded = workspace.load(binary)
+            if (loaded == null) {
                 return failure(
                     5,
                     rawRef,
                     "artifact read error: $binary in ${rootLabel(opened[winner], binary)} cannot be parsed",
                 )
             }
+            val target = if (options.view == MemberView.JVM) loaded else withMixedInMembers(loaded, opened, providers)
 
             val bytecodeMatches = matchBytecodeMembers(
                 target,
@@ -8284,14 +8303,15 @@ public object JdxService {
             }
 
             val workspace = Workspace(opened, providers, warnings, scalaViews = true)
-            val target = workspace.load(binary)
-            if (target == null) {
+            val loaded = workspace.load(binary)
+            if (loaded == null) {
                 return failure(
                     5,
                     rawRef,
                     "artifact read error: $binary in ${rootLabel(opened[winner], binary)} cannot be parsed",
                 )
             }
+            val target = if (!options.withSignature) loaded else withMixedInMembers(loaded, opened, providers)
 
             // Overload ambiguity is structural (D-009): decided from bytecode
             // before any source is read, so a stale sources jar cannot mislead.
