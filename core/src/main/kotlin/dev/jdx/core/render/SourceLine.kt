@@ -2,6 +2,7 @@ package dev.jdx.core.render
 
 import dev.jdx.core.model.Origin
 import dev.jdx.core.model.Provenance
+import dev.jdx.core.model.Reconstruction
 
 /**
  * The `source:` line for `body`/`source` answers (T-022/T-023/T-026): which
@@ -22,8 +23,15 @@ public fun renderSourceLine(
     val range = "$file:$startLine-$endLine"
     val releasePart = if (provenance?.release == null) "" else " (release ${provenance.release})"
     return when (provenance?.origin) {
-        Origin.DECOMPILED_VINEFLOWER ->
-            "source: decompiled by vineflower from $artifact · $range$releasePart  ⚠ reconstructed"
+        Origin.DECOMPILED_VINEFLOWER -> {
+            val language = when (provenance.reconstruction) {
+                null -> ""
+                Reconstruction.KOTLIN, Reconstruction.KOTLIN_BRACE_MATCHED -> " as Kotlin"
+                Reconstruction.JAVA -> " as Java"
+            }
+            val matched = if (provenance.reconstruction == Reconstruction.KOTLIN_BRACE_MATCHED) ", brace-matched" else ""
+            "source: decompiled by vineflower$language from $artifact · $range$releasePart  ⚠ reconstructed$matched"
+        }
         Origin.DECOMPILED_JAVAP ->
             "source: disassembled by javap from $artifact · $range$releasePart  ⚠ reconstructed"
         Origin.LEXER ->

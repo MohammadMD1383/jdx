@@ -55,21 +55,36 @@ public data class VineflowerDecompiler(
         classBytes: ByteArray,
         binaryName: String,
         classpath: List<Path>,
+    ): DecompileResult = decompile(classBytes, binaryName, classpath, kotlinAsJava = false)
+
+    override fun decompileClassAsJava(
+        classBytes: ByteArray,
+        binaryName: String,
+        classpath: List<Path>,
+    ): DecompileResult = decompile(classBytes, binaryName, classpath, kotlinAsJava = true)
+
+    private fun decompile(
+        classBytes: ByteArray,
+        binaryName: String,
+        classpath: List<Path>,
+        kotlinAsJava: Boolean,
     ): DecompileResult {
+        // The two texts of one Kotlin class are cached side by side.
+        val cacheEngine = if (kotlinAsJava) "${id.flag}-java" else id.flag
         val entryPath = stagedEntryPath(binaryName)
             ?: return DecompileResult.Failed("invalid class name for decompilation: '$binaryName'")
         if (classBytes.isEmpty()) {
             return DecompileResult.Failed("cannot decompile $binaryName: empty class bytes")
         }
-        cache.read(classBytes, id.flag, VINEFLOWER_VERSION)?.let { cached ->
+        cache.read(classBytes, cacheEngine, VINEFLOWER_VERSION)?.let { cached ->
             return DecompileResult.Decompiled(cached, VINEFLOWER_VERSION)
         }
-        return when (val run = runWithTimeout(binaryName, classBytes, entryPath, classpath)) {
+        return when (val run = runWithTimeout(binaryName, classBytes, entryPath, classpath, kotlinAsJava)) {
             is RunOutcome.Ok -> {
                 if (run.text.isBlank()) {
                     DecompileResult.Failed("vineflower produced no output for $binaryName")
                 } else {
-                    cache.write(classBytes, id.flag, VINEFLOWER_VERSION, run.text)
+                    cache.write(classBytes, cacheEngine, VINEFLOWER_VERSION, run.text)
                     DecompileResult.Decompiled(run.text, VINEFLOWER_VERSION)
                 }
             }
@@ -87,6 +102,7 @@ public data class VineflowerDecompiler(
         classBytes: ByteArray,
         entryPath: String,
         classpath: List<Path>,
+        kotlinAsJava: Boolean,
     ): RunOutcome {
         val future = decompilePool.submit<Map<String, String>> {
             synchronized(runnerLock) {
@@ -94,7 +110,7 @@ public data class VineflowerDecompiler(
                 try {
                     stageClassFile(staged, entryPath, classBytes)
                     val libraries = classpath.filter { Files.exists(it) }
-                    runner().decompile(staged, libraries)
+                    runner().decompile(staged, libraries, kotlinAsJava)
                 } finally {
                     deleteStagedDir(staged)
                 }
@@ -176,9 +192,10 @@ internal interface VineflowerRunner {
     /**
      * Decompiles every class under [stagedDir] (normally exactly one).
      * [libraries] are existing jar/dir files for type-context; returns each
-     * decompiled class by `/`-joined qualified name.
+     * decompiled class by `/`-joined qualified name. [kotlinAsJava] turns the Kotlin
+     * plugin off.
      */
-    fun decompile(stagedDir: Path, libraries: List<Path>): Map<String, String>
+    fun decompile(stagedDir: Path, libraries: List<Path>, kotlinAsJava: Boolean = false): Map<String, String>
 }
 
 /**

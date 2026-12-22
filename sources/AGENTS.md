@@ -16,6 +16,10 @@ dependency, never in the fat jar. `explicitApi()` is on.
   (`Foo.1`, `new 1(this)`) are first rewritten to equal-length `$` runs, then
   up to 10 single-token repairs; slices always cut the original text (issue #335).
   `JavaDocs` — rendered plain text + inherited-doc fallback.
+- `DecompiledKotlin` — one member out of the Kotlin text Vineflower writes, through
+  `KotlinLexer` (issue #358). That text is often invalid Kotlin, so everything uncertain is
+  `null` and the caller goes on with the Java text. Never loosen it to a best guess: a value
+  class writes its static `containsAll-impl` under the name `containsAll`.
 - `SourceSiblings` — same-file top-level siblings (`Matrix`/`Tag` in one `.java`).
 - `SourcesMismatch` — `SOURCES_VERSION_MISMATCH` detection; Kotlin pairs in
   declaration space (display + property names, data/value synthetics and

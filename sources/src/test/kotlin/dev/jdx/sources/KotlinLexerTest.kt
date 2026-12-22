@@ -308,4 +308,22 @@ class KotlinLexerTest {
         }
         return out
     }
+
+    @Test
+    fun `an accessor keeps its modifiers and stays with its property`() {
+        val src = """
+            class Box {
+                inline val size: Int
+                    inline get() { return 1 }
+                val name: String = "a"
+                override fun toString(): String = name
+            }
+        """.trimIndent()
+        val parsed = lexKotlinFile(src, "T.kt").shouldBeInstanceOf<KotlinParse.Parsed>()
+        parsed.confident shouldBe true
+        val members = parsed.file.declarations.single().children
+        members.map { it.name } shouldBe listOf("size", "name", "toString")
+        src.substring(members[0].startOffset, members[0].endOffset) shouldContain "return 1"
+        src.substring(members[1].startOffset, members[1].endOffset) shouldNotContain "override"
+    }
 }

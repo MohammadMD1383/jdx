@@ -80,7 +80,8 @@ public fun Warning.toJson(): String = buildString {
 /**
  * `{"artifact":"…","origin":"bytecode"}` plus `file`/`lines` when known
  * (source-derived only) and `release` when a versioned multi-release entry
- * answered. Origin prints lowercase, `_` as `-`. A null release is omitted.
+ * answered, and `reconstruction` for a decompiled Kotlin class. Enums print lowercase,
+ * `_` as `-`. A null release or reconstruction is omitted.
  */
 public fun Provenance.toJson(): String = buildString {
     append("{\"artifact\":").append(JsonEscape.quote(artifact))
@@ -89,6 +90,7 @@ public fun Provenance.toJson(): String = buildString {
     val range = lineRange
     if (file != null && range != null) append(",\"lines\":[").append(range.first).append(",").append(range.last).append("]")
     if (release != null) append(",\"release\":").append(release)
+    reconstruction?.let { append(",\"reconstruction\":").append(JsonEscape.quote(it.name.lowercase().replace('_', '-'))) }
     append("}")
 }
 

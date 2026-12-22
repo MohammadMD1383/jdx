@@ -384,6 +384,14 @@ class JavaBodiesTest {
     }
 
     @Test
+    fun `a nested class written alone at the top level is found`() {
+        val text = "package a;\npublic class Outer\$Inner {\n  public Outer\$Inner(int n) { }\n  void go() { }\n}\n"
+        val root = MemorySourceRoot(mapOf("a/Outer.java" to text))
+        foundBodies(root, ref("a.Outer\$Inner", "go", emptyList())).single().text shouldContain "go()"
+        foundBodies(root, ref("a.Outer\$Inner", "<init>", listOf("int"))).single().text shouldContain "(int n)"
+    }
+
+    @Test
     fun `annotation element slices to its declaration as a method`() {
         val root = MemorySourceRoot(
             mapOf(

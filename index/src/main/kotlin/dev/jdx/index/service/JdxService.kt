@@ -24,6 +24,7 @@ import dev.jdx.core.model.ModuleSymbolRef
 import dev.jdx.core.model.Origin
 import dev.jdx.core.model.PackageSymbolRef
 import dev.jdx.core.model.Provenance
+import dev.jdx.core.model.Reconstruction
 import dev.jdx.core.model.ReferenceEdge
 import dev.jdx.core.model.ReferenceKind
 import dev.jdx.core.model.SymbolRef
@@ -8440,6 +8441,7 @@ public object JdxService {
                     rawRef = rawRef,
                     binary = binary,
                     target = target,
+                    bytecodeMatches = bytecodeMatches,
                     lookupRefs = lookupRefs,
                     matchRefs = matchRefs,
                     specified = specified,
@@ -8702,10 +8704,16 @@ public object JdxService {
         binary: String,
         rawRef: String,
         decompiler: DecompilerEngine,
+        kotlinAsJava: Boolean = false,
     ): DecompiledText {
         val bytes = opened[winner].root.openClass(entryForBinary(binary)).use { it.readBytes() }
         val libraries = opened.mapNotNull { it.root.libraryPath }
-        return when (val result = decompiler.decompileClass(bytes, binary, libraries)) {
+        val decompiled = if (kotlinAsJava) {
+            decompiler.decompileClassAsJava(bytes, binary, libraries)
+        } else {
+            decompiler.decompileClass(bytes, binary, libraries)
+        }
+        return when (val result = decompiled) {
             is DecompileResult.Decompiled -> DecompiledText.Ready(result.text)
             is DecompileResult.Failed -> DecompiledText.Failed(
                 ServiceOutcome.Failure(
@@ -8755,7 +8763,7 @@ public object JdxService {
         options: BodyOptions,
     ): ServiceOutcome {
         val first = decompiledBodyOutcome(
-            memberRef, rawRef, binary, target, lookupRefs, matchRefs, specified,
+            memberRef, rawRef, binary, target, bytecodeMatches, lookupRefs, matchRefs, specified,
             signatureLine, doc, opened, winner, label, warnings, options,
         )
         val firstFailure = first as? ServiceOutcome.Failure ?: return first
@@ -8835,6 +8843,110 @@ public object JdxService {
         is ErrorResult.Ambiguous -> "ambiguous: ${error.candidates.size} candidates for ${error.query}"
     }
 
+    /**
+     * The text to look for one member in, or the member already found (issue #358). Vineflower
+     * writes a Kotlin class as Kotlin, which the Java parser cannot read:
+     *
+     * 1. Kotlin text, when the brace-matching lexer finds exactly the member asked for.
+     * 2. Otherwise the class decompiled once more as Java, for the Java parser. Only then is
+     *    the second decompilation run.
+     *
+     * A Java class has one text and no [reconstruction].
+     */
+    private class MemberText(
+        val text: String,
+        val reconstruction: Reconstruction? = null,
+        val body: dev.jdx.sources.SourceBody? = null,
+    )
+
+    private sealed interface MemberTextResult {
+        data class Ready(val value: MemberText) : MemberTextResult
+        data class Failed(val outcome: ServiceOutcome.Failure) : MemberTextResult
+    }
+
+    private fun decompiledMemberText(
+        target: ClassInfo,
+        matches: List<BytecodeMember>,
+        opened: List<OpenRoot>,
+        winner: Int,
+        rawRef: String,
+        decompiler: DecompilerEngine,
+    ): MemberTextResult {
+        val binary = target.name.binaryName
+        fun decompile(asJava: Boolean) = decompileClassText(opened, winner, binary, rawRef, decompiler, asJava)
+        val first = when (val result = decompile(asJava = false)) {
+            is DecompiledText.Failed -> return MemberTextResult.Failed(result.outcome)
+            is DecompiledText.Ready -> result.text
+        }
+        // By the text: `isKotlin` is false for lambdas and `DefaultImpls`, written as Kotlin too.
+        if (!dev.jdx.sources.isDecompiledKotlin(first)) return MemberTextResult.Ready(MemberText(first))
+        val body = matches.singleOrNull()?.let { decompiledKotlinMember(target, it) }
+            ?.let { dev.jdx.sources.findDecompiledKotlin(first, kotlinPathFor(binary), binary, it) }
+            ?.takeUnless { VineflowerStubs.isFailureStub(it.text) }
+        if (body != null) return MemberTextResult.Ready(MemberText(first, Reconstruction.KOTLIN_BRACE_MATCHED, body))
+        return when (val result = decompile(asJava = true)) {
+            is DecompiledText.Failed -> MemberTextResult.Failed(result.outcome)
+            is DecompiledText.Ready -> MemberTextResult.Ready(MemberText(result.text, Reconstruction.JAVA))
+        }
+    }
+
+    /**
+     * How [match] is declared in Kotlin, or `null` when Kotlin text cannot name it alone. A
+     * constructor is one: its statements sit in `init` blocks away from its header. So is a
+     * method another one shares Kotlin name and simple parameter types with (`Int` and `Int?`).
+     */
+    private fun decompiledKotlinMember(target: ClassInfo, match: BytecodeMember): dev.jdx.sources.DecompiledMember? {
+        fun nameOf(method: MethodInfo) = kotlinViewOf(target, method)?.displayName ?: method.name
+        // Kotlin's one `Int` is both `int` and `Integer`, so boxes share their primitive's key.
+        fun keyOf(method: MethodInfo) = nameOf(method) to method.descriptor.parameters.map { type ->
+            val key = bodyTypeKey(type).lowercase().let { if (it == "integer") "int" else if (it == "character") "char" else it }
+            key to arrayDims(type)
+        }
+        fun isGenerated(method: MethodInfo) = method.access.has(AccessFlag.SYNTHETIC) || method.access.has(AccessFlag.BRIDGE)
+        return when (match) {
+            is BytecodeMember.Field -> dev.jdx.sources.DecompiledMember.Property(match.info.name)
+            is BytecodeMember.Property -> dev.jdx.sources.DecompiledMember.Property(match.view.propertyName)
+            is BytecodeMember.Method -> {
+                val method = match.info
+                if (method.name == "<init>" || isGenerated(method)) return null
+                if (target.methods.count { !isGenerated(it) && keyOf(it) == keyOf(method) } != 1) return null
+                dev.jdx.sources.DecompiledMember.Function(
+                    name = nameOf(method),
+                    spellings = listOfNotNull(
+                        method.descriptor.parameters,
+                        genericSpelledRef(target, match)?.parameterTypes,
+                    ).distinct(),
+                    overloads = target.methods.count {
+                        !isGenerated(it) && nameOf(it) == nameOf(method) &&
+                            it.descriptor.parameters.size == method.descriptor.parameters.size
+                    },
+                    getter = method.name.takeIf { method.descriptor.parameters.isEmpty() },
+                )
+            }
+        }
+    }
+
+    /**
+     * [lookupRefs], plus the name Vineflower gives a method Java cannot spell: `next-pVg5ArA`
+     * is written `next_pVg5ArA`. Not when another method of the class would get that name too.
+     */
+    private fun decompiledRefs(
+        target: ClassInfo,
+        matches: List<BytecodeMember>,
+        lookupRefs: List<MemberSymbolRef>,
+    ): List<MemberSymbolRef> {
+        fun javaName(name: String) =
+            name.map { if (Character.isJavaIdentifierPart(it)) it else '_' }.joinToString("")
+        val name = (matches.singleOrNull() as? BytecodeMember.Method)?.info?.name ?: return lookupRefs
+        val written = javaName(name)
+        if (name == "<init>" || written == name) return lookupRefs
+        if (target.methods.any { it.name != name && javaName(it.name) == written }) return lookupRefs
+        return lookupRefs + lookupRefs.map { it.copy(name = written) }
+    }
+
+    /** The path decompiled Kotlin text is labelled with. */
+    private fun kotlinPathFor(binary: String): String = javaPathFor(binary).removeSuffix(".java") + ".kt"
+
     /** The `.java` path decompiled text is keyed under: the outer class file. */
     private fun javaPathFor(binary: String): String =
         binary.substringBefore('$').replace('.', '/') + ".java"
@@ -8854,6 +8966,7 @@ public object JdxService {
         rawRef: String,
         binary: String,
         target: ClassInfo,
+        bytecodeMatches: List<BytecodeMember>,
         lookupRefs: List<MemberSymbolRef>,
         matchRefs: List<String>,
         specified: Boolean,
@@ -8865,22 +8978,70 @@ public object JdxService {
         warnings: List<Warning>,
         options: BodyOptions,
     ): ServiceOutcome {
-        val text = when (
-            val decompiled = decompileClassText(opened, winner, binary, rawRef, options.decompiler)
+        val decompiled = when (
+            val result = decompiledMemberText(target, bytecodeMatches, opened, winner, rawRef, options.decompiler)
         ) {
-            is DecompiledText.Failed -> return decompiled.outcome
-            is DecompiledText.Ready -> decompiled.text
+            is MemberTextResult.Failed -> return result.outcome
+            is MemberTextResult.Ready -> result.value
         }
+        val text = decompiled.text
+        fun answer(body: dev.jdx.sources.SourceBody): ServiceOutcome {
+            val fileLines = text.split('\n').map { it.removeSuffix("\r") }
+            return ServiceOutcome.Body(
+                buildBodyBlock(
+                    canonicalRef = matchRefs.singleOrNull() ?: SymbolRefPrinter.print(
+                        MemberSymbolRef(
+                            declaringType = target.name,
+                            name = body.name,
+                            parameterTypes = memberRef.parameterTypes,
+                        ),
+                    ),
+                    declaringType = binary,
+                    file = body.file,
+                    fileLines = fileLines,
+                    startLine = body.startLine,
+                    endLine = body.endLine,
+                    provenance = listOf(
+                        Provenance(
+                            artifact = label,
+                            origin = Origin.DECOMPILED_VINEFLOWER,
+                            file = body.file,
+                            lineRange = body.startLine..body.endLine,
+                            release = classRelease(opened, winner, binary),
+                            reconstruction = decompiled.reconstruction,
+                        ),
+                    ),
+                    warnings = warnings.sortedBy { it.code },
+                    contextLines = options.contextLines,
+                    lineNumbers = options.lineNumbers,
+                    maxLines = options.maxLines,
+                    signature = signatureLine,
+                    doc = doc,
+                ),
+            )
+        }
+        decompiled.body?.let { return answer(it) }
         val decompiledRoot = dev.jdx.sources.MemorySourceRoot(mapOf(javaPathFor(binary) to text))
         var memberNotFound = false
-        for (lookupRef in lookupRefs) {
+        for (lookupRef in decompiledRefs(target, bytecodeMatches, lookupRefs)) {
             when (val found = dev.jdx.sources.findJavaBodiesLenient(decompiledRoot, lookupRef)) {
                 is dev.jdx.sources.JavaBodyResult.Found -> {
                     if (!specified && found.bodies.size > 1) {
                         return ServiceOutcome.Failure(ErrorResult.ambiguous(rawRef, matchRefs))
                     }
-                    val body = found.bodies.singleOrNull()
-                        ?: return ServiceOutcome.Failure(ErrorResult.ambiguous(rawRef, matchRefs))
+                    val body = found.bodies.singleOrNull() ?: return ServiceOutcome.Failure(
+                        if (matchRefs.size > 1) {
+                            ErrorResult.ambiguous(rawRef, matchRefs)
+                        } else {
+                            // One method in the bytecode, several in the text that fit it (`T[]`
+                            // twice): not the caller's ambiguity, so the next engine answers.
+                            ErrorResult.notFound(
+                                rawRef,
+                                detail = "several declarations in the decompiled text of $binary fit $rawRef " +
+                                    "(raw bytecode: --engine javap)",
+                            )
+                        },
+                    )
                     // Vineflower "success" that is only a `$VF: Could not
                     // decompile` stub (issue #86) is an engine failure: the
                     // default ladder falls through to javap; forced
@@ -8895,39 +9056,7 @@ public object JdxService {
                             ),
                         )
                     }
-                    val fileLines = text.split('\n').map { it.removeSuffix("\r") }
-                    val answered = classRelease(opened, winner, binary)
-                    return ServiceOutcome.Body(
-                        buildBodyBlock(
-                            canonicalRef = matchRefs.singleOrNull() ?: SymbolRefPrinter.print(
-                                MemberSymbolRef(
-                                    declaringType = target.name,
-                                    name = body.name,
-                                    parameterTypes = memberRef.parameterTypes,
-                                ),
-                            ),
-                            declaringType = binary,
-                            file = body.file,
-                            fileLines = fileLines,
-                            startLine = body.startLine,
-                            endLine = body.endLine,
-                            provenance = listOf(
-                                Provenance(
-                                    artifact = label,
-                                    origin = Origin.DECOMPILED_VINEFLOWER,
-                                    file = body.file,
-                                    lineRange = body.startLine..body.endLine,
-                                    release = answered,
-                                ),
-                            ),
-                            warnings = warnings.sortedBy { it.code },
-                            contextLines = options.contextLines,
-                            lineNumbers = options.lineNumbers,
-                            maxLines = options.maxLines,
-                            signature = signatureLine,
-                            doc = doc,
-                        ),
-                    )
+                    return answer(body)
                 }
                 is dev.jdx.sources.JavaBodyResult.MemberNotFound -> {
                     memberNotFound = true
@@ -8982,17 +9111,17 @@ public object JdxService {
         options: SourceOptions,
         warnings: List<Warning>,
     ): ServiceOutcome {
-        val text = when (
-            val decompiled = decompileClassText(opened, winner, binary, rawRef, options.decompiler)
-        ) {
-            is DecompiledText.Failed -> return decompiled.outcome
-            is DecompiledText.Ready -> decompiled.text
-        }
         val aroundRaw = options.aroundRef
         if (aroundRaw != null) {
             val matched = matchAroundMember(target, aroundRaw, rawRef)
             if (matched is AroundMatch.Failed) return matched.outcome
             matched as AroundMatch.Ready
+            val decompiled = when (
+                val result = decompiledMemberText(target, matched.matches, opened, winner, rawRef, options.decompiler)
+            ) {
+                is MemberTextResult.Failed -> return result.outcome
+                is MemberTextResult.Ready -> result.value
+            }
             return decompiledAroundOutcome(
                 binary = binary,
                 rawRef = rawRef,
@@ -9000,23 +9129,31 @@ public object JdxService {
                 label = label,
                 target = target,
                 effectiveRef = matched.effectiveRef,
-                lookupRefs = matched.lookupRefs,
+                lookupRefs = decompiledRefs(target, matched.matches, matched.lookupRefs),
                 matchRefs = matched.matchRefs,
                 specified = matched.specified,
-                text = text,
+                decompiled = decompiled,
                 options = options,
                 warnings = warnings,
                 release = classRelease(opened, winner, binary),
             )
         }
+        val text = when (
+            val decompiled = decompileClassText(opened, winner, binary, rawRef, options.decompiler)
+        ) {
+            is DecompiledText.Failed -> return decompiled.outcome
+            is DecompiledText.Ready -> decompiled.text
+        }
+        val isKotlin = dev.jdx.sources.isDecompiledKotlin(text)
         return fileSourceOutcome(
             binary = binary,
             rawRef = rawRef,
             artifact = label,
-            file = javaPathFor(binary),
+            file = if (isKotlin) kotlinPathFor(binary) else javaPathFor(binary),
             fileLines = splitTextLines(text),
             window = options.lines,
             origin = Origin.DECOMPILED_VINEFLOWER,
+            reconstruction = if (isKotlin) Reconstruction.KOTLIN else null,
             warnings = warnings,
             options = options,
             release = classRelease(opened, winner, binary),
@@ -9039,11 +9176,37 @@ public object JdxService {
         lookupRefs: List<MemberSymbolRef>,
         matchRefs: List<String>,
         specified: Boolean,
-        text: String,
+        decompiled: MemberText,
         options: SourceOptions,
         warnings: List<Warning>,
         release: Int? = null,
     ): ServiceOutcome {
+        val text = decompiled.text
+        fun answer(body: dev.jdx.sources.SourceBody): ServiceOutcome = ServiceOutcome.Source(
+            buildSourceBlock(
+                canonicalRef = binary,
+                declaringType = binary,
+                file = body.file,
+                fileLines = splitTextLines(text),
+                startLine = body.startLine,
+                endLine = body.endLine,
+                provenance = listOf(
+                    Provenance(
+                        artifact = label,
+                        origin = Origin.DECOMPILED_VINEFLOWER,
+                        file = body.file,
+                        lineRange = body.startLine..body.endLine,
+                        release = release,
+                        reconstruction = decompiled.reconstruction,
+                    ),
+                ),
+                warnings = warnings.sortedBy { it.code },
+                contextLines = options.contextLines,
+                lineNumbers = options.lineNumbers,
+                maxLines = options.maxLines,
+            ),
+        )
+        decompiled.body?.let { return answer(it) }
         val decompiledRoot = dev.jdx.sources.MemorySourceRoot(mapOf(javaPathFor(binary) to text))
         var memberNotFound = false
         for (lookupRef in lookupRefs) {
@@ -9052,8 +9215,19 @@ public object JdxService {
                     if (!specified && found.bodies.size > 1) {
                         return ServiceOutcome.Failure(ErrorResult.ambiguous(aroundRaw, matchRefs))
                     }
-                    val body = found.bodies.singleOrNull()
-                        ?: return ServiceOutcome.Failure(ErrorResult.ambiguous(aroundRaw, matchRefs))
+                    val body = found.bodies.singleOrNull() ?: return ServiceOutcome.Failure(
+                        if (matchRefs.size > 1) {
+                            ErrorResult.ambiguous(aroundRaw, matchRefs)
+                        } else {
+                            // One method in the bytecode, several in the text that fit it (`T[]`
+                            // twice): not the caller's ambiguity, so the next engine answers.
+                            ErrorResult.notFound(
+                                aroundRaw,
+                                detail = "several declarations in the decompiled text of $binary fit $aroundRaw " +
+                                    "(raw bytecode: --engine javap)",
+                            )
+                        },
+                    )
                     // Same `$VF:` stub law as [decompiledBodyOutcome] (issue #86):
                     // a marker-only around-slice is an engine failure, not source.
                     if (VineflowerStubs.isFailureStub(body.text)) {
@@ -9066,30 +9240,7 @@ public object JdxService {
                             ),
                         )
                     }
-                    val fileLines = splitTextLines(text)
-                    return ServiceOutcome.Source(
-                        buildSourceBlock(
-                            canonicalRef = binary,
-                            declaringType = binary,
-                            file = body.file,
-                            fileLines = fileLines,
-                            startLine = body.startLine,
-                            endLine = body.endLine,
-                            provenance = listOf(
-                                Provenance(
-                                    artifact = label,
-                                    origin = Origin.DECOMPILED_VINEFLOWER,
-                                    file = body.file,
-                                    lineRange = body.startLine..body.endLine,
-                                    release = release,
-                                ),
-                            ),
-                            warnings = warnings.sortedBy { it.code },
-                            contextLines = options.contextLines,
-                            lineNumbers = options.lineNumbers,
-                            maxLines = options.maxLines,
-                        ),
-                    )
+                    return answer(body)
                 }
                 is dev.jdx.sources.JavaBodyResult.MemberNotFound -> {
                     memberNotFound = true
@@ -9361,6 +9512,7 @@ public object JdxService {
         warnings: List<Warning>,
         options: SourceOptions,
         release: Int? = null,
+        reconstruction: Reconstruction? = null,
     ): ServiceOutcome {
         val (startLine, endLine) = if (window != null) {
             if (window.first > fileLines.size) {
@@ -9391,6 +9543,7 @@ public object JdxService {
                         file = file,
                         lineRange = startLine..endLine,
                         release = release,
+                        reconstruction = reconstruction,
                     ),
                 ),
                 warnings = warnings.sortedBy { it.code },
@@ -9849,7 +10002,11 @@ public object JdxService {
         is dev.jdx.core.model.ArrayTypeSignature ->
             sigToTypeName(sig.elementType)?.let { arrayTypeName(it, 1) }
         is dev.jdx.core.model.ClassTypeSignature ->
-            TypeName.ClassType(sig.packageName, listOf(sig.simpleName) + sig.innerClasses.map { it.simpleName })
+            // `Map$Entry<K, V>` is one signature segment, so the binary name is split afresh.
+            runCatching {
+                val nesting = (listOf(sig.simpleName) + sig.innerClasses.map { it.simpleName }).joinToString("$")
+                typeNameFromBinaryName(if (sig.packageName.isEmpty()) nesting else "${sig.packageName}.$nesting")
+            }.getOrNull()
         else -> null
     }
 
