@@ -50,6 +50,19 @@ internal data class ScalaDeclaration(
     /** `sealed abstract class Shape(val label: java.lang.String)`; `null` when it uses a shape not modelled. */
     val text: String?,
     val members: List<ScalaMember>,
+    /** The names of its own type parameters, in order. */
+    val typeParameters: List<String> = emptyList(),
+    /** Every parent with its type arguments, the implied ones included. */
+    val parents: List<ScalaType> = emptyList(),
+)
+
+/** `+A <: Shape` or `F[_]`: a type parameter and its bounds. */
+internal data class ScalaTypeParameter(
+    val name: String,
+    /** `+`, `-` or empty. */
+    val variance: String,
+    /** A [ScalaType.Wildcard], or a [ScalaType.Lambda] for a higher-kinded parameter. */
+    val bounds: ScalaType?,
 )
 
 /** What a member is. The accessor kinds fold their JVM getter, setter and field into one row. */
@@ -73,8 +86,8 @@ internal data class ScalaMember(
 
 /** One bracketed list after a member name. */
 internal sealed interface ScalaClause {
-    /** `[A, B >: A]`, each entry already rendered. */
-    data class Types(val parameters: List<String>) : ScalaClause
+    /** `[A, B >: A]`. */
+    data class Types(val parameters: List<ScalaTypeParameter>) : ScalaClause
 
     /** `(a: Int, b: Int = ...)`; [keyword] is `implicit`, `using` or empty. */
     data class Terms(val parameters: List<ScalaParameter>, val keyword: String = "") : ScalaClause
@@ -122,7 +135,7 @@ internal sealed interface ScalaType {
     data class Infix(val operator: String, val left: ScalaType, val right: ScalaType) : ScalaType
 
     /** `[X] =>> F[X]`. */
-    data class Lambda(val parameters: List<String>, val body: ScalaType) : ScalaType
+    data class Lambda(val parameters: List<ScalaTypeParameter>, val body: ScalaType) : ScalaType
 
     /** `A match { ... }`. */
     data class Match(val scrutinee: ScalaType) : ScalaType

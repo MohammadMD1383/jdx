@@ -1001,13 +1001,17 @@ static def largest[A <: a.Shape](first: A, rest: A*)(implicit ord: scala.math.Or
   so they work in every command. Input is generous: `List#::` and `put(Int)` resolve too.
 - **`static`** on a Scala line marks a forwarder to the companion object. The object itself
   is the type `Foo$`.
+- **Inherited members** print in the target's terms (`find(key: K)` of `Repo[K]` is
+  `find(key: Int)` on a `Repo[Int]`), and a trait's methods compiled into a class print as the
+  trait declares them (issue #352). A method's own type parameter is renamed (`B1`) when the
+  substituted type would collide with it. Where the chain passes through a type with no readable
+  signature, or a parent named by an alias, the original type parameters stay.
 - **TASTy versions.** Released versions up to 28.10 (Scala 3.10) are read. A newer minor or an
   experimental one is refused with `SCALA_SIGNATURE_UNREADABLE`, never guessed at.
 - **Bounds.** Signatures are untrusted input: lengths, indexes and addresses are checked, depth
   is capped at 200 and total work per file at two million nodes.
 - **Not shown:** refinement members (`{ ... }`), match-type cases (`match { ... }`), and
-  annotations on types. An inherited member keeps its declaring type's type parameters
-  (issue #352). `.scala` sources are not read (issue #351).
+  annotations on types. `.scala` sources are not read (issue #351).
 
 ---
 

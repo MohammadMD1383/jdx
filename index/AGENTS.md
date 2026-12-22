@@ -118,7 +118,9 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
   skip-present/resume).
 - `scala/` (issue #30) — the Scala view. `PickleUnit` (Scala 2) and `TastyUnit` (Scala 3)
   are hand-written readers that both produce `ScalaModel`; `ScalaMembers` ties declarations to
-  JVM methods; `ScalaTypeText` prints. `ScalaViews` is the never-throws edge: inside,
+  JVM methods; `ScalaInheritance` + `ScalaSubstitution` (issue #352) restate inherited and
+  mixed-in members in the target's terms, for `members`/`outline`/`signature`;
+  `ScalaTypeText` prints. `ScalaViews` is the never-throws edge: inside,
   `ScalaFormatException` means corrupt (whole class → JVM view + `SCALA_SIGNATURE_UNREADABLE`),
   `ScalaUnsupportedException` means one member keeps its JVM line. Rules: neither format holds
   JVM descriptors, so a pair is made only when it is the only possible one both ways; anything

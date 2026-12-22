@@ -43,6 +43,44 @@ class ScalaDifferentialTest {
     @Test
     fun `the scala 3 library agrees with its bytecode`() = verify("library-3", 0.95) { ScalaFixtureJars.scala3Library() }
 
+    /**
+     * The methods traits put into classes (issue #352), against the same oracle: their
+     * trait's declaration must have the parameter names scalac wrote in the *class*.
+     */
+    @Test
+    fun `mixed-in members agree with the class they were compiled into`() {
+        assumeTrue(ScalaFixtureJars.available(), "no Scala fixture corpus")
+        for ((label, jar) in listOf("library-2" to ScalaFixtureJars.scala2Library(), "library-3" to ScalaFixtureJars.scala3Library())) {
+            ScalaCorpus.open(jar).use { corpus ->
+                val infos = HashMap<String, ClassInfo?>()
+                fun load(binary: String): ClassInfo? = infos.getOrPut(binary) {
+                    (runCatching { corpus.read(binary.replace('.', '/')) }.getOrNull() as? ClassReadResult.Ok)?.info
+                }
+                val problems = mutableListOf<String>()
+                var undeclared = 0
+                var described = 0
+                for (name in corpus.internalNames.filterIndexed { index, _ -> index % 5 == 0 }) {
+                    val info = load(name.replace('/', '.')) ?: continue
+                    if (info.scalaDeclaration == null || info.kind == TypeKind.INTERFACE) continue
+                    val lens = ScalaInheritance(info, ::load) { ScalaViews.unitOf(it, corpus.siblings) }
+                    undeclared += info.methods.count {
+                        it.access.has(AccessFlag.PUBLIC) && !it.access.has(AccessFlag.STATIC) && !it.access.has(AccessFlag.SYNTHETIC) &&
+                            !it.access.has(AccessFlag.BRIDGE) && it.name != "<init>" &&
+                            kotlinViewKey(it.name, it.descriptor.descriptor) !in info.kotlinMethodViews
+                    }
+                    for ((member, method) in lens.mixedIn(info.name.binaryName)) {
+                        described++
+                        ScalaTypeText.member(member, false)
+                        if (!namesAgree(member, method)) problems.add("$name#${method.name}: ${method.parameterNames} vs ${member.parameters.map { it.name }}")
+                    }
+                }
+                println("scala mixins $label: $described of $undeclared undeclared public methods described, ${problems.size} problems")
+                problems.take(5).shouldBeEmpty()
+                described.toDouble() / undeclared shouldBeGreaterThan 0.6
+            }
+        }
+    }
+
     private fun verify(label: String, minimumCoverage: Double, jar: () -> File) {
         assumeTrue(ScalaFixtureJars.available(), "no Scala fixture corpus")
         val tally = Tally()
