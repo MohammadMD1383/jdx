@@ -54,6 +54,26 @@ Upgrade with `brew upgrade jdx`. The release workflow bumps the formula on `main
 each release is published, then CI audits, installs and tests the bumped formula on macOS. `jdx upgrade` does not touch a Homebrew install; it tells you to run
 `brew upgrade jdx` instead.
 
+### Arch Linux
+
+The repository carries a `PKGBUILD` for the package `jdx-bin`, which installs the release bundle
+under `/usr/share/jdx` and links `/usr/bin/jdx`. The package is not on the AUR yet
+([issue #316](https://github.com/MohammadMD1383/jdx/issues/316)), so build it from a checkout as
+your normal user:
+
+```bash
+git clone https://github.com/MohammadMD1383/jdx
+cd jdx/packaging/aur
+makepkg -si
+```
+
+It needs the `base-devel` packages and depends on `java-runtime>=21`. If several Java versions
+are installed, select 21 or later with `archlinux-java set`.
+
+The release workflow bumps the `PKGBUILD` on `main` after each release, so to upgrade, run
+`git pull` and `makepkg -si` again. `jdx upgrade` does not touch a pacman install; it tells you
+how to upgrade the package instead. Remove it with `sudo pacman -R jdx-bin`.
+
 ### Windows
 
 ```powershell
@@ -127,7 +147,8 @@ Reference: [Print the jdx version](https://mohammadmd1383.github.io/jdx/docs/ref
 
 ## Upgrade
 
-Release installs update themselves (Homebrew installs: `brew upgrade jdx`):
+Release installs update themselves (Homebrew installs: `brew upgrade jdx`; Arch
+package: [rebuild it](#arch-linux)):
 
 ```bash
 jdx upgrade --check     # is there a newer release?

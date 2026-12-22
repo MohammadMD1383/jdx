@@ -35,3 +35,10 @@ posting-checklist.md
 site/lighthouse/node_modules/
 site/lighthouse/package-lock.json
 lighthouse-reports/
+
+# makepkg output when building packaging/aur in place
+packaging/aur/src/
+packaging/aur/pkg/
+packaging/aur/LICENSE-*
+packaging/aur/*.tar.gz
+packaging/aur/*.pkg.tar*

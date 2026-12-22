@@ -354,3 +354,82 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh workflow run homebrew.yml --ref main
+
+  aur:
+    # Bumps the Arch package jdx-bin to this release (issue #316). Two independent
+    # pushes, both after the release exists (the script reads its .sha256 asset):
+    #   1. packaging/aur on main, so building from the repo follows releases;
+    #   2. PKGBUILD + .SRCINFO to the AUR, only when the AUR_SSH_PRIVATE_KEY secret
+    #      is set. Without it the step leaves a notice and succeeds.
+    # The AUR host key is pinned in packaging/aur/known_hosts; a changed key fails
+    # the push. A failure here never affects the published release; re-run the job
+    # or run the script by hand.
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Render the package for this tag
+        id: render
+        run: |
+          sh scripts/update-aur-package.sh "${GITHUB_REF_NAME}"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          install -d "$RUNNER_TEMP/jdx-bin"
+          cp packaging/aur/PKGBUILD packaging/aur/.SRCINFO packaging/aur/known_hosts "$RUNNER_TEMP/jdx-bin/"
+
+      - name: Commit the bump to main
+        run: |
+          if git diff --quiet -- packaging/aur; then
+            echo "packaging/aur already matches ${GITHUB_REF_NAME}"
+            exit 0
+          fi
+          git add packaging/aur
+          git commit -m "chore(aur): packaging/aur for ${GITHUB_REF_NAME} (#316)"
+          # The homebrew job pushes to main at the same time, hence the retries.
+          for attempt in 1 2 3; do
+            git push origin HEAD:main && exit 0
+            git pull --rebase origin main
+          done
+          exit 1
+
+      - name: Push to the AUR
+        if: ${{ !cancelled() && steps.render.outcome == 'success' }}
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          AUR_REMOTE: ssh://aur@aur.archlinux.org/jdx-bin.git
+        run: |
+          if [ -z "$AUR_SSH_PRIVATE_KEY" ]; then
+            message="The AUR_SSH_PRIVATE_KEY secret is not set, so jdx-bin ${GITHUB_REF_NAME} was not pushed to the AUR."
+            echo "::notice title=AUR push skipped::$message"
+            echo "$message" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          rendered="$RUNNER_TEMP/jdx-bin"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          (umask 077 && printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > "$work/key")
+          export GIT_SSH_COMMAND="ssh -F /dev/null -i $work/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$rendered/known_hosts -o GlobalKnownHostsFile=/dev/null -o HostKeyAlgorithms=ssh-ed25519"
+          # Before the first push the AUR serves an empty repository; it accepts only master.
+          git -c init.defaultBranch=master clone "$AUR_REMOTE" "$work/aur"
+          cp "$rendered/PKGBUILD" "$rendered/.SRCINFO" "$work/aur/"
+          cd "$work/aur"
+          git add PKGBUILD .SRCINFO
+          if git diff --cached --quiet; then
+            echo "The AUR already has jdx-bin ${GITHUB_REF_NAME}"
+            exit 0
+          fi
+          git commit -m "Update to ${GITHUB_REF_NAME#v}"
+          git push origin HEAD:master
+
+      - name: Verify the bumped package on Arch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run aur.yml --ref main
