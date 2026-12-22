@@ -534,6 +534,9 @@ real `scala-library` jars copied beside them. Three families read the corpus:
   and type-parameter count scalac wrote in the *bytecode*, which the matcher never looks at;
 - **fault injection** (`ScalaSignatureFaultTest`): thousands of damaged pickles and `.tasty`
   files, plus a hand-built exponential type, none of which may throw or hang;
+- **lexer vs scalac** (`ScalaScannerDifferentialTest`): the Scala 2 source lexer runs over the
+  Scala 3 library, where scalac recorded every exact extent. One slice it was sure of and got wrong
+  fails the build; being unsure only counts;
 - **round trip** (`ScalaViewsServiceTest`): every listed ref resolves back to exactly its own row.
 
 ### 11.3 Resolving the corpus from a test

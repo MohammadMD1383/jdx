@@ -126,7 +126,10 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
   with the edge cache warm, so a signature warning there would break its byte-identity rule; `isScala` and the `object`
   kind come from the class file alone. `ScalaSources` (issue #351)
   finds Scala 3 bodies and docs by the positions and comments in the `.tasty` file, and only
-  when every line length matches the `.scala` file. A new Scala release: bump `scala3` in the catalog,
+  when every line length matches the `.scala` file. For
+  Scala 2, `ScalaScanLookup` picks from what `sources`' `scanScala` found: one candidate or none,
+  never a choice. If scalac's line for the method is outside the slice, the slice is rejected. A new
+  Scala release: bump `scala3` in the catalog,
   diff `TastyFormat.scala` for new tags, then raise `MAX_MINOR_VERSION`.
 - `usages/SourceUsages` — textual whole-word mentions (`ref` kind, file:line).
 - `mappings/MappingService` — `jdx mappings` (issue #230): reads one mapping

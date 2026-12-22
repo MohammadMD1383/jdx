@@ -210,4 +210,6 @@ jdx signature 'scala.collection.immutable.List#::' --coord org.scala-lang:scala-
 An `object` is a type of its own, named with a trailing `$`: `jdx members 'scala.util.Try$'`. On the
 class beside it, `static` marks the methods forwarded to that object. `--view jvm` shows the class
 file. Scala 3 records where each definition sits, so `body` shows its real source from the sources
-jar and `doc` works from the binary jar alone. For Scala 2, `body` shows a labelled reconstruction.
+jar and `doc` works from the binary jar alone. For Scala 2, a lexer finds the declaration in the
+sources jar and the slice is labelled as lexer output. If two overloads fit, `body` does not pick
+one: it says so and shows a labelled reconstruction.

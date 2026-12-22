@@ -28,7 +28,7 @@ Yes. Kotlin binaries are read through their `@Metadata`, so jdx shows real Kotli
 
 ## Does it support Scala?
 
-Yes. For Scala 2 and Scala 3 libraries jdx prints the Scala declaration: curried, `implicit` and `using` parameter lists, by-name and default parameters, `given` and `extension`. There is nothing to install. For Scala 3, `jdx body` shows the real source from the sources jar and `jdx doc` shows the scaladoc. For Scala 2, `jdx body` shows a labelled decompilation. See [Reading code](guide/reading-code.md#scala).
+Yes. For Scala 2 and Scala 3 libraries jdx prints the Scala declaration: curried, `implicit` and `using` parameter lists, by-name and default parameters, `given` and `extension`. There is nothing to install. For Scala 3, `jdx body` shows the real source from the sources jar and `jdx doc` shows the scaladoc. For Scala 2, a lexer finds the member in the sources jar and the output says so; when it is not sure, you get a labelled decompilation and the reason. See [Reading code](guide/reading-code.md#scala).
 
 ## Does it work on my Gradle or Maven project?
 
