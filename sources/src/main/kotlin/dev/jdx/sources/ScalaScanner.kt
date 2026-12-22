@@ -387,8 +387,22 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
         if (next.newlines == 0) return false
         // One line break before `{` still opens a body or a block argument.
         if (next.isPunctuation("{") && next.newlines == 1) return false
+        // `a +` or `a max` before a single line break waits for its right operand.
+        if (next.newlines == 1 && isInfix(at - 1) && !beginsDeclaration(next)) return false
         return canEnd(previous) && canBegin(next)
     }
+
+    /** Whether the name at [index] sits right after an operand on the same line. */
+    private fun isInfix(index: Int): Boolean {
+        val name = tokens[index]
+        val operand = tokens.getOrNull(index - 1) ?: return false
+        val isName = name.kind == ScalaTokenKind.OPERATOR && name.text !in RESERVED_OPERATORS ||
+            name.kind == ScalaTokenKind.ID && (name.isQuoted || name.text !in CANNOT_END && name.text !in LITERAL_WORDS)
+        return isName && name.newlines == 0 && canEnd(operand) && !(operand.kind == ScalaTokenKind.OPERATOR)
+    }
+
+    private fun beginsDeclaration(token: ScalaToken): Boolean =
+        token.isPunctuation("@") || token.kind == ScalaTokenKind.ID && !token.isQuoted && token.text in STATEMENT_WORDS
 
     private fun canEnd(token: ScalaToken): Boolean = when (token.kind) {
         ScalaTokenKind.LITERAL, ScalaTokenKind.CLOSE -> true
@@ -430,7 +444,7 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
             while (at <= last && (tokens[at].kind == ScalaTokenKind.ID || tokens[at].isPunctuation(".")) && !(tokens[at].kind == ScalaTokenKind.ID && tokens[at - 1].kind == ScalaTokenKind.ID)) at++
             while (at <= last && tokens[at].kind == ScalaTokenKind.OPEN && !tokens[at].isPunctuation("{") && tokens[at].newlines == 0) at = closing[at] + 1
         }
-        val start = at
+        val start = statement.first // annotations are part of the declaration, as scalac counts them
         while (at <= last && tokens[at].kind == ScalaTokenKind.ID && !tokens[at].isQuoted && tokens[at].text in MODIFIERS) {
             at++
             if (at <= last && tokens[at].isPunctuation("[")) at = closing[at] + 1
@@ -626,6 +640,7 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
             "implicit", "import", "lazy", "match", "new", "object", "override", "package", "private", "protected", "sealed",
             "super", "throw", "trait", "try", "val", "var", "while", "with", "yield",
         )
+        val LITERAL_WORDS = setOf("this", "null", "true", "false", "_")
         val CANNOT_BEGIN = setOf("catch", "else", "extends", "finally", "forSome", "match", "with", "yield")
         val RESERVED_OPERATORS = setOf(":", "=", "=>", "<-", "<:", "<%", ">:", "#", "@", "\u21D2", "\u2190")
     }

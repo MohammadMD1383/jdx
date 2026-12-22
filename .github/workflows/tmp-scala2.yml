@@ -15,5 +15,6 @@ jobs:
       - run: |
           mkdir -p out
           ./gradlew -Pci --continue lint :sources:test :index:integrationTest --tests '*Scala*' > out/build.log 2>&1 || true
+          cp index/build/test-results/integrationTest/*Scanner*.xml out/ || true
       - uses: actions/upload-artifact@v4
         with: { name: out, path: out }
