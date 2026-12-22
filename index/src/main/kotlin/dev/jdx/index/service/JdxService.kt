@@ -1323,7 +1323,7 @@ public object JdxService {
         if (e is ReleaseUsageException) {
             return failure(3, query, e.message ?: "usage error: --release")
         }
-        return caught(query, e)
+        return failure(6, query, "internal error: ${e.message ?: e.javaClass.simpleName}")
     }
 
     /** The versioned feature that supplied [binary] in [opened], or null for a base entry. */
@@ -1634,12 +1634,14 @@ public object JdxService {
         private fun readFrom(open: OpenRoot, binary: String): ClassInfo? {
             val bytes = try {
                 open.root.openClass(entryForBinary(binary)).use { it.readBytes() }
-            } catch (e: ArtifactReadException) {
+            } catch (e: Exception) {
+                // A broken deflate stream throws ZipException, not ArtifactReadException: one
+                // bad entry must not abort the query (D-017).
                 if (reported.add(binary)) {
                     warnings.add(
                         Warning(
                             WarningCode.CORRUPT_CLASS,
-                            "cannot read $binary from ${open.root.displayName}: ${e.message}",
+                            "cannot read $binary from ${open.root.displayName}: ${e.message ?: e.javaClass.simpleName}",
                             binary,
                         ),
                     )

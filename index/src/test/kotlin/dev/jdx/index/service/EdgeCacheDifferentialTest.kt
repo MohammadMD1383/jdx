@@ -549,11 +549,12 @@ class EdgeCacheDifferentialTest {
                 "unreadable" to { JdxService.hierarchy("p.T", roots(unreadable)) },
             ),
         )
-        for (answer in answers.take(4)) {
+        for ((i, answer) in answers.withIndex()) {
             val warnings = (answer as ServiceOutcome.Hierarchy).listing.warnings
             warnings.filter { it.code == WarningCode.UNNAMEABLE_CLASS }.map { it.subject }.toSet() shouldBe
                 setOf(inlined.replace('/', '.'), "p.Kid")
-            warnings.filter { it.code == WarningCode.CORRUPT_CLASS }.map { it.subject } shouldBe listOf("p.Bad")
+            warnings.filter { it.code == WarningCode.CORRUPT_CLASS }.map { it.subject } shouldBe
+                if (i == answers.lastIndex) listOf("p.Alone", "p.Bad") else listOf("p.Bad")
         }
     }
 
