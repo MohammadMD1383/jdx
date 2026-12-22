@@ -5,9 +5,11 @@ import dev.jdx.core.model.JvmPrimitive
 import dev.jdx.core.model.MavenCoordinate
 import dev.jdx.core.model.MemberSymbolRef
 import dev.jdx.core.model.PackageSymbolRef
+import dev.jdx.core.model.ScalaNames
 import dev.jdx.core.model.SymbolRef
 import dev.jdx.core.model.TypeName
 import dev.jdx.core.model.TypeSymbolRef
+import dev.jdx.core.model.splitNestingSegments
 import dev.jdx.core.model.arrayTypeName
 
 /**
@@ -212,12 +214,22 @@ public object SymbolRefParser {
         return MemberSymbolRef(declaringType, name, parameterTypes, returnType, coordinate)
     }
 
+    /**
+     * Characters that end or break a member name. `$` is not one of them: after the
+     * member separator it cannot mean nesting, and real JVM names carry it
+     * (`$plus`, `internalHelper$module`).
+     */
+    private const val FORBIDDEN_MEMBER_CHARS = ".#():;,[]/<>*"
+
     private fun validateMemberName(name: String, base: Int): String {
         if (name.isEmpty()) fail("missing member name", base)
         if (name == "<init>" || name == "<clinit>") return name
+        // A symbolic Scala name (`List#::`, `Set#+`) means its class-file spelling
+        // (`$colon$colon`, `$plus`), which is what prints and what edges name (issue #30).
+        if (ScalaNames.isSymbolic(name)) return ScalaNames.encode(name)
         if (name[0] == '<') fail("only <init> and <clinit> may start with '<'", base)
         for ((k, c) in name.withIndex()) {
-            if (c.isWhitespace() || c in ".#$():;,[]/<>*") {
+            if (c.isWhitespace() || c in FORBIDDEN_MEMBER_CHARS) {
                 fail("invalid character '$c' in member name", base + k)
             }
         }
@@ -240,10 +252,14 @@ public object SymbolRefParser {
         JvmPrimitive.entries.firstOrNull { it.keyword == t }?.let { return TypeName.PrimitiveType(it) }
 
         val firstDollar = t.indexOf('$')
-        val head = if (firstDollar == -1) t else t.substring(0, firstDollar)
-        val nested = if (firstDollar == -1) emptyList() else t.substring(firstDollar + 1).split('$')
+        // `$`-bearing names split exactly like class-file names, Scala shapes included
+        // (`Foo$`, `$colon$colon`), so print and parse stay inverse (issue #30).
+        val classStart = if (firstDollar == -1) 0 else t.substring(0, firstDollar).lastIndexOf('.') + 1
+        val nesting = if (firstDollar == -1) emptyList() else splitNestingSegments(t.substring(classStart))
+        val head = if (firstDollar == -1) t else t.substring(0, classStart) + nesting.first()
+        val nested = nesting.drop(1)
         if (firstDollar != -1) {
-            var idx = firstDollar
+            var idx = head.length
             for (segment in nested) {
                 idx++ // past '$'
                 if (segment.isEmpty()) fail("empty nesting segment after '$'", base + idx - 1)
@@ -264,10 +280,7 @@ public object SymbolRefParser {
         // as typeNameFromBinaryName / SymbolRefPrinter. Required so printed refs
         // with uppercase package segments round-trip (D-025, issue #1).
         if (firstDollar != -1) {
-            val lastDot = head.lastIndexOf('.')
-            val packageName = if (lastDot == -1) "" else head.substring(0, lastDot)
-            val topLevel = if (lastDot == -1) head else head.substring(lastDot + 1)
-            return TypeName.ClassType(packageName, listOf(topLevel) + nested)
+            return TypeName.ClassType(t.substring(0, classStart).removeSuffix("."), nesting)
         }
 
         // Dot-only form: leading lowercase-initial segments are the package; the
@@ -283,10 +296,11 @@ public object SymbolRefParser {
     }
 
     /** Characters that can never appear inside a name segment of a source-form type. */
-    private val invalidSegmentChars = ";[]()<>*/#:\$,'\""
+    private val invalidSegmentChars = ";[]()<>*/#:,'\""
 
     private fun checkSegmentChars(segment: String, segmentBase: Int) {
         for ((k, c) in segment.withIndex()) {
+            // A `$` still inside a segment was put there by the splitter on purpose.
             if (c.isWhitespace() || c in invalidSegmentChars) {
                 fail("invalid character '$c' in type name", segmentBase + k)
             }

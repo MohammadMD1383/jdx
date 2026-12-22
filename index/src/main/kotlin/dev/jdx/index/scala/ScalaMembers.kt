@@ -1,0 +1,154 @@
+package dev.jdx.index.scala
+
+import dev.jdx.core.model.AccessFlag
+import dev.jdx.core.model.ClassInfo
+import dev.jdx.core.model.KotlinMethodView
+import dev.jdx.core.model.KotlinPropertyView
+import dev.jdx.core.model.MethodInfo
+import dev.jdx.core.model.TypeKind
+import dev.jdx.core.model.TypeName
+import dev.jdx.core.model.kotlinViewKey
+
+/** The views one class file gets from its Scala declarations; all empty when nothing matched. */
+internal data class ScalaClassViews(
+    val declaration: String?,
+    val methods: Map<String, KotlinMethodView>,
+    val properties: Map<String, KotlinPropertyView>,
+    val hiddenMethods: Set<String>,
+    val hiddenFields: Set<String>,
+)
+
+/**
+ * Ties Scala declarations to the JVM methods they compiled to (issue #30), the
+ * Scala counterpart of `KotlinMembers`.
+ *
+ * Kotlin metadata names each JVM method outright. Scala's formats do not, so the
+ * match is by encoded name, parameter count and erased types ([ScalaErasure]).
+ * The rule that keeps it honest: a pair is made only when it is the *only* one the
+ * evidence allows, in both directions. Anything else keeps the JVM view.
+ */
+internal object ScalaMembers {
+
+    /**
+     * Builds the views for [info]. [own] describes the class itself; [companion] is
+     * the object whose methods appear in this class file as static forwarders.
+     */
+    fun viewsFor(info: ClassInfo, own: ScalaDeclaration?, companion: ScalaDeclaration?): ScalaClassViews {
+        val methods = LinkedHashMap<String, KotlinMethodView>()
+        val properties = LinkedHashMap<String, KotlinPropertyView>()
+        val hiddenMethods = LinkedHashSet<String>()
+        val hiddenFields = LinkedHashSet<String>()
+
+        val (statics, instances) = info.methods
+            .filter { it.name != "<clinit>" && !it.access.has(AccessFlag.SYNTHETIC) && !it.access.has(AccessFlag.BRIDGE) }
+            .partition { it.access.has(AccessFlag.STATIC) }
+        // The class's own members first: on a clash of names, `Foo#x` means the instance one.
+        for ((declaration, candidates) in listOf(own to instances, companion to statics)) {
+            if (declaration == null) continue
+            val static = candidates === statics
+            for ((member, method) in pair(declaration.members, candidates, info.outerClass)) {
+                val text = try {
+                    ScalaTypeText.member(member, static)
+                } catch (_: ScalaUnsupportedException) {
+                    continue
+                }
+                val key = keyOf(method)
+                val displayName = if (member.kind == ScalaMemberKind.CONSTRUCTOR) member.jvmName else member.name
+                methods[key] = KotlinMethodView(displayName, declaration = text)
+                val isAccessor = member.kind == ScalaMemberKind.VAL || member.kind == ScalaMemberKind.VAR
+                if (!isAccessor || member.jvmName in properties) {
+                    hiddenMethods.addAll(defaultGetters(method, candidates))
+                    continue
+                }
+                properties[member.jvmName] = KotlinPropertyView(
+                    propertyName = member.jvmName,
+                    isVar = member.kind == ScalaMemberKind.VAR,
+                    displayType = ScalaTypeText.type(member.result),
+                    access = method.access,
+                    declaration = text,
+                )
+                hiddenMethods.add(key)
+                candidates.filter { it.name == member.jvmName + "_\$eq" && it.descriptor.parameters.size == 1 }
+                    .mapTo(hiddenMethods, ::keyOf)
+                if (info.fields.any { it.name == member.jvmName }) hiddenFields.add(member.jvmName)
+            }
+        }
+        if (own != null || companion != null) hiddenMethods.addAll(traitHelpers(info))
+        return ScalaClassViews((own ?: companion)?.text, methods, properties, hiddenMethods, hiddenFields)
+    }
+
+    private fun keyOf(method: MethodInfo): String = kotlinViewKey(method.name, method.descriptor.descriptor)
+
+    /** `f$default$2` and friends: already shown as `= ...` on the parameter. */
+    private fun defaultGetters(method: MethodInfo, all: List<MethodInfo>): List<String> {
+        val stem = (if (method.name == "<init>") "\$lessinit\$greater" else method.name) + "\$default$"
+        return all.filter { it.name.startsWith(stem) && it.name.substring(stem.length).toIntOrNull() != null }.map(::keyOf)
+    }
+
+    /** `$init$` and the static `f$` twins a trait's default methods compile to. */
+    private fun traitHelpers(info: ClassInfo): List<String> {
+        if (info.kind != TypeKind.INTERFACE) return emptyList()
+        val names = info.methods.mapTo(HashSet()) { it.name }
+        return info.methods.filter { method ->
+            method.access.has(AccessFlag.STATIC) && method.descriptor.parameters.firstOrNull() == info.name &&
+                (method.name == "\$init$" || method.name.endsWith("$") && method.name.dropLast(1) in names)
+        }.map(::keyOf)
+    }
+
+    /** Every member that maps to exactly one method, with that method. */
+    internal fun pair(
+        members: List<ScalaMember>,
+        methods: List<MethodInfo>,
+        outer: TypeName.ClassType?,
+    ): List<Pair<ScalaMember, MethodInfo>> {
+        val methodsByName = methods.groupBy { it.name }
+        val pairs = mutableListOf<Pair<ScalaMember, MethodInfo>>()
+        for ((name, declared) in members.groupBy { it.jvmName }) {
+            val compiled = methodsByName[name] ?: continue
+            pairs.addAll(pairGroup(declared, compiled, outer))
+        }
+        return pairs
+    }
+
+    private fun pairGroup(
+        declared: List<ScalaMember>,
+        compiled: List<MethodInfo>,
+        outer: TypeName.ClassType?,
+    ): List<Pair<ScalaMember, MethodInfo>> {
+        val fits = declared.map { member -> compiled.map { fit(member, it, outer) } }
+        val openMembers = declared.indices.toMutableSet()
+        val openMethods = compiled.indices.toMutableSet()
+        val pairs = mutableListOf<Pair<ScalaMember, MethodInfo>>()
+        // Certain pairs first; each one removes a rival, which may settle a less certain pair.
+        for (accepted in listOf(setOf(ErasureFit.MATCH), setOf(ErasureFit.MATCH, ErasureFit.POSSIBLE))) {
+            do {
+                val found = openMembers.mapNotNull { member ->
+                    val method = openMethods.singleOrNull { fits[member][it] in accepted } ?: return@mapNotNull null
+                    val isMutual = openMembers.singleOrNull { fits[it][method] in accepted } == member
+                    if (isMutual) member to method else null
+                }
+                for ((member, method) in found) {
+                    openMembers.remove(member)
+                    openMethods.remove(method)
+                    pairs.add(declared[member] to compiled[method])
+                }
+            } while (found.isNotEmpty())
+        }
+        return pairs
+    }
+
+    /** The weakest agreement over all positions: one conflict rules the pair out. */
+    private fun fit(member: ScalaMember, method: MethodInfo, outer: TypeName.ClassType?): ErasureFit {
+        val scala = member.parameters
+        var jvm: List<TypeName> = method.descriptor.parameters
+        // An inner class's constructor takes its outer instance first; Scala does not declare it.
+        if (method.name == "<init>" && jvm.size == scala.size + 1 && outer != null && jvm.first() == outer) jvm = jvm.drop(1)
+        if (scala.size != jvm.size) return ErasureFit.CONFLICT
+        var worst = ErasureFit.MATCH
+        for ((parameter, type) in scala.zip(jvm)) worst = maxOf(worst, ScalaErasure.fit(parameter.type, type))
+        if (member.kind != ScalaMemberKind.CONSTRUCTOR) {
+            worst = maxOf(worst, ScalaErasure.fit(member.result, method.descriptor.returnType))
+        }
+        return worst
+    }
+}

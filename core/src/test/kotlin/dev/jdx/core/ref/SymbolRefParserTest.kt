@@ -387,7 +387,8 @@ class SymbolRefParserTest {
 
     @Test
     fun `an empty nesting segment fails naming the offending dollar`() {
-        parseFail("Map\$", "empty nesting segment", 3)
+        parseFail("Map\$\$", "empty nesting segment", 3)
+        parseFail("a.b.Map\$\$Entry", "empty nesting segment", 7)
     }
 
     @Test

@@ -19,6 +19,9 @@ import dev.jdx.core.model.typeNameFromBinaryName
 import dev.jdx.index.kotlin.KotlinMetadataKind
 import dev.jdx.index.kotlin.KotlinMembers
 import dev.jdx.index.kotlin.KotlinMetadataReader
+import dev.jdx.index.scala.ScalaSiblings
+import dev.jdx.index.scala.ScalaViewResult
+import dev.jdx.index.scala.ScalaViews
 import java.io.InputStream
 import kotlin.metadata.ClassKind
 import org.objectweb.asm.ClassReader
@@ -45,7 +48,10 @@ import org.objectweb.asm.tree.MethodNode
  * the artifact survives — the caller keeps reading the jar.
  */
 public sealed interface ClassReadResult {
-    /** The class parsed cleanly. [warnings] is empty today; kept for forward growth. */
+    /**
+     * The class parsed. [warnings] says what was left out of it: today only a Scala
+     * signature that could not be read ([WarningCode.SCALA_SIGNATURE_UNREADABLE]).
+     */
     public data class Ok(
         public val info: ClassInfo,
         public val warnings: List<Warning> = emptyList(),
@@ -83,11 +89,16 @@ public object AsmClassReader {
      * `MULTI_FILE_FACADE` umbrella can merge each part's `KmPackage` into its
      * Kotlin views. Absent or failing resolutions degrade to the JVM projection
      * for that part — never a throw. Pass `null` when no jar is open.
+     *
+     * [scalaSiblings] (issue #30) reaches the files that hold a Scala class's
+     * signature. `null` skips the Scala view, which is what whole-artifact scans
+     * want: they never show it, and `isScala` and the `object` kind need no signature.
      */
     public fun read(
         bytes: ByteArray,
         sourceHint: String = "class",
         partResolver: ((String) -> ByteArray?)? = null,
+        scalaSiblings: ScalaSiblings? = null,
     ): ClassReadResult {
         if (bytes.size < 8) {
             return corrupt(sourceHint, null, "only ${bytes.size} bytes, shorter than the class header")
@@ -105,7 +116,8 @@ public object AsmClassReader {
             // SKIP_FRAMES drops StackMapTable frames (indexing needs no control flow),
             // but keeps debug info — parameter names live there, so never SKIP_DEBUG.
             ClassReader(bytes).accept(node, ClassReader.SKIP_FRAMES)
-            ClassReadResult.Ok(mapClass(node, partResolver))
+            val info = mapClass(node, partResolver)
+            if (scalaSiblings != null && info.isScala) withScalaViews(node, info, scalaSiblings) else ClassReadResult.Ok(info)
         } catch (unsupported: IllegalArgumentException) {
             // ASM rejects majors it has no Opcodes for (newer than ASM itself knows).
             // Same graceful path, never a throw.
@@ -161,6 +173,33 @@ public object AsmClassReader {
     private fun isEmptySegmentFailure(message: String): Boolean =
         message.contains("empty name segment")
 
+    // -- scala view (issue #30) --------------------------------------------------
+
+    /** Adds the Scala declarations to [info], or a warning when the signature is unusable. */
+    private fun withScalaViews(node: ClassNode, info: ClassInfo, siblings: ScalaSiblings): ClassReadResult.Ok =
+        when (val result = ScalaViews.read(node, info, siblings)) {
+            is ScalaViewResult.None -> ClassReadResult.Ok(info)
+            is ScalaViewResult.Views -> ClassReadResult.Ok(
+                info.copy(
+                    kotlinMethodViews = result.views.methods,
+                    kotlinProperties = result.views.properties,
+                    kotlinHiddenMethods = result.views.hiddenMethods,
+                    kotlinHiddenFields = result.views.hiddenFields,
+                    scalaDeclaration = result.views.declaration,
+                ),
+            )
+            is ScalaViewResult.Unreadable -> ClassReadResult.Ok(
+                info,
+                listOf(
+                    Warning(
+                        WarningCode.SCALA_SIGNATURE_UNREADABLE,
+                        "no Scala view for ${info.name.binaryName}: ${result.reason}; showing the JVM view",
+                        info.name.binaryName,
+                    ),
+                ),
+            )
+        }
+
     // -- class mapping ---------------------------------------------------------
 
     private fun mapClass(
@@ -175,7 +214,8 @@ public object AsmClassReader {
         // the T-077 member views share it. Absent or corrupt metadata is `null`
         // — the class stays a JVM-view class (D-009).
         val kotlinMetadata = KotlinMetadataReader.read(node.visibleAnnotations, node.invisibleAnnotations)
-        val kind = refineKind(mapKind(access), kotlinMetadata)
+        val isScala = kotlinMetadata == null && ScalaViews.isScala(node)
+        val kind = if (isScala && ScalaViews.isObject(node)) TypeKind.OBJECT else refineKind(mapKind(access), kotlinMetadata)
         val superclass = mapSuperclass(kind, internalName, node.superName)
         val methods = (node.methods ?: emptyList()).map { mapMethod(it) }
         val packages = declarationPackages(kotlinMetadata, partResolver)
@@ -202,6 +242,7 @@ public object AsmClassReader {
             kotlinProperties = foldedProperties.properties,
             kotlinHiddenMethods = foldedProperties.hiddenMethods,
             kotlinHiddenFields = foldedProperties.hiddenFields,
+            isScala = isScala,
         )
     }
 

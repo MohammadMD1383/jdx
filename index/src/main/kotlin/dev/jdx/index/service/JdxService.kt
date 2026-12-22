@@ -14,6 +14,7 @@ import dev.jdx.core.model.AnnotationWhere
 import dev.jdx.core.model.ClassInfo
 import dev.jdx.core.model.FieldInfo
 import dev.jdx.core.model.JvmDescriptor
+import dev.jdx.core.model.JvmPrimitive
 import dev.jdx.core.model.KotlinMethodView
 import dev.jdx.core.model.MavenCoordinate
 import dev.jdx.core.model.MemberSymbolRef
@@ -27,6 +28,7 @@ import dev.jdx.core.model.ReferenceKind
 import dev.jdx.core.model.SymbolRef
 import dev.jdx.core.model.TypeKind
 import dev.jdx.core.model.TypeName
+import dev.jdx.index.scala.ScalaSiblings
 import dev.jdx.core.model.TypeSymbolRef
 import dev.jdx.core.model.Visibility
 import dev.jdx.core.model.kotlinViewKey
@@ -1554,7 +1556,7 @@ public object JdxService {
                     release = classRelease(opened, winner, binary),
                 ),
             )
-            val sortedWarnings = warnings.sortedBy { it.code }
+            val sortedWarnings = relevantTo(filters.view, warnings).sortedBy { it.code }
             if (mode == QueryMode.SHOW) {
                 return ServiceOutcome.Card(buildClassCard(target, provenance, sortedWarnings))
             }
@@ -1602,6 +1604,10 @@ public object JdxService {
         return open.root.displayName
     }
 
+    /** `--view jvm` asked for no Scala view, so the lack of one is not worth a warning. */
+    private fun relevantTo(view: MemberView, warnings: List<Warning>): List<Warning> =
+        if (view == MemberView.JVM) warnings.filterNot { it.code == WarningCode.SCALA_SIGNATURE_UNREADABLE } else warnings
+
     // -- workspace: lazy per-class loading over open roots ----------------------
 
     /**
@@ -1618,6 +1624,15 @@ public object JdxService {
     ) {
         private val cache = mutableMapOf<String, ClassInfo?>()
         private val reported = mutableSetOf<String>()
+        private val scalaSiblings = mutableMapOf<OpenRoot, ScalaSiblings>()
+
+        /** One per root, so a class and its companion decode their shared signature once. */
+        private fun scalaSiblingsOf(open: OpenRoot): ScalaSiblings = scalaSiblings.getOrPut(open) {
+            ScalaSiblings(
+                classBytes = { name -> open.root.openClass("$name.class").use { it.readBytes() } },
+                resourceBytes = { path -> open.root.openResource(path).use { it.readBytes() } },
+            )
+        }
 
         fun load(binary: String): ClassInfo? {
             val winner = providers[binary]?.firstOrNull() ?: return null
@@ -1653,8 +1668,15 @@ public object JdxService {
                     null
                 }
             }
-            return when (val read = AsmClassReader.read(bytes, hint, partResolver)) {
-                is ClassReadResult.Ok -> read.info
+            return when (val read = AsmClassReader.read(bytes, hint, partResolver, scalaSiblingsOf(open))) {
+                is ClassReadResult.Ok -> {
+                    // Once per artifact: an unsupported format affects every class in it, and a
+                    // class loads its supertypes too, so per-class lines would bury the answer.
+                    if (read.warnings.isNotEmpty() && reported.add("scala:" + open.root.displayName)) {
+                        warnings.addAll(read.warnings)
+                    }
+                    read.info
+                }
                 is ClassReadResult.UnsupportedVersion -> {
                     if (reported.add(binary)) warnings.add(read.warning.copy(subject = binary))
                     null
@@ -6892,7 +6914,12 @@ public object JdxService {
                 )
             }
 
-            val bytecodeMatches = matchBytecodeMembers(target, memberRef, jvmView = options.view == MemberView.JVM)
+            val bytecodeMatches = matchBytecodeMembers(
+                target,
+                memberRef,
+                jvmView = options.view == MemberView.JVM,
+                foldScalaAccessors = true,
+            )
                 .filter { match -> options.includeSynthetic || !isSyntheticMember(match) }
             if (bytecodeMatches.isEmpty()) {
                 if (memberRef.name == "<clinit>") {
@@ -6929,12 +6956,7 @@ public object JdxService {
                     is BytecodeMember.Property -> SignatureEntry(
                         canonicalRef = ref,
                         kind = MemberKind.PROPERTY,
-                        signature = SignatureLines.propertyLine(
-                            access = match.view.access,
-                            isVar = match.view.isVar,
-                            typeText = match.view.displayType ?: "java.lang.Object",
-                            propertyName = match.view.propertyName,
-                        ),
+                        signature = SignatureLines.propertyLine(match.view),
                         declaringType = binary,
                     )
                 }
@@ -6952,7 +6974,7 @@ public object JdxService {
                             release = classRelease(opened, winner, binary),
                         ),
                     ),
-                    warnings = warnings.sortedBy { it.code },
+                    warnings = relevantTo(options.view, warnings).sortedBy { it.code },
                     maxSignatures = options.maxSignatures,
                 ),
             )
@@ -7997,18 +8019,20 @@ public object JdxService {
                     // Properties have no JVM body of their own: the header
                     // still spells the folded property (the T-039 slice
                     // serves the `KtProperty` declaration).
-                    is BytecodeMember.Property -> SignatureLines.propertyLine(
-                        access = match.view.access,
-                        isVar = match.view.isVar,
-                        typeText = match.view.displayType ?: "java.lang.Object",
-                        propertyName = match.view.propertyName,
-                    )
+                    is BytecodeMember.Property -> SignatureLines.propertyLine(match.view)
                 }
             } else {
                 null
             }
 
-            val effectiveRef = memberRef.copy(declaringType = target.name)
+            // Scala (issue #30): the reconstruction spells the JVM member, and an accessor
+            // shares its name with its field, so look up the matched method exactly.
+            val scalaMethod = if (target.isScala) (bytecodeMatches.singleOrNull() as? BytecodeMember.Method)?.info else null
+            val effectiveRef = memberRef.copy(
+                declaringType = target.name,
+                name = scalaMethod?.name ?: memberRef.name,
+                parameterTypes = scalaMethod?.descriptor?.parameters ?: memberRef.parameterTypes,
+            )
             // Source lookup spellings: the query as written, plus — for generic
             // members queried in erased form (`identity(java.lang.Object)` for
             // `U identity(U)`) — the generic signature's own spellings (`U`),
@@ -8081,7 +8105,7 @@ public object JdxService {
                     options = options,
                 )
             }
-            val sources = openSourcesFor(opened[winner])
+            val sources = sliceableSourcesFor(opened[winner], target)
                 // No sources root is routine (most jars ship without one): the
                 // ladder degrades to reconstruction (T-026), then to raw
                 // disassembly when reconstruction itself fails (T-073) —
@@ -8231,6 +8255,14 @@ public object JdxService {
             runCatching { ktParser.close() }
         }
     }
+
+    /**
+     * The sources `body` and `source` can slice for [target]. A Scala class has none
+     * (no `.scala` parser, issue #30): it goes down the reconstruction ladder instead of
+     * failing on a sources jar whose files are there but unreadable.
+     */
+    private fun sliceableSourcesFor(open: OpenRoot, target: ClassInfo): dev.jdx.sources.SourceRoot? =
+        if (target.isScala) null else openSourcesFor(open)
 
     private fun openSourcesFor(open: OpenRoot): dev.jdx.sources.SourceRoot? = when (val root = open.root) {
         is dev.jdx.index.artifact.JarArtifact -> root.openSources()
@@ -9105,7 +9137,7 @@ public object JdxService {
             if (options.engine == DecompilerId.JAVAP) {
                 return javapSourceOutcome(rawRef, binary, label, target, opened, winner, options, warnings)
             }
-            val sources = openSourcesFor(opened[winner])
+            val sources = sliceableSourcesFor(opened[winner], target)
                 // No sources root is routine (most jars ship without one): the
                 // ladder degrades to reconstruction (T-026), then to raw
                 // disassembly when reconstruction itself fails (T-073) —
@@ -9486,9 +9518,14 @@ public object JdxService {
         // `--view jvm` (T-037): JVM-exact matching only — no property alias,
         // no Kotlin declaration-name aliases (true `javap` parity).
         jvmView: Boolean = false,
+        // Scala (issue #30): report a `val`/`var` as the property it is instead of
+        // its accessor method. Only `signature` wants that; every other command
+        // needs the method, whose name the property shares.
+        foldScalaAccessors: Boolean = false,
     ): List<BytecodeMember> {
         if (ref.name == "<clinit>") return emptyList()
-        val wanted = ref.parameterTypes
+        val scalaView = target.isScala && !jvmView
+        val wanted = if (scalaView) ref.parameterTypes?.map(::erasedScalaType) else ref.parameterTypes
         if (ref.name == "<init>") {
             val ctors = target.methods.filter { it.name == "<init>" }
             if (wanted == null) return ctors.map { BytecodeMember.Method(it) }
@@ -9498,7 +9535,7 @@ public object JdxService {
         // T-078 property alias: a bare `Owner#name` naming a folded Kotlin property
         // resolves to the property view (JVM exact first — accessors still match
         // below when the query spells `getX`; property alias second).
-        if (!jvmView && wanted == null && ref.returnType == null && ref.name in target.kotlinProperties) {
+        if (!jvmView && !scalaView && wanted == null && ref.returnType == null && ref.name in target.kotlinProperties) {
             val view = target.kotlinProperties.getValue(ref.name)
             return listOf(BytecodeMember.Property(view))
         }
@@ -9508,7 +9545,8 @@ public object JdxService {
         val views = if (jvmView) emptyMap() else target.kotlinMethodViews
         val methods = target.methods.filter { it.name != "<clinit>" && methodNameMatches(it, ref.name, views) }
         val fields = if (wanted == null && ref.returnType == null) {
-            target.fields.filter { it.name == ref.name }.map { BytecodeMember.Field(it) }
+            target.fields.filter { it.name == ref.name && !(scalaView && it.name in target.kotlinHiddenFields) }
+                .map { BytecodeMember.Field(it) }
         } else if (wanted == null) {
             // A return-qualified ref names a method, never a field.
             emptyList()
@@ -9521,7 +9559,7 @@ public object JdxService {
             methods.filter { methodMatchesParams(it, wanted, views) }
                 .map { BytecodeMember.Method(it) }
         }
-        val all = methodCandidates + fields
+        val all = methodCandidates.map { if (scalaView && foldScalaAccessors) foldScalaAccessor(target, it) else it } + fields
         val returnType = ref.returnType
         if (wanted != null && returnType != null && all.size > 1) {
             val wantKey = bodyTypeKey(returnType)
@@ -9533,6 +9571,28 @@ public object JdxService {
         }
         return all
     }
+
+    /** The property behind a Scala accessor method, or [match] itself when it is not one. */
+    private fun foldScalaAccessor(target: ClassInfo, match: BytecodeMember.Method): BytecodeMember {
+        val view = target.kotlinProperties[match.info.name] ?: return match
+        return if (match.info.descriptor.parameters.isEmpty()) BytecodeMember.Property(view) else match
+    }
+
+    /**
+     * Lets a parameter be spelled the way the Scala view prints it: `put(Int)` finds
+     * `put(int)`. Everything with a class of its own already matches by name.
+     */
+    private fun erasedScalaType(type: TypeName): TypeName {
+        val name = (type as? TypeName.ClassType)?.takeIf { it.packageName.isEmpty() || it.packageName == "scala" }
+            ?: return if (type is TypeName.ArrayType) arrayTypeName(erasedScalaType(type.elementType), type.dimensions) else type
+        SCALA_PRIMITIVES[name.simpleName]?.let { return TypeName.PrimitiveType(it) }
+        return if (name.simpleName in SCALA_TOP_TYPES) TypeName.ClassType("java.lang", listOf("Object")) else type
+    }
+
+    private val SCALA_TOP_TYPES = setOf("Any", "AnyRef", "AnyVal", "Matchable")
+
+    private val SCALA_PRIMITIVES = JvmPrimitive.entries.filter { it != JvmPrimitive.VOID }
+        .associateBy { primitive -> primitive.keyword.replaceFirstChar(Char::uppercaseChar) }
 
     private sealed interface BytecodeMember {
         data class Method(val info: MethodInfo) : BytecodeMember
@@ -9676,7 +9736,7 @@ public object JdxService {
                     SymbolRefPrinter.print(MemberSymbolRef(target.name, match.info.name))
                 // T-078 properties spell `Owner#name` (no params — properties never overload).
                 is BytecodeMember.Property ->
-                    SymbolRefPrinter.print(MemberSymbolRef(target.name, match.view.propertyName))
+                    SymbolRefPrinter.print(match.view.ref(target.name))
             }
         }
     }
@@ -9725,7 +9785,8 @@ public object JdxService {
                 refs.add(SymbolRefPrinter.print(MemberSymbolRef(target.name, field.name)))
             }
             // T-078 property hits spell `Owner#name`.
-            if (!jvmView && name in target.kotlinProperties) {
+            // A Scala property is its accessor method, which the loop above has already named.
+            if (!jvmView && !target.isScala && name in target.kotlinProperties) {
                 refs.add(SymbolRefPrinter.print(MemberSymbolRef(target.name, name)))
             }
             if (refs.size >= cap) break
