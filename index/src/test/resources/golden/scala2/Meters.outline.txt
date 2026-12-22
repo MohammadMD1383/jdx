@@ -1,0 +1,13 @@
+members of dev.jdx.scalafix.Meters
+constructors declared on dev.jdx.scalafix.Meters:
+  constructor def this(value: Double)
+methods declared on dev.jdx.scalafix.Meters:
+  method def plus(other: dev.jdx.scalafix.Meters): dev.jdx.scalafix.Meters
+  method override def equals(x$1: Any): Boolean
+  method override def hashCode(): Int
+  method static final def equals$extension($this: dev.jdx.scalafix.Meters)(x$1: Any): Boolean
+  method static final def hashCode$extension($this: dev.jdx.scalafix.Meters)(): Int
+  method static final def plus$extension($this: dev.jdx.scalafix.Meters)(other: dev.jdx.scalafix.Meters): dev.jdx.scalafix.Meters
+properties declared on dev.jdx.scalafix.Meters:
+  property val value: Double
+source: scala-fixtures.jar (bytecode)

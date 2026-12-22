@@ -1,0 +1,8 @@
+object dev.jdx.scalafix.Show$
+  public final object Show$
+  extends java.lang.Object
+  implements java.io.Serializable
+  scala: object Show
+  members: 1 constructor, 2 methods, 1 field
+source: scala-fixtures.jar (bytecode)
+next: jdx members dev.jdx.scalafix.Show$ --inherited

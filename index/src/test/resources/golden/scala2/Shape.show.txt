@@ -1,0 +1,7 @@
+class dev.jdx.scalafix.Shape
+  public abstract class Shape
+  extends java.lang.Object
+  scala: sealed abstract class Shape(val label: java.lang.String)
+  members: 1 constructor, 13 methods, 2 fields, 5 properties
+source: scala-fixtures.jar (bytecode)
+next: jdx members dev.jdx.scalafix.Shape --inherited

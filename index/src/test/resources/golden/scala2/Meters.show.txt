@@ -1,0 +1,7 @@
+class dev.jdx.scalafix.Meters
+  public final class Meters
+  extends java.lang.Object
+  scala: final class Meters(val value: Double) extends AnyVal
+  members: 1 constructor, 7 methods, 1 field, 1 property
+source: scala-fixtures.jar (bytecode)
+next: jdx members dev.jdx.scalafix.Meters --inherited

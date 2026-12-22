@@ -1,0 +1,6 @@
+members of dev.jdx.scalafix.Show
+methods declared on dev.jdx.scalafix.Show:
+  method abstract def show(a: A): java.lang.String
+  method extension (a: A) def shown: java.lang.String
+  method static final given listShow[A](using inner: dev.jdx.scalafix.Show[A]): dev.jdx.scalafix.Show.listShow[A]
+source: scala-fixtures.jar (bytecode)

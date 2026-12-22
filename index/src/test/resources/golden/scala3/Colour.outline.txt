@@ -1,0 +1,14 @@
+members of dev.jdx.scalafix.Colour
+constructors declared on dev.jdx.scalafix.Colour:
+  constructor def this(rgb: Int)
+methods declared on dev.jdx.scalafix.Colour:
+  method def hex: java.lang.String
+  method public java.lang.String productElementName(int n)
+  method public java.lang.String productPrefix()
+  method public scala.collection.Iterator<java.lang.Object> productIterator()
+  method public scala.collection.Iterator<java.lang.String> productElementNames()
+  method static def fromOrdinal(ordinal: Int): dev.jdx.scalafix.Colour
+properties declared on dev.jdx.scalafix.Colour:
+  property val rgb: Int
+warning UNRESOLVED_SUPERTYPE: supertype scala.reflect.Enum is not in the workspace — members inherited from it are missing
+source: scala-fixtures.jar (bytecode)

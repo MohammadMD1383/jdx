@@ -1,0 +1,28 @@
+members of dev.jdx.scalafix.Circle
+constructors declared on dev.jdx.scalafix.Circle:
+  constructor def this(radius: Double, name: java.lang.String = ...)
+methods declared on dev.jdx.scalafix.Circle:
+  method def _1: Double
+  method def _2: java.lang.String
+  method def area: Double
+  method def copy(radius: Double = ..., name: java.lang.String = ...): dev.jdx.scalafix.Circle
+  method override def canEqual(that: Any): Boolean
+  method override def equals(x$0: Any): Boolean
+  method override def hashCode(): Int
+  method override def productArity: Int
+  method override def productElement(n: Int): Any
+  method override def productElementName(n: Int): java.lang.String
+  method override def productPrefix: java.lang.String
+  method override def scale(by: Double): dev.jdx.scalafix.Circle
+  method override def toString(): java.lang.String
+  method public scala.collection.Iterator<java.lang.Object> productIterator()
+  method public scala.collection.Iterator<java.lang.String> productElementNames()
+  method static def apply(radius: Double, name: java.lang.String = ...): dev.jdx.scalafix.Circle
+  method static def fromProduct(x$0: scala.Product): MirroredMonoType
+  method static def unapply(x$1: dev.jdx.scalafix.Circle): dev.jdx.scalafix.Circle
+properties declared on dev.jdx.scalafix.Circle:
+  property val name: java.lang.String
+  property val radius: Double
+warning UNRESOLVED_SUPERTYPE: supertype java.io.Serializable is not in the workspace — members inherited from it are missing
+warning UNRESOLVED_SUPERTYPE: supertype scala.Product is not in the workspace — members inherited from it are missing
+source: scala-fixtures.jar (bytecode)
