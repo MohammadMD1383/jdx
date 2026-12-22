@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.8.17 (2026-12-22)
+
 - `jdx diff --used-by <jar|dir|glob>` answers "which of these changes hit my
   mod?" (issue #338). Only findings the consumer's bytecode touches are kept,
   each with where it is used:
@@ -10,7 +12,9 @@
   erased descriptor match and the owner is the finding's type or inherits
   from it (a call through `ServerPlayer` reaches a `Player` member), so a
   same-name member of an unrelated type never matches. Overrides, supertypes,
-  annotations and types in the consumer's own signatures count too, and so do
+  annotations and types in the consumer's own signatures count too, as do
+  classes and lambdas left without an implementation of a newly abstract
+  method, and so do
   Mixins: `@Mixin` targets act as supertypes, and `method = "..."` selectors and
   `@At(target = "...")` strings match. Text mode shows up to 3 sites per finding;
   `--json` lists all of them in `findings[].usedBy`.
@@ -37,6 +41,18 @@
   for dependencies") is no longer printed when `--jars` or `--coord` was
   passed, and `members --no-jdk` no longer warns that `java.lang.Object` is
   unresolved.
+- `jdx diff` reports an abstract method added to a class that others can extend
+  as breaking, with the new rule `ABSTRACT_METHOD_ADDED` (issue #346). It was
+  informational before, so `--fail-on breaking` passed although compiled
+  subclasses would throw `AbstractMethodError`.
+- Warm `usages` with the opt-in index cache (`JDX_INDEX_CACHE=1`) is much
+  faster (issue #269): cache files are now indexed, so a query decodes only
+  the references it needs. On the Minecraft 1.21.1 client jar it measured
+  181 ms on a GitHub runner (140 ms with `--no-jdk`). Existing cache files are
+  rebuilt once on the next query.
+- Arch Linux package `jdx-bin` (issue #316): build and install it from
+  `packaging/aur` with `makepkg -si`. It is not on the AUR yet. `jdx upgrade`
+  on such an install names the right way to upgrade.
 
 ## v1.8.16 (2026-12-11)
 
