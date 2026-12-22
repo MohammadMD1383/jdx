@@ -755,7 +755,9 @@ private class KtDeclParser(
         val start = peek()?.start ?: 0
         skipAnnotations()
         var property = false
+        var vararg = false
         while (peekText() in PARAM_MODIFIERS) {
+            if (peekText() == "vararg") vararg = true
             if (peekText() == "val" || peekText() == "var") property = true
             advance()
         }
@@ -784,7 +786,7 @@ private class KtDeclParser(
         }
         val hasDefault = consumeDefault()
         val end = tokens.getOrNull(index - 1)?.end ?: start
-        return RichParam(KotlinParam(name, type, hasDefault), property, start, end)
+        return RichParam(KotlinParam(name, type, hasDefault, isVararg = vararg), property, start, end)
     }
 
     private fun consumeDefault(): Boolean {

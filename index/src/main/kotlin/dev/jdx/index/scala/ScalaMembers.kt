@@ -33,32 +33,50 @@ internal object ScalaMembers {
      * Builds the views for [info]. [own] describes the class itself; [companion] is
      * the object whose methods appear in this class file as static forwarders.
      */
-    fun viewsFor(info: ClassInfo, own: ScalaDeclaration?, companion: ScalaDeclaration?): ScalaClassViews {
+    fun viewsFor(info: ClassInfo, own: ScalaDeclaration?, companion: ScalaDeclaration?): ScalaClassViews =
+        viewsOf(info, own?.let { ownPairs(info, it) }.orEmpty(), forwarderPairs(info, companion), (own ?: companion)?.text)
+
+    /** The members of [own] with the methods of [info] they compiled to. */
+    fun ownPairs(info: ClassInfo, own: ScalaDeclaration): List<Pair<ScalaMember, MethodInfo>> =
+        pair(shownMembers(info, own), compiledMethods(info, static = false), info.outerClass)
+
+    /** The members of the [companion] object with the static forwarders in [info]. */
+    fun forwarderPairs(info: ClassInfo, companion: ScalaDeclaration?): List<Pair<ScalaMember, MethodInfo>> =
+        if (companion == null) emptyList() else pair(shownMembers(info, companion), compiledMethods(info, static = true), info.outerClass)
+
+    private fun compiledMethods(info: ClassInfo, static: Boolean): List<MethodInfo> = info.methods.filter {
+        it.name != "<clinit>" && !it.access.has(AccessFlag.SYNTHETIC) && !it.access.has(AccessFlag.BRIDGE) &&
+            it.access.has(AccessFlag.STATIC) == static
+    }
+
+    private fun shownMembers(info: ClassInfo, declaration: ScalaDeclaration): List<ScalaMember> = declaration.members.filterNot {
+        // An object's constructor is private and synthetic in all but name: keep the JVM line.
+        it.kind == ScalaMemberKind.CONSTRUCTOR && info.kind == TypeKind.OBJECT || DEFAULT_GETTER.containsMatchIn(it.jvmName)
+    }
+
+    /** Builds the views from members already matched to methods; [text] is the class's own line. */
+    fun viewsOf(
+        info: ClassInfo,
+        own: List<Pair<ScalaMember, MethodInfo>>,
+        forwarders: List<Pair<ScalaMember, MethodInfo>>,
+        text: String?,
+    ): ScalaClassViews {
         val methods = LinkedHashMap<String, KotlinMethodView>()
         val properties = LinkedHashMap<String, KotlinPropertyView>()
         val hiddenMethods = LinkedHashSet<String>()
         val hiddenFields = LinkedHashSet<String>()
 
-        val (statics, instances) = info.methods
-            .filter { it.name != "<clinit>" && !it.access.has(AccessFlag.SYNTHETIC) && !it.access.has(AccessFlag.BRIDGE) }
-            .partition { it.access.has(AccessFlag.STATIC) }
         // The class's own members first: on a clash of names, `Foo#x` means the instance one.
-        for ((declaration, candidates) in listOf(own to instances, companion to statics)) {
-            if (declaration == null) continue
-            val static = candidates === statics
-            // An object's constructor is private and synthetic in all but name: keep the JVM line.
-            val members = declaration.members.filterNot {
-                it.kind == ScalaMemberKind.CONSTRUCTOR && info.kind == TypeKind.OBJECT || DEFAULT_GETTER.containsMatchIn(it.jvmName)
-            }
-            for ((member, method) in pair(members, candidates, info.outerClass)) {
-                val text = try {
+        for ((pairs, static) in listOf(own to false, forwarders to true)) {
+            for ((member, method) in pairs) {
+                val line = try {
                     ScalaTypeText.member(member, static)
                 } catch (_: ScalaUnsupportedException) {
                     continue
                 }
                 val key = keyOf(method)
                 val displayName = if (member.kind == ScalaMemberKind.CONSTRUCTOR) member.jvmName else member.name
-                methods[key] = KotlinMethodView(displayName, declaration = text)
+                methods[key] = KotlinMethodView(displayName, declaration = line)
                 val isAccessor = member.kind == ScalaMemberKind.VAL || member.kind == ScalaMemberKind.VAR
                 if (!isAccessor || member.jvmName in properties) {
                     hiddenMethods.addAll(defaultGetters(method, info.methods))
@@ -69,23 +87,21 @@ internal object ScalaMembers {
                     isVar = member.kind == ScalaMemberKind.VAR,
                     displayType = ScalaTypeText.type(member.result),
                     access = method.access,
-                    declaration = text,
+                    declaration = line,
                     isAccessorNamed = true,
                 )
                 hiddenMethods.add(key)
-                candidates.filter { it.name == member.jvmName + "_\$eq" && it.descriptor.parameters.size == 1 }
+                compiledMethods(info, static).filter { it.name == member.jvmName + "_\$eq" && it.descriptor.parameters.size == 1 }
                     .mapTo(hiddenMethods, ::keyOf)
                 if (info.fields.any { it.name == member.jvmName }) hiddenFields.add(member.jvmName)
             }
         }
-        if (own != null || companion != null) {
-            hiddenMethods.addAll(traitHelpers(info))
+        hiddenMethods.addAll(traitHelpers(info))
+        if (info.kind == TypeKind.OBJECT) {
             // On the object itself these are the class's constructor defaults, shown on that constructor.
-            if (info.kind == TypeKind.OBJECT) {
-                info.methods.filter { it.name.startsWith("\$lessinit\$greater\$default\$") }.mapTo(hiddenMethods, ::keyOf)
-            }
+            info.methods.filter { it.name.startsWith("\$lessinit\$greater\$default\$") }.mapTo(hiddenMethods, ::keyOf)
         }
-        return ScalaClassViews((own ?: companion)?.text, methods, properties, hiddenMethods, hiddenFields)
+        return ScalaClassViews(text, methods, properties, hiddenMethods, hiddenFields)
     }
 
     private fun keyOf(method: MethodInfo): String = kotlinViewKey(method.name, method.descriptor.descriptor)

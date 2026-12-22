@@ -3,6 +3,7 @@ package dev.jdx.index.service
 import dev.jdx.core.ref.SymbolRefParseResult
 import dev.jdx.core.ref.SymbolRefParser
 import dev.jdx.core.ref.SymbolRefPrinter
+import dev.jdx.decompile.DecompilerId
 import dev.jdx.index.service.JdxService.MemberFilters
 import dev.jdx.index.service.JdxService.MemberView
 import dev.jdx.index.service.JdxService.RootsSpec
@@ -49,6 +50,23 @@ class ScalaViewsServiceTest {
         put("int[]") shouldContain "def put(x: Array[Int]): java.lang.String"
         // The spelling the Scala view prints works too.
         put("Int") shouldBe put("int")
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [2, 3])
+    fun `an array overload is told apart from its element type`(version: Int) {
+        // Issue #353: `put(Int)` also listed `put(Array[Int])`, and its body was ambiguous.
+        val roots = roots(version)
+        fun refs(parameters: String): List<String> {
+            val outcome = JdxService.signature("$base.Overloads#put($parameters)", roots)
+            return (outcome as ServiceOutcome.SignatureList).block.signatures.map { it.canonicalRef }
+        }
+        for (spelling in listOf("int", "Int")) refs(spelling) shouldBe listOf("$base.Overloads#put(int)")
+        for (spelling in listOf("int[]", "Int[]")) refs(spelling) shouldBe listOf("$base.Overloads#put(int[])")
+        // `javap`, because the decompiled text of this fixture does not parse (its `a name` method).
+        val javap = JdxService.BodyOptions(engine = DecompilerId.JAVAP)
+        ok(JdxService.body("$base.Overloads#put(Int)", roots, javap)) shouldContain "descriptor: (I)Ljava/lang/String;"
+        ok(JdxService.body("$base.Overloads#put(Int[])", roots, javap)) shouldContain "descriptor: ([I)Ljava/lang/String;"
     }
 
     @ParameterizedTest

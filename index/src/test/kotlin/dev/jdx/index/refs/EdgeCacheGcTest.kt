@@ -116,7 +116,7 @@ class EdgeCacheGcTest {
         val supers = SupertypeCache(edgesDir)
         return ArtifactLoader.open(path).use { root ->
             val key = edges.keyFor(root, null)!!
-            supers.supertypes(root, key)
+            supers.rows(root, key)
             supers.fileFor(key).also { Files.isRegularFile(it) shouldBe true }
         }
     }

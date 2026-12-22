@@ -68,17 +68,20 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
   content stamp, class dir real path + listing hash, or `java.home` + runtime version
   for `jrt:/`; invalidated by size/mtime + format (`FORMAT_VERSION = 2`) + a hash of
   every class that decides edges or stored warnings (`stampedClassNames`: extractor,
-  `AsmClassReader`, name/descriptor parsers, ASM's `ClassReader` — add new ones there), CRC32 + section-directory checked before use, with
+  `AsmClassReader`, name/descriptor parsers, Kotlin and Scala kind readers, ASM's `ClassReader` — add new ones there), CRC32 + section-directory checked before use, with
   decode-before-visit validation so any cache failure falls back to the live scan.
   Format v2 stores a random-access UTF-8 string pool, a sorted `toOwner` target index
   pointing into target-grouped edge buckets, a sorted `throws`/annotation metadata
   target index, and cached metadata warnings (`UNNAMEABLE_CLASS`/`CORRUPT_CLASS`/
   `UNSUPPORTED_CLASS_VERSION`). `usages` and `samples` query `EdgeCache.lookupTargets`
   (member `usages` widens `targetOwners` via `SupertypeCache` for #212 inherited
-  call sites; `hierarchy` pre-filters with the same `.supers` table. A `null` there means
+  call sites; `hierarchy` pre-filters with the same `.supers` table, which holds one
+  `ClassRow` per class: supertypes, kind, lambda interfaces — #356, so `hierarchy` reads only classes with
+  a matching lambda and `search` takes kinds from it instead of parsing every match; it
+  builds the table only when a quarter of a root matches). A `null` supertype list means
   "cannot be loaded", not just "bad header": both keep such classes, and those below
-  them, because the live scan warns about them — #355); hits arrive in class entry order with warnings
-  interleaved, since visiting an edge may itself warn. An entry path is not always the
+  them, because the live scan warns about them — #355); hits arrive in class entry order
+  with warnings interleaved, since visiting an edge may itself warn. An entry path is not always the
   class's name: `calls` finds bodies by `fromClass` (`entriesNotNamedByPath`).
   `callers`/`calls` query `CallEdgeIndex` backed by `EdgeCache.openOrBuild`
   (`edgeCacheOverride` is the test seam). `JrtArtifact` caches the running JVM's
@@ -115,7 +118,9 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
   skip-present/resume).
 - `scala/` (issue #30) — the Scala view. `PickleUnit` (Scala 2) and `TastyUnit` (Scala 3)
   are hand-written readers that both produce `ScalaModel`; `ScalaMembers` ties declarations to
-  JVM methods; `ScalaTypeText` prints. `ScalaViews` is the never-throws edge: inside,
+  JVM methods; `ScalaInheritance` + `ScalaSubstitution` (issue #352) restate inherited and
+  mixed-in members in the target's terms, for `members`/`outline`/`signature`;
+  `ScalaTypeText` prints. `ScalaViews` is the never-throws edge: inside,
   `ScalaFormatException` means corrupt (whole class → JVM view + `SCALA_SIGNATURE_UNREADABLE`),
   `ScalaUnsupportedException` means one member keeps its JVM line. Rules: neither format holds
   JVM descriptors, so a pair is made only when it is the only possible one both ways; anything
