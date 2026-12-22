@@ -40,18 +40,19 @@ internal object ScalaTypeText {
 
     fun type(type: ScalaType): String = Out().also { type(type, it) }.toString()
 
-    /** `A <: Shape`, `F[_]`: a type parameter from its [name] and its bounds. */
-    fun typeParameter(name: String, variance: String, bounds: ScalaType?): String {
+    /** `A <: Shape`, `F[_]`: a type parameter with its bounds. */
+    fun typeParameter(parameter: ScalaTypeParameter): String {
+        val (name, variance, bounds) = parameter
         val out = Out()
         out.add(variance).add(if (name.startsWith("_$")) "_" else quoteScalaName(name))
         val high = (bounds as? ScalaType.Wildcard)?.high
         when {
             bounds is ScalaType.Lambda -> {
-                out.add(bounds.parameters.joinToString(", ", "[", "]"))
+                out.add(bounds.parameters.joinToString(", ", "[", "]", transform = ::typeParameter))
                 bounds(bounds.body as? ScalaType.Wildcard, out)
             }
             high is ScalaType.Lambda -> {
-                out.add(high.parameters.joinToString(", ", "[", "]"))
+                out.add(high.parameters.joinToString(", ", "[", "]", transform = ::typeParameter))
                 if (!isTop(high.body)) {
                     out.add(" <: ")
                     type(high.body, out)
@@ -79,7 +80,7 @@ internal object ScalaTypeText {
     private fun clauses(clauses: List<ScalaClause>, out: Out) {
         for (clause in clauses) {
             when (clause) {
-                is ScalaClause.Types -> out.add(clause.parameters.joinToString(", ", "[", "]"))
+                is ScalaClause.Types -> out.add(clause.parameters.joinToString(", ", "[", "]", transform = ::typeParameter))
                 is ScalaClause.Terms -> {
                     out.add("(")
                     if (clause.keyword.isNotEmpty()) out.add(clause.keyword).add(" ")
@@ -142,7 +143,7 @@ internal object ScalaTypeText {
                 type(type.right, out, INFIX)
             }
             is ScalaType.Lambda -> {
-                out.add(type.parameters.joinToString(", ", "[", "] =>> "))
+                out.add(type.parameters.joinToString(", ", "[", "] =>> ", transform = ::typeParameter))
                 type(type.body, out)
             }
             is ScalaType.Match -> {

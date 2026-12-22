@@ -30,10 +30,12 @@ import dev.jdx.core.model.SymbolRef
 import dev.jdx.core.model.TypeKind
 import dev.jdx.core.model.TypeName
 import dev.jdx.index.scala.ScalaDoc
+import dev.jdx.index.scala.ScalaInheritance
 import dev.jdx.index.scala.ScalaSiblings
 import dev.jdx.index.scala.ScalaSourceResult
 import dev.jdx.index.scala.ScalaSourceSpan
 import dev.jdx.index.scala.ScalaSources
+import dev.jdx.index.scala.ScalaViews
 import dev.jdx.core.model.TypeSymbolRef
 import dev.jdx.core.model.Visibility
 import dev.jdx.core.model.kotlinViewKey
@@ -187,6 +189,7 @@ import dev.jdx.index.maven.MavenResolver
 import dev.jdx.index.metadata.MetadataChecker
 import dev.jdx.index.maven.productionMavenResolve
 import dev.jdx.index.refs.ClassEdges
+import dev.jdx.index.refs.ClassRow
 import dev.jdx.index.refs.EdgeCache
 import dev.jdx.index.refs.SupertypeCache
 import dev.jdx.index.refs.LambdaExtractor
@@ -1566,9 +1569,10 @@ public object JdxService {
             if (mode == QueryMode.SHOW) {
                 return ServiceOutcome.Card(buildClassCard(target, provenance, sortedWarnings))
             }
+            val inheritance = if (filters.view == MemberView.JVM) null else workspace.scalaInheritance(target)
             val resolved = MemberResolver.resolve(
-                target,
-                workspace::loadByName,
+                inheritance?.view(target) ?: target,
+                { name -> workspace.loadByName(name)?.let { inheritance?.view(it) ?: it } },
                 MemberResolutionOptions(
                     includeSynthetic = includeSynthetic,
                     // `--view jvm` (T-037): the JVM projection ignores every Kotlin view.
@@ -1614,6 +1618,13 @@ public object JdxService {
     private fun relevantTo(view: MemberView, warnings: List<Warning>): List<Warning> =
         if (view == MemberView.JVM) warnings.filterNot { it.code == WarningCode.SCALA_SIGNATURE_UNREADABLE } else warnings
 
+    /**
+     * [target] with the Scala lines of the methods its traits mixed in (issue #352).
+     * Reads supertypes the caller did not ask about, so their warnings are dropped.
+     */
+    private fun withMixedInMembers(target: ClassInfo, opened: List<OpenRoot>, providers: Map<String, List<Int>>): ClassInfo =
+        Workspace(opened, providers, mutableListOf(), scalaViews = true).scalaInheritance(target)?.view(target) ?: target
+
     // -- workspace: lazy per-class loading over open roots ----------------------
 
     /**
@@ -1652,10 +1663,21 @@ public object JdxService {
             return ScalaSources.locate(target, method, scalaSiblingsOf(opened[winner]))
         }
 
+        /** Scala views as seen from [target] (issue #352); `null` for any other language. */
+        fun scalaInheritance(target: ClassInfo): ScalaInheritance? {
+            if (!scalaViews || !target.isScala) return null
+            return ScalaInheritance(target, ::load) { internalName ->
+                providers[internalName.replace('/', '.')]?.firstOrNull()?.let { ScalaViews.unitOf(internalName, scalaSiblingsOf(opened[it])) }
+            }
+        }
+
         fun load(binary: String): ClassInfo? {
             val winner = providers[binary]?.firstOrNull() ?: return null
             return cache.getOrPut(binary) { readFrom(opened[winner], binary) }
         }
+
+        /** The root [load] reads [binary] from, or `null` when no root has it. */
+        fun winnerOf(binary: String): Int? = providers[binary]?.firstOrNull()
 
         fun loadByName(name: TypeName): ClassInfo? {
             val binary = (name as? TypeName.ClassType)?.binaryName ?: return null
@@ -2294,11 +2316,7 @@ public object JdxService {
                 }
             }
             val providers = mutableMapOf<String, MutableList<Int>>()
-            opened.forEachIndexed { index, open ->
-                for (binary in open.root.classEntryPaths().map(::entryToBinary)) {
-                    providers.getOrPut(binary) { mutableListOf() }.add(index)
-                }
-            }
+            for (entry in entries) providers.getOrPut(entry.binary) { mutableListOf() }.add(entry.rootIndex)
             return SearchWorkspace(entries, Workspace(opened, providers, warnings), warnings, opened)
         } catch (e: Exception) {
             opened.forEach { runCatching { it.root.close() } }
@@ -2366,15 +2384,12 @@ public object JdxService {
         pattern: String,
         options: SearchOptions,
     ): List<SearchHit> {
-        // Name-match first (entry names only, no parsing), then load the winners
-        // for their kind words — one ASM parse per *matched* class, never a scan.
-        val nameMatched = scope.filter { matchesTypeName(pattern, it.binary, options.regex) }.distinctBy { it.binary }
+        // Name-match first (entry names only, no parsing), then look up the winners'
+        // kind words — at most one ASM parse per *matched* class.
+        val nameMatched = scope.filter { matchesTypeName(pattern, it.binary, options.regex) }
         if (nameMatched.isEmpty()) return emptyList()
-        val kinds = nameMatched.associate { entry ->
-            entry.binary to search.workspace.load(entry.binary)?.kind
-        }
-        return scope
-            .filter { matchesTypeName(pattern, it.binary, options.regex) }
+        val kinds = kindsOf(search, nameMatched)
+        return nameMatched
             .filter { entry ->
                 when (options.kind) {
                     SearchKindFilter.ALL, SearchKindFilter.TYPE -> true
@@ -2395,6 +2410,44 @@ public object JdxService {
             }
     }
 
+    /**
+     * The [TypeKind] of each distinct class in [matched] (`null` = cannot be loaded, with the
+     * warning loading it adds). With the index cache on, a root with many matches answers
+     * from its [ClassRow] table (issue #356); classes the table cannot vouch for still load.
+     */
+    private fun kindsOf(search: SearchWorkspace, matched: List<SearchEntry>): Map<String, TypeKind?> {
+        val binaries = matched.mapTo(LinkedHashSet()) { it.binary }
+        val tables = searchTables(search, binaries)
+        return binaries.associateWith { binary ->
+            val row = search.workspace.winnerOf(binary)?.let { tables[it] }?.get(binary)
+            row?.kind ?: search.workspace.load(binary)?.kind
+        }
+    }
+
+    /** Fewer matches than this in one root are parsed live rather than looked up in its table. */
+    private const val MIN_TABLE_MATCHES: Int = 128
+
+    /**
+     * Tables worth using for [binaries], by root index. Reading a table costs about as much
+     * as parsing [MIN_TABLE_MATCHES] classes, and building one parses the whole root, so a
+     * table is built only when at least a quarter of its root's classes matched.
+     */
+    private fun searchTables(search: SearchWorkspace, binaries: Set<String>): Map<Int, Map<String, ClassRow>> {
+        val edgeCache = activeEdgeCache() ?: return emptyMap()
+        val cache = SupertypeCache(edgeCache.dir)
+        val matches = binaries.groupingBy { search.workspace.winnerOf(it) }.eachCount()
+        val tables = HashMap<Int, Map<String, ClassRow>>()
+        for ((rootIndex, count) in matches) {
+            if (rootIndex == null || count < MIN_TABLE_MATCHES) continue
+            val open = search.opened[rootIndex]
+            val key = edgeCache.keyFor(open.root, open.release) ?: continue
+            val build = count * 4 >= open.root.classEntryPaths().size
+            val table = if (build) runCatching { cache.rows(open.root, key) }.getOrNull() else cache.read(key)
+            if (table != null) tables[rootIndex] = table
+        }
+        return tables
+    }
+
     private fun fuzzyMatchTypes(
         search: SearchWorkspace,
         scope: List<SearchEntry>,
@@ -2403,15 +2456,10 @@ public object JdxService {
     ): List<SearchHit> {
         val nameMatched = scope.filter {
             SymbolSearch.fuzzyMatches(pattern, it.binary.substringAfterLast('.').substringAfterLast('$'))
-        }.distinctBy { it.binary }
-        if (nameMatched.isEmpty()) return emptyList()
-        val kinds = nameMatched.associate { entry ->
-            entry.binary to search.workspace.load(entry.binary)?.kind
         }
-        return scope
-            .filter {
-                SymbolSearch.fuzzyMatches(pattern, it.binary.substringAfterLast('.').substringAfterLast('$'))
-            }
+        if (nameMatched.isEmpty()) return emptyList()
+        val kinds = kindsOf(search, nameMatched)
+        return nameMatched
             .filter { entry ->
                 when (options.kind) {
                     SearchKindFilter.ALL, SearchKindFilter.TYPE -> true
@@ -2523,10 +2571,10 @@ public object JdxService {
         pattern: String,
         options: SearchOptions,
     ): List<SearchHit> {
-        val modules = search.opened.flatMap { open ->
-            val jrtModuleFor = open.jrtModuleFor ?: return@flatMap emptyList()
-            open.root.classEntryPaths().mapNotNull { jrtModuleFor(it) }
-        }.distinct()
+        // A JDK class's artifact label is its module.
+        val modules = search.entries
+            .filter { search.opened[it.rootIndex].jrtModuleFor != null }
+            .mapTo(LinkedHashSet()) { it.artifact }
         return modules.filter { matchesMemberName(pattern, it, options.regex) }.map { module ->
             SearchHit(kind = "module", ref = module, artifact = module, packageName = "")
         }
@@ -2544,7 +2592,8 @@ public object JdxService {
      * the simple name (`JsonAdapter` also finds `JsonAdapterAnnotation...`, D-031).
      */
     internal fun matchesTypeName(pattern: String, binary: String, regex: Boolean): Boolean {
-        val dotted = binary.replace('$', '.')
+        // Lazy: only some pattern shapes compare the dotted form, and this runs per class.
+        val dotted by lazy(LazyThreadSafetyMode.NONE) { binary.replace('$', '.') }
         val simple = binary.substringAfterLast('.').substringAfterLast('$')
         if (regex) {
             return SymbolSearch.matchesRegex(pattern, binary) ||
@@ -3545,7 +3594,7 @@ public object JdxService {
             val indexedTargetOwners: Set<String> = when {
                 !useIndexedEdges || edgeKinds.isEmpty() -> emptySet()
                 memberName == null -> setOf(binary)
-                else -> (possibleSubtypes(binary, opened, providers) ?: emptySet()) + binary
+                else -> classTables(opened)?.let { possibleSubtypes(binary, it, providers) }.orEmpty() + binary
             }
             fun processEdge(edge: ReferenceEdge, label: String, rootIndex: Int) {
                 if (edge.toOwner != binary) {
@@ -4198,15 +4247,17 @@ public object JdxService {
             } else {
                 emptyList()
             }
+            val classTables = if (options.down) classTables(opened) else null
+            val possible = classTables?.let { possibleSubtypes(binary, it, providers) }
             val subtypes = if (options.down) {
-                collectSubtypes(binary, workspace, opened, providers, options, maxDepth)
+                collectSubtypes(binary, workspace, opened, providers, options, maxDepth, possible)
             } else {
                 emptyList()
             }
             // Lambdas and method references typed as this interface (issue #178): only an
             // interface can be a lambda's target, and only the downward walk lists them.
             val lambdas = if (options.down && target.kind == TypeKind.INTERFACE) {
-                collectLambdas(binary, workspace, opened, providers, options, maxDepth)
+                collectLambdas(binary, workspace, opened, providers, options, maxDepth, classTables, possible)
             } else {
                 emptyList()
             }
@@ -4312,7 +4363,7 @@ public object JdxService {
      * cycle-safe; the first step of the winning path becomes the row's `via`
      * note (`extends h.Middle`), null for direct children. One FQN in two
      * roots resolves to its shadowing winner (first provider) rather than
-     * printing twice.
+     * printing twice. [possible] is [possibleSubtypes]' pre-filter, `null` for none.
      */
     private fun collectSubtypes(
         binary: String,
@@ -4321,9 +4372,9 @@ public object JdxService {
         providers: Map<String, List<Int>>,
         options: HierarchyOptions,
         maxDepth: Int,
+        possible: Set<String>?,
     ): List<SubtypeEntry> {
         val found = mutableListOf<SubtypeEntry>()
-        val possible = possibleSubtypes(binary, opened, providers)
         for (candidate in providers.keys) {
             if (candidate == binary) continue
             if (possible != null && candidate !in possible) continue
@@ -4342,30 +4393,37 @@ public object JdxService {
     }
 
     /**
-     * With the opt-in index cache on (issue #242, slice of #5): the candidates that can
-     * possibly be subtypes of [binary], from each root's cached direct supertype edges —
+     * With the opt-in index cache on: each root's [ClassRow] table by binary name, built
+     * (one full read of the root) when it is not cached yet; a `null` element is a root that
+     * cannot be cached. `null` when the cache is off.
+     */
+    private fun classTables(opened: List<OpenRoot>): List<Map<String, ClassRow>?>? {
+        val edgeCache = activeEdgeCache() ?: return null
+        val tables = SupertypeCache(edgeCache.dir)
+        return opened.map { open ->
+            edgeCache.keyFor(open.root, open.release)?.let { key ->
+                runCatching { tables.rows(open.root, key) }.getOrNull()
+            }
+        }
+    }
+
+    /**
+     * The candidates that can possibly be subtypes of [binary] (issue #242, slice of #5),
+     * from the direct supertype edges in each root's [classTables] —
      * every class that reaches [binary] through them, plus every class whose edges are
      * unknown (uncacheable root, class that cannot be loaded), which keeps its live load.
      * So the result also holds every class that warns, itself or on the walk up its
      * supertypes (issues #269, #355): leaving one out would lose the warning.
-     * `null` = no pre-filter (cache off): every candidate is loaded, as before.
      */
     private fun possibleSubtypes(
         binary: String,
-        opened: List<OpenRoot>,
+        classTables: List<Map<String, ClassRow>?>,
         providers: Map<String, List<Int>>,
-    ): Set<String>? {
-        val edgeCache = activeEdgeCache() ?: return null
-        val supersCache = SupertypeCache(edgeCache.dir)
-        val perRoot = opened.map { open ->
-            val key = edgeCache.keyFor(open.root, open.release) ?: return@map null
-            runCatching { supersCache.supertypes(open.root, key) }.getOrNull()
-        }
+    ): Set<String> {
         // Direct supertypes of each candidate as its winning root declares them; null = unknown.
         fun supersOf(candidate: String): List<String>? {
             val winner = providers[candidate]?.firstOrNull() ?: return emptyList()
-            val table = perRoot[winner] ?: return null
-            return if (table.containsKey(candidate)) table[candidate] else null
+            return classTables[winner]?.get(candidate)?.supers
         }
         val memo = HashMap<String, Boolean>()
         fun reaches(start: String): Boolean {
@@ -4407,6 +4465,10 @@ public object JdxService {
      * LambdaMetafactory call sites; the JDK's own lambdas are not reported
      * (and not scanned). The capturing class is not a subtype, so these rows
      * stay out of the named list and are marked as lambda or method reference.
+     *
+     * With [classTables] (issue #356) a class is read only when one of its lambda interfaces
+     * matches. An interface outside [possible] is no subtype and has nothing to warn about,
+     * so it is not loaded either; the rest load in the order the live scan meets them.
      */
     private fun collectLambdas(
         binary: String,
@@ -4415,8 +4477,20 @@ public object JdxService {
         providers: Map<String, List<Int>>,
         options: HierarchyOptions,
         maxDepth: Int,
+        classTables: List<Map<String, ClassRow>?>?,
+        possible: Set<String>?,
     ): List<LambdaEntry> {
         val matchByInterface = mutableMapOf<String, SubtypeMatch>()
+        fun matchOf(iface: String): SubtypeMatch = matchByInterface.getOrPut(iface) {
+            // A callback typed as a sub-interface sits one level below that sub-interface,
+            // so it needs one more level of depth.
+            when {
+                iface == binary -> SubtypeMatch.Present(null)
+                maxDepth < 2 || (possible != null && iface !in possible) -> SubtypeMatch.Absent
+                else -> workspace.load(iface)?.let { findSubtypePath(iface, it, binary, workspace, maxDepth - 1) }
+                    ?: SubtypeMatch.Absent
+            }
+        }
         val found = mutableListOf<LambdaEntry>()
         for ((candidate, rootIndexes) in providers) {
             val open = opened[rootIndexes.first()]
@@ -4427,6 +4501,9 @@ public object JdxService {
             ) {
                 continue
             }
+            // Match every interface, not just up to the first hit: each may load and warn.
+            val known = classTables?.get(rootIndexes.first())?.get(candidate)?.lambdaInterfaces
+            if (known != null && known.count { matchOf(it) !is SubtypeMatch.Absent } == 0) continue
             val bytes = try {
                 open.root.openClass(entryForBinary(candidate)).use { it.readBytes() }
             } catch (_: Exception) {
@@ -4434,20 +4511,7 @@ public object JdxService {
             }
             for (site in LambdaExtractor.extract(bytes)) {
                 val iface = site.interfaceBinary
-                val match = matchByInterface.getOrPut(iface) {
-                    if (iface == binary) {
-                        SubtypeMatch.Present(null)
-                    } else {
-                        // A callback typed as a sub-interface sits one level below that
-                        // sub-interface, so it needs one more level of depth.
-                        val ifaceInfo = if (maxDepth < 2) null else workspace.load(iface)
-                        if (ifaceInfo == null) {
-                            SubtypeMatch.Absent
-                        } else {
-                            findSubtypePath(iface, ifaceInfo, binary, workspace, maxDepth - 1)
-                        }
-                    }
-                }
+                val match = matchOf(iface)
                 if (match is SubtypeMatch.Absent) continue
                 found.add(
                     LambdaEntry(
@@ -7224,14 +7288,15 @@ public object JdxService {
             }
 
             val workspace = Workspace(opened, providers, warnings, scalaViews = true)
-            val target = workspace.load(binary)
-            if (target == null) {
+            val loaded = workspace.load(binary)
+            if (loaded == null) {
                 return failure(
                     5,
                     rawRef,
                     "artifact read error: $binary in ${rootLabel(opened[winner], binary)} cannot be parsed",
                 )
             }
+            val target = if (options.view == MemberView.JVM) loaded else withMixedInMembers(loaded, opened, providers)
 
             val bytecodeMatches = matchBytecodeMembers(
                 target,
@@ -7548,9 +7613,7 @@ public object JdxService {
         // Source lookup spellings: the query as written, plus — for generic
         // members queried in erased form — the generic signature's own
         // spellings, which is what the source text actually says (D-009).
-        val singleMatch = bytecodeMatches.singleOrNull()
-        val lookupRefs = listOf(effectiveRef) +
-            (singleMatch?.let { genericSpelledRef(target, it) }?.takeIf { it != effectiveRef }?.let(::listOf).orEmpty())
+        val lookupRefs = sourceLookupRefs(target, effectiveRef, bytecodeMatches)
         val canonicalRef = matchRefs.singleOrNull() ?: SymbolRefPrinter.print(
             MemberSymbolRef(
                 declaringType = target.name,
@@ -7846,10 +7909,7 @@ public object JdxService {
             val superSources = openSourcesFor(opened[rootIndex]) ?: continue
             try {
                 val superRef = memberRef.copy(declaringType = superInfo.name)
-                val refs = listOf(superRef) +
-                    (genericSpelledRef(superInfo, superMethod)
-                        ?.takeIf { it != superRef }
-                        ?.let(::listOf).orEmpty())
+                val refs = sourceLookupRefs(superInfo, superRef, listOf(superMethod))
                 for (lookupRef in refs) {
                     val java = dev.jdx.sources.findMemberDocs(superSources, lookupRef)
                     val found = if (
@@ -8167,10 +8227,7 @@ public object JdxService {
             val matches = matchBytecodeMembers(declaringInfo, ref)
             if (matches.isEmpty()) return null
             val effectiveRef = ref.copy(declaringType = declaringInfo.name)
-            val singleMatch = matches.singleOrNull()
-            val lookupRefs = listOf(effectiveRef) +
-                (singleMatch?.let { genericSpelledRef(declaringInfo, it) }
-                    ?.takeIf { it != effectiveRef }?.let(::listOf).orEmpty())
+            val lookupRefs = sourceLookupRefs(declaringInfo, effectiveRef, matches)
             val lines = withDocLines(
                 declaringInfo, effectiveRef, lookupRefs, matches,
                 opened, providers, workspace, sourceCache, ktParser,
@@ -8301,14 +8358,15 @@ public object JdxService {
             }
 
             val workspace = Workspace(opened, providers, warnings, scalaViews = true)
-            val target = workspace.load(binary)
-            if (target == null) {
+            val loaded = workspace.load(binary)
+            if (loaded == null) {
                 return failure(
                     5,
                     rawRef,
                     "artifact read error: $binary in ${rootLabel(opened[winner], binary)} cannot be parsed",
                 )
             }
+            val target = if (!options.withSignature) loaded else withMixedInMembers(loaded, opened, providers)
 
             // Overload ambiguity is structural (D-009): decided from bytecode
             // before any source is read, so a stale sources jar cannot mislead.
@@ -8366,8 +8424,7 @@ public object JdxService {
             // authority (the match above already proved the member); these are
             // just the keys the T-021 narrowing understands.
             val singleMatch = bytecodeMatches.singleOrNull()
-            val lookupRefs = listOf(effectiveRef) +
-                (singleMatch?.let { genericSpelledRef(target, it) }?.takeIf { it != effectiveRef }?.let(::listOf).orEmpty())
+            val lookupRefs = sourceLookupRefs(target, effectiveRef, bytecodeMatches)
             // Kotlin source spellings for the `.kt` attempt below (T-039):
             // the `@JvmName` display name, the unmangled `internal` name, or
             // the folded property name — the JVM spelling alone cannot match
@@ -9766,9 +9823,7 @@ public object JdxService {
         // which is what the source text actually says. Bytecode stays the
         // authority (the match above already proved the member); these are
         // just the keys the T-021 narrowing understands.
-        val singleMatch = bytecodeMatches.singleOrNull()
-        val lookupRefs = listOf(effectiveRef) +
-            (singleMatch?.let { genericSpelledRef(target, it) }?.takeIf { it != effectiveRef }?.let(::listOf).orEmpty())
+        val lookupRefs = sourceLookupRefs(target, effectiveRef, bytecodeMatches)
         return AroundMatch.Ready(effectiveRef, lookupRefs, matchRefs, specified, bytecodeMatches)
     }
 
@@ -9899,6 +9954,33 @@ public object JdxService {
     }
 
     /**
+     * The refs to look [matches] up by in source text: [ref] as written, then, for a single
+     * match, its generic spelling. Sources are matched on array dimensions exactly, so the
+     * written ref takes them from the match: `join(String)` asks for `join(String[])` once
+     * the bytecode has settled that this is the method meant (issue #353).
+     */
+    private fun sourceLookupRefs(
+        target: ClassInfo,
+        ref: MemberSymbolRef,
+        matches: List<BytecodeMember>,
+    ): List<MemberSymbolRef> {
+        val have = (matches.firstOrNull() as? BytecodeMember.Method)?.info?.descriptor?.parameters
+        val wanted = ref.parameterTypes
+        val written = if (have == null || wanted == null || have.size < wanted.size) {
+            ref
+        } else {
+            ref.copy(
+                parameterTypes = wanted.zip(have) { want, actual ->
+                    val element = (want as? TypeName.ArrayType)?.elementType ?: want
+                    val dims = arrayDims(actual)
+                    if (dims == 0) element else arrayTypeName(element, dims)
+                },
+            )
+        }
+        return listOfNotNull(written, matches.singleOrNull()?.let { genericSpelledRef(target, it) }).distinct()
+    }
+
+    /**
      * The generic signature's spelling of a matched member's parameters (`U` for
      * `U identity(U)`), or `null` when there is none (non-generic members, fields).
      * Used as a second source-lookup key when the query came in erased form.
@@ -9989,7 +10071,7 @@ public object JdxService {
         if (ref.name == "<init>") {
             val ctors = target.methods.filter { it.name == "<init>" }
             if (wanted == null) return ctors.map { BytecodeMember.Method(it) }
-            return ctors.filter { it.descriptor.parameters.size == wanted.size && paramsMatch(it, wanted) }
+            return preferSameArrays(ctors.filter { it.descriptor.parameters.size == wanted.size && paramsMatch(it, wanted) }, wanted)
                 .map { BytecodeMember.Method(it) }
         }
         // T-078 property alias: a bare `Owner#name` naming a folded Kotlin property
@@ -10016,7 +10098,7 @@ public object JdxService {
         val methodCandidates = if (wanted == null) {
             methods.map { BytecodeMember.Method(it) }
         } else {
-            methods.filter { methodMatchesParams(it, wanted, views) }
+            preferSameArrays(methods.filter { methodMatchesParams(it, wanted, views) }, wanted)
                 .map { BytecodeMember.Method(it) }
         }
         val all = methodCandidates.map { if (scalaView && foldScalaAccessors) foldScalaAccessor(target, it) else it } + fields
@@ -10106,6 +10188,18 @@ public object JdxService {
             wanted,
         )
     }
+
+    /**
+     * [matchParameters] ignores array dimensions, so `join(String)` finds `join(String...)`.
+     * When some overload has exactly the written dimensions that one is meant, and the rest
+     * only matched through that leniency: `put(int)` is not also `put(int[])` (issue #353).
+     */
+    private fun preferSameArrays(matches: List<MethodInfo>, wanted: List<TypeName>): List<MethodInfo> =
+        matches.filter { method ->
+            method.descriptor.parameters.zip(wanted).all { (have, want) -> arrayDims(have) == arrayDims(want) }
+        }.ifEmpty { matches }
+
+    private fun arrayDims(type: TypeName): Int = (type as? TypeName.ArrayType)?.dimensions ?: 0
 
     private fun paramsMatch(method: MethodInfo, wanted: List<TypeName>): Boolean =
         matchParameters(method.descriptor.parameters, method.genericSignature?.parameters, wanted)

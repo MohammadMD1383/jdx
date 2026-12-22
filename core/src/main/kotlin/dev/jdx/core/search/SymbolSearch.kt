@@ -28,8 +28,17 @@ public object SymbolSearch {
      * (including `.` and `$`), `?` is exactly one character, `[...]` is one
      * character class. Every other character — including `.` — is literal.
      */
-    public fun matchesGlob(glob: String, value: String): Boolean =
-        globToRegex(glob).matches(value)
+    public fun matchesGlob(glob: String, value: String): Boolean {
+        val compiled = lastGlob?.takeIf { it.first == glob } ?: (glob to globToRegex(glob)).also { lastGlob = it }
+        return compiled.second.matches(value)
+    }
+
+    /**
+     * The last glob compiled by [matchesGlob]: a query tests one pattern against every name
+     * in the workspace. A race between threads only compiles again.
+     */
+    @Volatile
+    private var lastGlob: Pair<String, Regex>? = null
 
     /** Compiles a glob to a full-match regex; callers cache the result per query. */
     public fun globToRegex(glob: String): Regex {

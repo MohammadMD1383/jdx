@@ -257,6 +257,24 @@ class JavaBodiesTest {
     }
 
     @Test
+    fun `array dimensions tell overloads apart`() {
+        // Issue #353: `put(int)` used to match every `int` overload below.
+        val signatures = listOf("int v", "int[] v", "int[] v[]", "String... v", "String v", "List<String>[] v")
+        val root = MemorySourceRoot(
+            mapOf(
+                "com/example/Arrays.java" to
+                    "package com.example;\npublic class Arrays {\n" +
+                    signatures.joinToString("") { "  void put($it) { /* $it */ }\n" } + "}\n",
+            ),
+        )
+        val wanted = listOf("int", "[I", "[[I", "[Ljava/lang/String;", "java.lang.String", "[Ljava/util/List;")
+        for ((param, signature) in wanted.zip(signatures)) {
+            val body = foundBodies(root, ref("com.example.Arrays", "put", listOf(param))).single()
+            body.text shouldContain "/* $signature */"
+        }
+    }
+
+    @Test
     fun `return type disambiguates same-erasure overloads`() {
         // `javac` would reject this pair (same erasure); JavaParser parses it
         // fine, which is exactly the bridge/covariant shape the return-type
