@@ -53,6 +53,22 @@ class ScalaViewsServiceTest {
 
     @ParameterizedTest
     @ValueSource(ints = [2, 3])
+    fun `an array overload is told apart from its element type`(version: Int) {
+        // Issue #353: `put(Int)` also listed `put(Array[Int])`, and its body was ambiguous.
+        val roots = roots(version)
+        fun refs(parameters: String): List<String> {
+            val outcome = JdxService.signature("$base.Overloads#put($parameters)", roots)
+            return (outcome as ServiceOutcome.SignatureList).block.signatures.map { it.canonicalRef }
+        }
+        for (spelling in listOf("int", "Int")) refs(spelling) shouldBe listOf("$base.Overloads#put(int)")
+        for (spelling in listOf("int[]", "Int[]")) refs(spelling) shouldBe listOf("$base.Overloads#put(int[])")
+        // No sources jar: the reconstruction is sliced for the same overload.
+        ok(JdxService.body("$base.Overloads#put(Int)", roots)) shouldContain Regex("""\bint \w+\)""")
+        ok(JdxService.body("$base.Overloads#put(Int[])", roots)) shouldContain Regex("""\bint\[] \w+\)""")
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [2, 3])
     fun `scala only shapes are visible`(version: Int) {
         val roots = roots(version)
         val overloads = ok(JdxService.outline("$base.Overloads", roots))
