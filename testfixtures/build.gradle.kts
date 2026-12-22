@@ -221,11 +221,65 @@ val mrJar = tasks.register<Jar>("mrJar") {
     }
 }
 
+// The Scala pair (issue #30): `src/scalaShared` compiled by the real Scala 2 and the real
+// Scala 3 compiler, each with the shapes only that version can write. The compilers come
+// from Maven Central and are **build-only**: they sit in their own configurations, no
+// product module can see them, and nothing here reaches the fat jar.
+//
+// Same naming trap as the diff pair: own directory, own base name, never `build/libs`.
+// `scala-library` is copied beside the pair as a read-only corpus of real pickles (2.13)
+// and real TASTy (3.x), so the soak-style tests need no network of their own.
+val scala2Compiler = configurations.create("scala2Compiler")
+val scala3Compiler = configurations.create("scala3Compiler")
+
+fun registerScalaJar(version: String, compiler: Configuration, mainClassName: String): TaskProvider<Jar> {
+    val classesDir = layout.buildDirectory.dir("classes/scala$version")
+    val sources = fileTree("src/scalaShared") + fileTree("src/scala$version")
+    val compile = tasks.register<JavaExec>("compileScala$version") {
+        description = "Compiles the Scala $version fixtures with the real compiler."
+        inputs.files(sources).withPropertyName("scalaSources").withPathSensitivity(PathSensitivity.RELATIVE)
+        outputs.dir(classesDir)
+        outputs.cacheIf { true }
+        classpath = compiler
+        mainClass.set(mainClassName)
+        javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
+        // Sorted: the compiler's own output order must not depend on the filesystem.
+        argumentProviders.add(
+            CommandLineArgumentProvider {
+                listOf(
+                    "-d", classesDir.get().asFile.path,
+                    "-classpath", compiler.files.joinToString(File.pathSeparator),
+                    "-nowarn",
+                ) + sources.files.map { it.path }.sorted()
+            },
+        )
+        doFirst {
+            classesDir.get().asFile.deleteRecursively()
+            classesDir.get().asFile.mkdirs()
+        }
+    }
+    return tasks.register<Jar>("scala${version}Jar") {
+        archiveBaseName.set("scala-fixtures-$version")
+        destinationDirectory.set(layout.buildDirectory.dir("scala-fixtures"))
+        from(compile)
+    }
+}
+
+val scala2Jar = registerScalaJar("2", scala2Compiler, "scala.tools.nsc.Main")
+val scala3Jar = registerScalaJar("3", scala3Compiler, "dotty.tools.dotc.Main")
+
+val scalaLibraries = tasks.register<Sync>("scalaLibraries") {
+    description = "Copies both scala-library jars beside the fixtures as a real-world corpus."
+    into(layout.buildDirectory.dir("scala-libraries"))
+    from(scala2Compiler) { include("scala-library-*.jar") }
+    from(scala3Compiler) { include("scala-library-*.jar", "scala3-library_3-*.jar") }
+}
+
 // The corpus wiring depends on :testfixtures:jar. Hanging the MR jar off that
 // task produces it on a clean check without a fifth jar property
 // (verifyFixtureCorpusWiring asserts exactly jar, sourcesJar, diffV1Jar, diffV2Jar).
 tasks.named<Jar>("jar") {
-    dependsOn(mrJar)
+    dependsOn(mrJar, scala2Jar, scala3Jar, scalaLibraries)
 }
 tasks.named("build") {
     dependsOn(mrJar)
@@ -235,4 +289,6 @@ dependencies {
     // Property tests for the shared test helpers (T-054/T-055). Versions live
     // only in the catalog — never inline (T-001 rule).
     testImplementation(libs.kotest.property)
+    scala2Compiler(libs.scala2.compiler)
+    scala3Compiler(libs.scala3.compiler)
 }
