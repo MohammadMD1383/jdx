@@ -21,7 +21,9 @@ import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.ClassWriter
+import org.objectweb.asm.Handle
 import org.objectweb.asm.Opcodes
+import org.objectweb.asm.Type
 import org.objectweb.asm.tree.ClassNode
 
 /**
@@ -570,6 +572,31 @@ class EdgeCacheDifferentialTest {
     }
 
     @Test
+    fun `scala objects keep their kind in search and hierarchy cache-off, cold and warm`() {
+        assumeTrue(ScalaFixtureJars.available(), "no Scala fixture corpus")
+        // The real library: enough matches that `search` answers from the class table.
+        for ((version, library) in listOf(2 to ScalaFixtureJars.scala2Library(), 3 to ScalaFixtureJars.scala3Library())) {
+            val roots = roots(library.toPath())
+            val objects = JdxService.SearchOptions(kind = JdxService.SearchKindFilter.OBJECT, limit = 100_000)
+            val (all, onlyObjects) = assertCacheInvisible(
+                "scala-library-$version",
+                listOf(
+                    "all kinds" to { JdxService.search("*", roots, JdxService.SearchOptions(limit = 100_000)) },
+                    "objects" to { JdxService.search("*", roots, objects) },
+                    "hierarchy" to { JdxService.hierarchy("scala.Option", roots) },
+                    "hierarchy of an interface" to { JdxService.hierarchy("scala.Function1", roots) },
+                ),
+            )
+            val kinds = (all as ServiceOutcome.SearchList).listing.hits.associate { it.ref to it.kind }
+            kinds["scala.Predef$"] shouldBe "object"
+            kinds["scala.Option"] shouldBe "class"
+            val found = (onlyObjects as ServiceOutcome.SearchList).listing.hits.map { it.ref }
+            found.contains("scala.None$") shouldBe true
+            found.toSet() shouldBe kinds.filterValues { it == "object" }.keys
+        }
+    }
+
+    @Test
     fun `hierarchy keeps the warnings of classes it cannot load with the cache on`() {
         val inlined = "p/Host\$go\$\$inlined\$map\$1"
         val garbage = byteArrayOf(1, 2, 3, 4)
@@ -644,5 +671,138 @@ class EdgeCacheDifferentialTest {
             Files.write(file, ByteArray(Files.size(file).toInt()))
             Files.setLastModifiedTime(file, stamp)
         }
+    }
+
+    private val interfaceAccess = Opcodes.ACC_PUBLIC or Opcodes.ACC_INTERFACE or Opcodes.ACC_ABSTRACT
+
+    /** Enough classes of every kind for `search` to answer from the class table (issue #356). */
+    private fun kindsCorpus(): Map<String, ByteArray> = buildMap {
+        for (i in 0 until 200) {
+            val name = "s/K%03d".format(i)
+            val access = when (i % 5) {
+                0 -> interfaceAccess
+                1 -> Opcodes.ACC_PUBLIC or Opcodes.ACC_ENUM
+                2 -> interfaceAccess or Opcodes.ACC_ANNOTATION
+                else -> Opcodes.ACC_PUBLIC
+            }
+            put("$name.class", buildClass(name, access = access))
+        }
+    }
+
+    @Test
+    fun `search answers identically cache-off, cold and warm for every kind and unloadable classes`() {
+        val inlined = "s/K001\$\$inlined\$map\$1"
+        val jar = ArtifactTestJars.craftJar(
+            tempDir.resolve("kinds.jar"),
+            kindsCorpus() + mapOf(
+                "$inlined.class" to buildClass(inlined),
+                "s/K1Bad.class" to byteArrayOf(1, 2, 3, 4),
+                "s/K1Unreadable.class" to buildClass("s/K1Unreadable"),
+            ),
+        )
+        makeUnreadable(jar, "s/K1Unreadable.class")
+        val small = ArtifactTestJars.craftJar(tempDir.resolve("kinds-small.jar"), mapOf("s/K000.class" to buildClass("s/K000")))
+        fun options(kind: JdxService.SearchKindFilter = JdxService.SearchKindFilter.ALL) =
+            JdxService.SearchOptions(kind = kind, limit = 1000)
+        val answers = assertCacheInvisible(
+            "kinds",
+            JdxService.SearchKindFilter.entries.map { kind ->
+                "kind $kind" to { JdxService.search("*K*", roots(jar), options(kind)) }
+            } + listOf(
+                "substring" to { JdxService.search("k1", roots(jar), options()) },
+                "regex" to { JdxService.search("K1.*", roots(jar), options().copy(regex = true)) },
+                "fuzzy" to { JdxService.search("Kx11", roots(jar), options().copy(fuzzy = true)) },
+                "limited" to { JdxService.search("*K*", roots(jar), options().copy(limit = 3)) },
+                "shadowed" to { JdxService.search("*K*", roots(small, jar), options()) },
+            ),
+        )
+        val all = (answers[JdxService.SearchKindFilter.ALL.ordinal] as ServiceOutcome.SearchList).listing
+        all.warnings.map { it.subject } shouldBe listOf("s.K1Bad", "s.K1Unreadable", inlined.replace('/', '.'))
+        all.hits.map { it.kind }.toSet() shouldBe setOf("annotation", "class", "enum", "interface")
+    }
+
+    private fun writeClasses(name: String, files: Map<String, ByteArray>): Path {
+        val classes = tempDir.resolve("$name/classes")
+        for ((entry, bytes) in files) {
+            val file = classes.resolve(entry)
+            Files.createDirectories(file.parent)
+            Files.write(file, bytes)
+        }
+        return classes
+    }
+
+    @Test
+    fun `a warm search with many matches parses no class`() {
+        val files = kindsCorpus()
+        val classes = writeClasses("search-selective", files)
+        val query = { JdxService.search("*K*", roots(classes), JdxService.SearchOptions(limit = 1000)) }
+        val expected = live(query)
+        val dir = tempDir.resolve("table-search")
+        withCache(dir) { assertSame(query(), expected, "cold") }
+        ruinKeepingStamp(classes, files.keys)
+        (live(query) == expected) shouldBe false
+        withCache(dir) { assertSame(query(), expected, "warm") }
+    }
+
+    /** A class whose `go()` creates one method reference per interface in [interfaces]. */
+    private fun capturing(name: String, vararg interfaces: String): ByteArray = buildClass(name) {
+        val metafactory = Handle(
+            Opcodes.H_INVOKESTATIC,
+            "java/lang/invoke/LambdaMetafactory",
+            "metafactory",
+            "(Ljava/lang/invoke/MethodHandles\$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;" +
+                "Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;)" +
+                "Ljava/lang/invoke/CallSite;",
+            false,
+        )
+        val sam = Type.getMethodType("()V")
+        method(Opcodes.ACC_PUBLIC, "go", "()V", null, null) {
+            for (target in interfaces) {
+                invokeDynamic("run", "()L$target;", metafactory, sam, Handle(Opcodes.H_INVOKESTATIC, name, "body", "()V", false), sam)
+                code(Opcodes.POP to null)
+            }
+            code(Opcodes.RETURN to null)
+        }
+    }
+
+    @Test
+    fun `hierarchy lambdas answer identically cache-off, cold and warm and warm reads only matching classes`() {
+        val hidden = "p/Face\$\$x"
+        val files = mapOf(
+            "p/Face.class" to buildClass("p/Face", access = interfaceAccess),
+            "p/SubFace.class" to buildClass("p/SubFace", access = interfaceAccess, interfaces = arrayOf("p/Face")),
+            "p/Other.class" to buildClass("p/Other", access = interfaceAccess),
+            // Cannot be loaded, so a lambda typed as it never matches, but asking for it warns.
+            "$hidden.class" to buildClass(hidden, access = interfaceAccess, interfaces = arrayOf("p/Face")),
+            "p/Direct.class" to capturing("p/Direct", "p/Face"),
+            "p/ViaSub.class" to capturing("p/ViaSub", "p/Other", "p/SubFace", "missing/Face"),
+            "p/Hidden.class" to capturing("p/Hidden", hidden),
+            "p/OtherOnly.class" to capturing("p/OtherOnly", "p/Other"),
+            "p/A\$\$inlined.class" to capturing("p/A\$\$inlined", "p/Face"),
+            "p/Plain.class" to runner("p/Plain"),
+        )
+        val jar = ArtifactTestJars.craftJar(tempDir.resolve("lambdas.jar"), files)
+        val unreadable = ArtifactTestJars.craftJar(tempDir.resolve("lambdas-unreadable.jar"), files)
+        makeUnreadable(unreadable, "p/Direct.class")
+        val answers = assertCacheInvisible(
+            "lambdas",
+            listOf(
+                "all" to { JdxService.hierarchy("p.Face", roots(jar)) },
+                "direct" to { JdxService.hierarchy("p.Face", roots(jar), JdxService.HierarchyOptions(directOnly = true)) },
+                "none" to { JdxService.hierarchy("p.Plain", roots(jar)) },
+                "filtered" to { JdxService.hierarchy("p.Face", roots(jar), JdxService.HierarchyOptions(exclude = "lambdas.jar")) },
+                "unreadable" to { JdxService.hierarchy("p.Face", roots(unreadable)) },
+            ),
+        )
+        answers[0].renderText(false) shouldContain "p.ViaSub"
+
+        val classes = writeClasses("lambdas-selective", files)
+        val query = { JdxService.hierarchy("p.Face", roots(classes)) }
+        val expected = live(query)
+        val dir = tempDir.resolve("table-lambdas")
+        withCache(dir) { assertSame(query(), expected, "cold") }
+        ruinKeepingStamp(classes, listOf("p/OtherOnly.class", "p/Plain.class", "p/Other.class"))
+        (live(query) == expected) shouldBe false
+        withCache(dir) { assertSame(query(), expected, "warm") }
     }
 }

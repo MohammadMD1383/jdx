@@ -21,13 +21,15 @@ public enum class KotlinDeclKind {
 /**
  * One value parameter of a Kotlin function, constructor or primary-constructor
  * header: the declared [name] (`""` when anonymous), the source spelling of
- * its type ([typeText], `null` when elided), and whether it declares a
- * default value (`= ...`).
+ * its type ([typeText], `null` when elided), whether it declares a default
+ * value (`= ...`), and whether it is a `vararg` ([typeText] is then the
+ * element type).
  */
 public data class KotlinParam(
     public val name: String,
     public val typeText: String?,
     public val hasDefault: Boolean,
+    public val isVararg: Boolean = false,
 )
 
 /**
@@ -506,8 +508,9 @@ public fun accessorNames(propertyName: String): Set<String> {
  * Signature narrowing over the name matches — the T-021 arity-first rule in
  * Kotlin spelling. An under-specified ref (no parameter list) keeps every
  * overload. Otherwise arity decides first, then source-simple-name equality
- * per parameter; surviving overloads narrow further by return type when the
- * ref carries one. Kotlin specifics:
+ * per parameter at the same array dimensions (`IntArray`, `Array<T>` and
+ * `vararg` count, issue #353); surviving overloads narrow further by return
+ * type when the ref carries one. Kotlin specifics:
  *
  * - `suspend` JVM spellings (trailing `Continuation`) match the source
  *   arity; the hidden parameter never appears in sources.
@@ -587,9 +590,33 @@ private fun kotlinParamsMatch(decl: KotlinDecl, wanted: List<TypeName>): Boolean
         if (omitted.isEmpty() || omitted.any { !it.hasDefault }) return false
     }
     return wantParams.zip(haveParams).all { (want, have) ->
-        have.typeText == null || kotlinTypeKey(have.typeText) == kotlinTypeKey(want.simpleName)
+        if (have.typeText == null) return@all true
+        val (element, dims) = kotlinArrayShape(have.typeText)
+        dims + (if (have.isVararg) 1 else 0) == arrayDimsOf(want) &&
+            kotlinTypeKey(element) == kotlinTypeKey(want.simpleName)
     }
 }
+
+/**
+ * Splits a Kotlin type spelling into its innermost element and JVM array dimensions:
+ * `IntArray` is `Int` and 1, `Array<out Array<String>>?` is `String` and 2, `Int` is
+ * `Int` and 0.
+ */
+internal fun kotlinArrayShape(spelling: String): Pair<String, Int> {
+    var element = spelling
+    var dims = 0
+    while (true) {
+        val bare = element.trim().trimEnd('?').trim().removePrefix("kotlin.")
+        if (bare in KOTLIN_PRIMITIVE_ARRAYS) return bare.removeSuffix("Array") to dims + 1
+        if (!bare.startsWith("Array<") || !bare.endsWith(">")) return element to dims
+        val argument = bare.removePrefix("Array<").removeSuffix(">").trim()
+        element = if (argument == "*") "Any" else argument.removePrefix("out ").removePrefix("in ")
+        dims++
+    }
+}
+
+private val KOTLIN_PRIMITIVE_ARRAYS: Set<String> =
+    setOf("Int", "Long", "Short", "Byte", "Char", "Boolean", "Float", "Double").mapTo(HashSet()) { it + "Array" }
 
 private fun isContinuation(type: TypeName): Boolean {
     val binary = (type as? TypeName.ClassType)?.binaryName

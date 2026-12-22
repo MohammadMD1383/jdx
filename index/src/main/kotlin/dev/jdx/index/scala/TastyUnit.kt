@@ -708,7 +708,7 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
         val parameters = buildList {
             while (position < end) {
                 val bounds = type(end, depth + 1)
-                add(ScalaTypeText.typeParameter(name(end), "", bounds))
+                add(ScalaTypeParameter(name(end), "", bounds))
             }
         }
         return ScalaType.Lambda(parameters, body)
@@ -764,8 +764,9 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
         val end = end(astEnd)
         val headerStart = position
         val header = mutableListOf<ScalaClause>()
+        val parents = mutableListOf<ScalaType>()
         val text = try {
-            headerText(definition, end, header)
+            headerText(definition, end, header, parents)
         } catch (_: ScalaUnsupportedException) {
             null
         }
@@ -786,13 +787,14 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
         }
         // A trait or class parameter that is a member has an accessor but no VALDEF of its own.
         val fromHeader = header.filterIsInstance<ScalaClause.Terms>().flatMap { it.parameters }.mapNotNull(::accessorOf)
-        return ScalaDeclaration(text, fromHeader + members)
+        val typeParameters = header.filterIsInstance<ScalaClause.Types>().flatMap { it.parameters }.map { it.name }
+        return ScalaDeclaration(text, fromHeader + members, typeParameters, parents)
     }
 
-    /** Reads the parameters into [header], then the parents, and renders the declaration line. */
-    private fun headerText(definition: ClassDefinition, end: Int, header: MutableList<ScalaClause>): String {
+    /** Reads the parameters into [header], then the [parents], and renders the declaration line. */
+    private fun headerText(definition: ClassDefinition, end: Int, header: MutableList<ScalaClause>, parents: MutableList<ScalaType>): String {
         clauses(end, isClassHeader = true, isCase = CASE in definition.modifiers, into = header)
-        val parents = parents(end)
+        parents.addAll(parents(end))
         val keyword = when {
             definition.isModule -> "object"
             TRAIT in definition.modifiers -> "trait"
@@ -916,7 +918,7 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
 
     /** Reads parameter lists up to the first tree that is not one. */
     private fun clauses(limit: Int, isClassHeader: Boolean, isCase: Boolean, into: MutableList<ScalaClause>) {
-        val types = mutableListOf<String>()
+        val types = mutableListOf<ScalaTypeParameter>()
         val terms = mutableListOf<ScalaParameter>()
         var keyword = ""
         fun flush() {
@@ -975,14 +977,14 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
         return listOf(access, keyword).filter { it.isNotEmpty() }.joinToString(" ")
     }
 
-    private fun typeParameter(limit: Int, depth: Int): String {
+    private fun typeParameter(limit: Int, depth: Int): ScalaTypeParameter {
         position++ // the TYPE_PARAMETER tag, which every caller has just seen
         val end = end(limit)
         val name = name(end)
         val bounds = type(end, depth + 1)
         val modifiers = modifiers(end)
         val variance = if (COVARIANT in modifiers) "+" else if (CONTRAVARIANT in modifiers) "-" else ""
-        return ScalaTypeText.typeParameter(name, variance, bounds)
+        return ScalaTypeParameter(name, variance, bounds)
     }
 
     /** Modifiers in source order, each followed by a space. */
