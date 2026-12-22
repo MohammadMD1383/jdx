@@ -40,11 +40,11 @@ fun arbClassType(): Arb<TypeName.ClassType> =
         TypeName.ClassType(pkg, listOf(top) + nested)
     }.let { plain -> Arb.choice(plain, plain, arbScalaClassType()) }
 
-/** The two names where `$` is part of a segment (issue #30): `Outer$Inner$` and `$colon$colon`. */
+/** The names where `$` is part of a segment (issue #30): `Outer$Inner$` and `$colon$colon`. */
 private fun arbScalaClassType(): Arb<TypeName.ClassType> =
     Arb.bind(
         arbRoundTripPackageName,
-        Arb.of(listOf("Foo\$"), listOf("Foo", "Bar\$"), listOf("\$colon\$colon"), listOf("\$plus\$"), listOf("\$less", "Inner")),
+        Arb.of(listOf("Foo\$"), listOf("Foo", "Bar\$"), listOf("\$colon\$colon"), listOf("\$plus\$"), listOf("\$less", "Inner"), listOf("Foo\$", "anon", "1"), listOf("package\$", "colon", "plus\$")),
     ) { pkg, segments -> TypeName.ClassType(pkg, segments) }
 
 val arbPrimitive: Arb<TypeName> =
