@@ -7503,9 +7503,7 @@ public object JdxService {
         // Source lookup spellings: the query as written, plus — for generic
         // members queried in erased form — the generic signature's own
         // spellings, which is what the source text actually says (D-009).
-        val singleMatch = bytecodeMatches.singleOrNull()
-        val lookupRefs = listOf(effectiveRef) +
-            (singleMatch?.let { genericSpelledRef(target, it) }?.takeIf { it != effectiveRef }?.let(::listOf).orEmpty())
+        val lookupRefs = sourceLookupRefs(target, effectiveRef, bytecodeMatches)
         val canonicalRef = matchRefs.singleOrNull() ?: SymbolRefPrinter.print(
             MemberSymbolRef(
                 declaringType = target.name,
@@ -7801,10 +7799,7 @@ public object JdxService {
             val superSources = openSourcesFor(opened[rootIndex]) ?: continue
             try {
                 val superRef = memberRef.copy(declaringType = superInfo.name)
-                val refs = listOf(superRef) +
-                    (genericSpelledRef(superInfo, superMethod)
-                        ?.takeIf { it != superRef }
-                        ?.let(::listOf).orEmpty())
+                val refs = sourceLookupRefs(superInfo, superRef, listOf(superMethod))
                 for (lookupRef in refs) {
                     val java = dev.jdx.sources.findMemberDocs(superSources, lookupRef)
                     val found = if (
@@ -8122,10 +8117,7 @@ public object JdxService {
             val matches = matchBytecodeMembers(declaringInfo, ref)
             if (matches.isEmpty()) return null
             val effectiveRef = ref.copy(declaringType = declaringInfo.name)
-            val singleMatch = matches.singleOrNull()
-            val lookupRefs = listOf(effectiveRef) +
-                (singleMatch?.let { genericSpelledRef(declaringInfo, it) }
-                    ?.takeIf { it != effectiveRef }?.let(::listOf).orEmpty())
+            val lookupRefs = sourceLookupRefs(declaringInfo, effectiveRef, matches)
             val lines = withDocLines(
                 declaringInfo, effectiveRef, lookupRefs, matches,
                 opened, providers, workspace, sourceCache, ktParser,
@@ -8319,8 +8311,7 @@ public object JdxService {
             // authority (the match above already proved the member); these are
             // just the keys the T-021 narrowing understands.
             val singleMatch = bytecodeMatches.singleOrNull()
-            val lookupRefs = listOf(effectiveRef) +
-                (singleMatch?.let { genericSpelledRef(target, it) }?.takeIf { it != effectiveRef }?.let(::listOf).orEmpty())
+            val lookupRefs = sourceLookupRefs(target, effectiveRef, bytecodeMatches)
             // Kotlin source spellings for the `.kt` attempt below (T-039):
             // the `@JvmName` display name, the unmangled `internal` name, or
             // the folded property name — the JVM spelling alone cannot match
@@ -9577,9 +9568,7 @@ public object JdxService {
         // which is what the source text actually says. Bytecode stays the
         // authority (the match above already proved the member); these are
         // just the keys the T-021 narrowing understands.
-        val singleMatch = bytecodeMatches.singleOrNull()
-        val lookupRefs = listOf(effectiveRef) +
-            (singleMatch?.let { genericSpelledRef(target, it) }?.takeIf { it != effectiveRef }?.let(::listOf).orEmpty())
+        val lookupRefs = sourceLookupRefs(target, effectiveRef, bytecodeMatches)
         return AroundMatch.Ready(effectiveRef, lookupRefs, matchRefs, specified, bytecodeMatches)
     }
 
@@ -9710,6 +9699,33 @@ public object JdxService {
     }
 
     /**
+     * The refs to look [matches] up by in source text: [ref] as written, then, for a single
+     * match, its generic spelling. Sources are matched on array dimensions exactly, so the
+     * written ref takes them from the match: `join(String)` asks for `join(String[])` once
+     * the bytecode has settled that this is the method meant (issue #353).
+     */
+    private fun sourceLookupRefs(
+        target: ClassInfo,
+        ref: MemberSymbolRef,
+        matches: List<BytecodeMember>,
+    ): List<MemberSymbolRef> {
+        val have = (matches.firstOrNull() as? BytecodeMember.Method)?.info?.descriptor?.parameters
+        val wanted = ref.parameterTypes
+        val written = if (have == null || wanted == null || have.size < wanted.size) {
+            ref
+        } else {
+            ref.copy(
+                parameterTypes = wanted.zip(have) { want, actual ->
+                    val element = (want as? TypeName.ArrayType)?.elementType ?: want
+                    val dims = arrayDims(actual)
+                    if (dims == 0) element else arrayTypeName(element, dims)
+                },
+            )
+        }
+        return listOfNotNull(written, matches.singleOrNull()?.let { genericSpelledRef(target, it) }).distinct()
+    }
+
+    /**
      * The generic signature's spelling of a matched member's parameters (`U` for
      * `U identity(U)`), or `null` when there is none (non-generic members, fields).
      * Used as a second source-lookup key when the query came in erased form.
@@ -9795,7 +9811,7 @@ public object JdxService {
         if (ref.name == "<init>") {
             val ctors = target.methods.filter { it.name == "<init>" }
             if (wanted == null) return ctors.map { BytecodeMember.Method(it) }
-            return ctors.filter { it.descriptor.parameters.size == wanted.size && paramsMatch(it, wanted) }
+            return preferSameArrays(ctors.filter { it.descriptor.parameters.size == wanted.size && paramsMatch(it, wanted) }, wanted)
                 .map { BytecodeMember.Method(it) }
         }
         // T-078 property alias: a bare `Owner#name` naming a folded Kotlin property
@@ -9821,7 +9837,7 @@ public object JdxService {
         val methodCandidates = if (wanted == null) {
             methods.map { BytecodeMember.Method(it) }
         } else {
-            methods.filter { methodMatchesParams(it, wanted, views) }
+            preferSameArrays(methods.filter { methodMatchesParams(it, wanted, views) }, wanted)
                 .map { BytecodeMember.Method(it) }
         }
         val all = methodCandidates + fields
@@ -9889,6 +9905,18 @@ public object JdxService {
             wanted,
         )
     }
+
+    /**
+     * [matchParameters] ignores array dimensions, so `join(String)` finds `join(String...)`.
+     * When some overload has exactly the written dimensions that one is meant, and the rest
+     * only matched through that leniency: `put(int)` is not also `put(int[])` (issue #353).
+     */
+    private fun preferSameArrays(matches: List<MethodInfo>, wanted: List<TypeName>): List<MethodInfo> =
+        matches.filter { method ->
+            method.descriptor.parameters.zip(wanted).all { (have, want) -> arrayDims(have) == arrayDims(want) }
+        }.ifEmpty { matches }
+
+    private fun arrayDims(type: TypeName): Int = (type as? TypeName.ArrayType)?.dimensions ?: 0
 
     private fun paramsMatch(method: MethodInfo, wanted: List<TypeName>): Boolean =
         matchParameters(method.descriptor.parameters, method.genericSignature?.parameters, wanted)
