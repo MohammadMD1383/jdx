@@ -1,5 +1,6 @@
 package dev.jdx.index.scala
 
+import dev.jdx.core.model.AccessFlag
 import dev.jdx.index.asm.ClassReadResult
 import dev.jdx.sources.ScalaScan
 import dev.jdx.sources.scanScala
@@ -92,7 +93,7 @@ class ScalaScannerDifferentialTest {
                 val packagePath = name.substringBeforeLast('/', "") + "/"
                 val (path, text) = files[info.sourceFileName].orEmpty().singleOrNull { it.first.substringBeforeLast('/', "") + "/" == packagePath } ?: continue
                 val scan = scans.getOrPut(path) { scanScala(text) }
-                for (method in info.methods) {
+                for (method in info.methods.filter { !it.access.has(AccessFlag.SYNTHETIC) && !it.access.has(AccessFlag.BRIDGE) }) {
                     val place = ScalaSources.locate(info, method, corpus.siblings) as? ScalaSourceResult.NotRecorded ?: continue
                     val recorded = place.target.recordedLine ?: continue
                     if (scan is ScalaScan.Refused) tally.reasons.merge("$path ${scan.reason}", 1, Int::plus)

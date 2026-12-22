@@ -60,7 +60,7 @@ class ScalaScannerTest {
         ) shouldBe listOf(
             "a/Outer#<init>/4 2-2", "a/Outer#\$colon\$colon/1 3-3", "a/Outer\$In$#this_is/2 4-4",
             "a/Outer\$odd\$u0020name#<init>/0 5-5", "a/Outer\$odd\$u0020name#p,q/0 5-5", "a/Outer\$odd\$u0020name#foo_\$plus/0 5-5",
-            "a/Outer#<init>/0 6-6", "a/util/package$#f/2 8-8",
+            "a/Outer#<init>/1 6-6", "a/util/package$#f/2 8-8",
         )
     }
 
@@ -70,6 +70,20 @@ class ScalaScannerTest {
         found.doc shouldBe " Says hi. "
         found.docLines shouldBe 2..2
         found.endLine shouldBe 4
+    }
+
+    @Test
+    fun `unusual prefixes and self types do not split a declaration`() {
+        members(
+            """
+            trait T {
+              self: Other.type =>
+              @(deprecated @getter)("x", "1")
+              private[a]
+              def a = 1
+            }
+            """.trimIndent(),
+        ) shouldBe listOf("T#<init>/0 1-1", "T#a/0 3-5")
     }
 
     @Test

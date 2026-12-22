@@ -369,7 +369,7 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
                 at++
                 continue
             }
-            if (start != -1 && endsBefore(at) && annotationsEnd(start, at) != at) {
+            if (start != -1 && endsBefore(at) && prefixEnd(start, at) != at) {
                 found.add(Statement(start, at - 1))
                 start = -1
             }
@@ -382,13 +382,24 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
     }
 
     /**
-     * The index after the annotations at [from], not past [limit]. A line break after an
-     * annotation never ends a statement: `@tailrec` above a `def` belongs to it.
+     * The index after the annotations and modifiers at [from], not past [limit]. A line
+     * break after them never ends a statement: `@tailrec` or `private[a]` above a `def`
+     * belongs to it.
      */
+    private fun prefixEnd(from: Int, limit: Int): Int {
+        var at = annotationsEnd(from, limit)
+        while (at < limit && tokens[at].kind == ScalaTokenKind.ID && !tokens[at].isQuoted && tokens[at].text in MODIFIERS) {
+            at++
+            if (at < limit && tokens[at].isPunctuation("[")) at = closing[at] + 1
+        }
+        return at
+    }
+
     private fun annotationsEnd(from: Int, limit: Int): Int {
         var at = from
         while (at < limit && tokens[at].isPunctuation("@")) {
-            at += 2
+            // `@(deprecated @companionClass)("…")` annotates the annotation.
+            at = if (at + 1 < limit && tokens[at + 1].isPunctuation("(")) closing[at + 1] + 1 else at + 2
             while (at + 1 < limit && tokens[at].isPunctuation(".")) at += 2
             while (at < limit && (tokens[at].isPunctuation("[") || tokens[at].isPunctuation("(")) && tokens[at].newlines == 0) at = closing[at] + 1
         }
@@ -449,19 +460,15 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
         }
     }
 
-    private fun declaration(statement: Statement, owner: String) {
+    private fun declaration(statement: Statement, owner: String, evidence: Int = 0) {
         val last = statement.last
-        var at = annotationsEnd(statement.first, last + 1)
+        val at = prefixEnd(statement.first, last + 1)
         val start = statement.first // annotations are part of the declaration, as scalac counts them
-        while (at <= last && tokens[at].kind == ScalaTokenKind.ID && !tokens[at].isQuoted && tokens[at].text in MODIFIERS) {
-            at++
-            if (at <= last && tokens[at].isPunctuation("[")) at = closing[at] + 1
-        }
         if (at >= last || tokens[at].kind != ScalaTokenKind.ID || tokens[at].isQuoted) return
         when (tokens[at].text) {
             "class", "trait" -> type(statement, start, at + 1, owner, isObject = false)
             "object" -> type(statement, start, at + 1, owner, isObject = true)
-            "def" -> method(statement, start, at + 1, owner)
+            "def" -> method(statement, start, at + 1, owner, evidence)
             "val", "var" -> values(statement, start, at + 1, owner)
         }
     }
@@ -495,9 +502,11 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
         add(if (isObject) ScalaDeclKind.OBJECT else ScalaDeclKind.CLASS, owner, listOf(internalName), 0, start, statement.last, statement)
         var at = nameAt + 1
         var headerEnd = nameAt
+        var evidence = 0
         if (!isObject) {
             val lists = Lists(at, statement.last)
             headerEnd = lists.last
+            evidence = lists.evidence
             at = lists.last + 1
             add(ScalaDeclKind.DEF, internalName, listOf("<init>"), lists.parameterCount, start, headerEnd, statement)
             for (parameter in lists.parameters) {
@@ -512,11 +521,12 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
         }
         // `extends { val early = 1 } with Base { … }`: only a brace that ends the statement is the body.
         val body = braces.lastOrNull()?.takeIf { closing[it] == statement.last } ?: return
-        body(body, internalName)
+        body(body, internalName, evidence)
     }
 
-    private fun body(brace: Int, owner: String) {
-        for (statement in statements(afterSelfType(brace + 1, closing[brace]), closing[brace])) declaration(statement, owner)
+    /** [evidence]: the class's context bounds, which every one of its constructors takes. */
+    private fun body(brace: Int, owner: String, evidence: Int = 0) {
+        for (statement in statements(afterSelfType(brace + 1, closing[brace]), closing[brace])) declaration(statement, owner, evidence)
     }
 
     /** `{ self: Other => …`: the self type is not a statement. */
@@ -526,18 +536,19 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
             val token = tokens[at]
             if (token.isPunctuation("=>")) return at + 1
             if (token.isPunctuation("=") || token.isPunctuation(";") || token.isPunctuation("{") && at > from) return from
-            if (token.kind == ScalaTokenKind.ID && !token.isQuoted && token.text in STATEMENT_WORDS) return from
+            if (token.kind == ScalaTokenKind.ID && !token.isQuoted && token.text in STATEMENT_WORDS && !tokens[at - 1].isPunctuation(".")) return from
             at = if (token.kind == ScalaTokenKind.OPEN) closing[at] + 1 else at + 1
         }
         return from
     }
 
-    private fun method(statement: Statement, start: Int, nameAt: Int, owner: String) {
+    private fun method(statement: Statement, start: Int, nameAt: Int, owner: String, classEvidence: Int) {
         val token = tokens[nameAt]
         if (token.kind != ScalaTokenKind.ID && token.kind != ScalaTokenKind.OPERATOR) return
         val name = if (token.isWord("this")) "<init>" else ScalaNames.encode(token.text)
         val lists = Lists(nameAt + 1, statement.last)
-        add(ScalaDeclKind.DEF, owner, listOf(name), lists.parameterCount, start, statement.last, statement)
+        val parameters = lists.parameterCount + if (token.isWord("this")) classEvidence else 0
+        add(ScalaDeclKind.DEF, owner, listOf(name), parameters, start, statement.last, statement)
     }
 
     /** `val a = …`, `val a, b: Int`, `val (a, b) = …`. Other patterns name nothing here. */
@@ -577,7 +588,8 @@ private class ScalaDeclarations(private val text: String, private val tokens: Li
     /** Type and term parameter lists right after a name. */
     private inner class Lists(from: Int, limit: Int) {
         val parameters = ArrayList<IntRange>()
-        private var evidence = 0
+        /** Implicit parameters from context bounds. */
+        var evidence = 0
 
         /** The last token of the lists, or the one before them when there are none. */
         var last = from - 1
