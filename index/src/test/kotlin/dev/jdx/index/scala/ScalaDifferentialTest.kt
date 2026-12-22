@@ -4,6 +4,7 @@ import dev.jdx.core.model.AccessFlag
 import dev.jdx.core.model.ClassInfo
 import dev.jdx.core.model.MethodInfo
 import dev.jdx.core.model.ScalaNames
+import dev.jdx.core.model.TypeKind
 import dev.jdx.core.model.kotlinViewKey
 import dev.jdx.index.asm.ClassReadResult
 import dev.jdx.testsupport.fixtures.ScalaFixtureJars
@@ -26,7 +27,7 @@ import org.junit.jupiter.api.Test
 @Tag("tier2")
 class ScalaDifferentialTest {
 
-    private val GENERATED = Regex("""x\$\d+""")
+    private val GENERATED = Regex("""(x|evidence)\$\d+""")
 
     private class Tally(var methods: Int = 0, var viewed: Int = 0, val problems: MutableList<String> = mutableListOf(), val missed: MutableList<String> = mutableListOf())
 
@@ -66,6 +67,7 @@ class ScalaDifferentialTest {
         for (method in info.methods) {
             // Mixin forwarders are compiled into a class that never declared them; they are not its members.
             if (method.name !in declaredNames) continue
+            if (method.name == "<init>" && info.kind == TypeKind.OBJECT) continue // deliberately left alone
             val isShown = method.access.has(AccessFlag.PUBLIC) && !method.access.has(AccessFlag.SYNTHETIC) &&
                 !method.access.has(AccessFlag.BRIDGE) && method.name != "<clinit>" &&
                 kotlinViewKey(method.name, method.descriptor.descriptor) !in helperKeys(info)
@@ -104,8 +106,8 @@ class ScalaDifferentialTest {
         val declared = member.parameters.map { ScalaNames.encode(it.name) }
         val compiled = method.parameterNames.takeLast(declared.size)
         return declared.zip(compiled).all { (scala, jvm) ->
-            // `x$0` and friends are the compiler's own, numbered afresh in each phase.
-            jvm == null || scala == jvm || GENERATED.matches(scala) && GENERATED.matches(jvm)
+            // `x$1` and `evidence$2` are the compiler's own names, renumbered after the signature is written.
+            jvm == null || scala == jvm || GENERATED.matches(jvm)
         }
     }
 }

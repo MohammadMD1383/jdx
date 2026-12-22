@@ -77,7 +77,13 @@ internal object ScalaMembers {
                 if (info.fields.any { it.name == member.jvmName }) hiddenFields.add(member.jvmName)
             }
         }
-        if (own != null || companion != null) hiddenMethods.addAll(traitHelpers(info))
+        if (own != null || companion != null) {
+            hiddenMethods.addAll(traitHelpers(info))
+            // On the object itself these are the class's constructor defaults, shown on that constructor.
+            if (info.kind == TypeKind.OBJECT) {
+                info.methods.filter { it.name.startsWith("\$lessinit\$greater\$default\$") }.mapTo(hiddenMethods, ::keyOf)
+            }
+        }
         return ScalaClassViews((own ?: companion)?.text, methods, properties, hiddenMethods, hiddenFields)
     }
 
@@ -122,7 +128,7 @@ internal object ScalaMembers {
         compiled: List<MethodInfo>,
         outer: TypeName.ClassType?,
     ): List<Pair<ScalaMember, MethodInfo>> {
-        val fits = declared.map { member -> compiled.map { fit(member, it, outer) } }
+        val fits = declared.map { member -> groupFits(member, compiled, outer) }
         val openMembers = declared.indices.toMutableSet()
         val openMethods = compiled.indices.toMutableSet()
         val pairs = mutableListOf<Pair<ScalaMember, MethodInfo>>()
@@ -144,18 +150,34 @@ internal object ScalaMembers {
         return pairs
     }
 
-    /** The weakest agreement over all positions: one conflict rules the pair out. */
-    private fun fit(member: ScalaMember, method: MethodInfo, outer: TypeName.ClassType?): ErasureFit {
+    /**
+     * How [member] fits each of [compiled]: the weakest agreement over all positions,
+     * so one conflict rules a method out.
+     *
+     * A type erases one way only. So once some overload matches a position exactly,
+     * an overload with a different type there is wrong, however possible it looked alone.
+     */
+    private fun groupFits(member: ScalaMember, compiled: List<MethodInfo>, outer: TypeName.ClassType?): List<ErasureFit> {
+        val positions = compiled.map { positionFits(member, it, outer) }
+        val settled = member.parameters.indices.filter { at -> positions.any { it?.get(at) == ErasureFit.MATCH } }
+        return positions.map { fits ->
+            when {
+                fits == null -> ErasureFit.CONFLICT
+                settled.any { fits[it] != ErasureFit.MATCH } -> ErasureFit.CONFLICT
+                else -> fits.maxOrNull() ?: ErasureFit.MATCH
+            }
+        }
+    }
+
+    /** One fit per parameter, then the result's; `null` when the parameter counts differ. */
+    private fun positionFits(member: ScalaMember, method: MethodInfo, outer: TypeName.ClassType?): List<ErasureFit>? {
         val scala = member.parameters
         var jvm: List<TypeName> = method.descriptor.parameters
         // An inner class's constructor takes its outer instance first; Scala does not declare it.
         if (method.name == "<init>" && jvm.size == scala.size + 1 && outer != null && jvm.first() == outer) jvm = jvm.drop(1)
-        if (scala.size != jvm.size) return ErasureFit.CONFLICT
-        var worst = ErasureFit.MATCH
-        for ((parameter, type) in scala.zip(jvm)) worst = maxOf(worst, ScalaErasure.fit(parameter.type, type))
-        if (member.kind != ScalaMemberKind.CONSTRUCTOR) {
-            worst = maxOf(worst, ScalaErasure.fit(member.result, method.descriptor.returnType))
-        }
-        return worst
+        if (scala.size != jvm.size) return null
+        val parameters = scala.zip(jvm) { parameter, type -> ScalaErasure.fit(parameter.type, type) }
+        if (member.kind == ScalaMemberKind.CONSTRUCTOR) return parameters
+        return parameters + ScalaErasure.fit(member.result, method.descriptor.returnType)
     }
 }
