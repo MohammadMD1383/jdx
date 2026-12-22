@@ -25,6 +25,7 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
         val isModule: Boolean,
         val template: Int,
         val modifiers: Modifiers,
+        val address: Int,
     )
 
     private class Modifiers(val tags: Set<Int>, val within: String?) {
@@ -38,6 +39,9 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
     /** Start and end of the `ASTs` section; tree addresses are relative to the start. */
     private var astStart = 0
     private var astEnd = 0
+
+    /** Start and end of every section, by name. */
+    private val sections = HashMap<String, IntRange>()
 
     private val classes = LinkedHashMap<String, ClassDefinition>()
 
@@ -158,14 +162,12 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
         while (position < bytes.size) {
             val name = name(bytes.size)
             val end = end(bytes.size)
-            if (name == "ASTs") {
-                astStart = position
-                astEnd = end
-                return
-            }
+            sections.putIfAbsent(name, position until end)
             position = end
         }
-        throw ScalaFormatException("no ASTs section")
+        val trees = sections["ASTs"] ?: throw ScalaFormatException("no ASTs section")
+        astStart = trees.first
+        astEnd = trees.last + 1
     }
 
     /** Steps over one tree without recursion: tags 60–127 end in whatever follows them. */
@@ -199,6 +201,125 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
             position = saved
         }
     }
+
+    // -- source positions (issue #351) -----------------------------------------------
+
+    private class Positions(
+        val sourceFile: String,
+        val lineSizes: List<Int>,
+        /** Character offsets, end exclusive, by definition address. */
+        val spans: Map<Int, IntRange>,
+        /** Where a definition's name is, for those that recorded it. */
+        val namePoints: Map<Int, Int>,
+        val docs: Map<Int, Pair<String, IntRange>>,
+    ) {
+        /** Offset of the first character of each line; a line's size leaves out its newline. */
+        private val lineStarts: List<Int> = lineSizes.runningFold(0) { start, size -> start + size + 1 }
+
+        fun lineOf(offset: Int): Int {
+            val found = lineStarts.binarySearch(offset)
+            return (if (found >= 0) found + 1 else -found - 1).coerceIn(1, maxOf(1, lineSizes.size))
+        }
+    }
+
+    /** Positions are extra: a file compiled without them, or with damaged ones, has none. */
+    private val positions: Positions? by lazy {
+        val saved = position
+        try {
+            readPositions()
+        } catch (_: ScalaFormatException) {
+            null
+        } finally {
+            position = saved
+        }
+    }
+
+    private fun readPositions(): Positions? {
+        val section = sections["Positions"] ?: return null
+        val limit = section.last + 1
+        position = section.first
+        val lineCount = nat(limit)
+        if (lineCount > limit - position) throw ScalaFormatException("line count exceeds the data")
+        val lineSizes = List(lineCount) { nat(limit) }
+        val spans = HashMap<Int, IntRange>()
+        val namePoints = HashMap<Int, Int>()
+        var sourceFile: String? = null
+        var address = 0
+        var start = 0
+        var end = 0
+        while (position < limit) {
+            budget.spend()
+            val header = longInt(limit).toInt()
+            if (header == SOURCE_MARKER) {
+                val name = names.getOrNull(longInt(limit).toInt()) ?: throw ScalaFormatException("source name is outside the table")
+                // Later markers belong to code inlined from other files.
+                if (sourceFile == null) sourceFile = name
+                continue
+            }
+            address += header shr 3
+            if (header and 4 != 0) start += longInt(limit).toInt()
+            if (header and 2 != 0) end += longInt(limit).toInt()
+            if (header and 1 != 0) namePoints[address] = start + longInt(limit).toInt()
+            if (start in 0..end) spans[address] = start until end
+        }
+        val file = (sourceFile ?: return null).replace('\\', '/')
+        val isAbsolute = file.startsWith("/") || file.getOrNull(1) == ':'
+        return Positions(if (isAbsolute) file.substringAfterLast('/') else file, lineSizes, spans, namePoints, readComments())
+    }
+
+    private fun readComments(): Map<Int, Pair<String, IntRange>> {
+        val section = sections["Comments"] ?: return emptyMap()
+        val limit = section.last + 1
+        position = section.first
+        val comments = HashMap<Int, Pair<String, IntRange>>()
+        while (position < limit) {
+            val address = nat(limit)
+            val end = end(limit)
+            val text = String(bytes, position, end - position, Charsets.UTF_8)
+            position = end
+            // Start and end offsets share one number, 26 bits each.
+            val coordinates = longInt(limit)
+            val from = (coordinates and OFFSET_MASK).toInt()
+            comments[address] = text to (from until from + text.length)
+        }
+        return comments
+    }
+
+    /** The place of the class or object compiled to [internalName]. */
+    fun typeSpan(internalName: String): ScalaSourceSpan? {
+        val definition = classes[internalName] ?: return null
+        return spanAt(definition.address, positions?.spans?.get(definition.address))
+    }
+
+    /** The place of [member], one of the members of [internalName]'s declaration. */
+    fun memberSpan(internalName: String, member: ScalaMember): ScalaSourceSpan? {
+        val known = positions ?: return null
+        val own = known.spans[member.address]
+        val typeAddress = classes[internalName]?.address ?: -1
+        val type = known.spans[typeAddress]
+        // A primary constructor is written as the class header, so that is what its span becomes.
+        val isPrimary = member.kind == ScalaMemberKind.CONSTRUCTOR && member.address == primaryConstructor(internalName)
+        val range = when {
+            !isPrimary -> own
+            type == null || type.isEmpty() -> null
+            // No parameter list: from the class's annotations to its name.
+            own == null || own.isEmpty() -> type.first..(known.namePoints[typeAddress] ?: type.first).coerceIn(type)
+            else -> type.first..own.last
+        }
+        return spanAt(member.address, range)
+    }
+
+    private fun spanAt(address: Int, range: IntRange?): ScalaSourceSpan? {
+        val known = positions ?: return null
+        val lines = range?.takeUnless { it.isEmpty() }?.let { known.lineOf(it.first)..known.lineOf(it.last) }
+        val doc = known.docs[address]?.let { (raw, at) ->
+            ScalaDoc(raw.removePrefix("/**").removeSuffix("*/"), known.lineOf(at.first)..known.lineOf(at.last))
+        }
+        return ScalaSourceSpan(known.sourceFile, lines, doc, known.lineSizes)
+    }
+
+    private fun primaryConstructor(internalName: String): Int =
+        classes[internalName]?.let { declarationOf(it).members.firstOrNull { member -> member.kind == ScalaMemberKind.CONSTRUCTOR }?.address } ?: -1
 
     // -- finding the classes -------------------------------------------------------
 
@@ -260,7 +381,7 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
         val internalName = prefix + ScalaNames.encode(name) + if (isModule) "$" else ""
         pathsByAddress[address] = path
         if (isModule) moduleClassAddresses.add(address)
-        classes.putIfAbsent(internalName, ClassDefinition(internalName, path, name, isModule, template, modifiers))
+        classes.putIfAbsent(internalName, ClassDefinition(internalName, path, name, isModule, template, modifiers, address))
 
         position = template + 1
         val templateEnd = end(end)
@@ -701,6 +822,7 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
             prefix = (if (prefix.isEmpty()) "" else "$prefix ") + if (isVar) "var" else "val",
             clauses = emptyList(),
             result = parameter.type,
+            address = parameter.address,
         )
     }
 
@@ -786,6 +908,7 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
             clauses = if (isConstructor) clauses.filterIsInstance<ScalaClause.Terms>() else clauses,
             result = result,
             extensionClauses = if (EXTENSION in modifiers) receiverClauses(clauses) else 0,
+            address = start - astStart,
         )
     }
 
@@ -813,6 +936,7 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
                 }
                 PARAMETER -> {
                     if (types.isNotEmpty()) flush()
+                    val address = position - astStart
                     position++
                     val end = end(limit)
                     val name = name(end)
@@ -827,7 +951,7 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
                         INLINE in modifiers -> "inline"
                         else -> ""
                     }
-                    terms.add(ScalaParameter(name, type, HAS_DEFAULT in modifiers, modifier, isMember))
+                    terms.add(ScalaParameter(name, type, HAS_DEFAULT in modifiers, modifier, isMember, address))
                 }
                 EMPTY_CLAUSE -> {
                     flush()
@@ -909,6 +1033,9 @@ internal class TastyUnit private constructor(private val bytes: ByteArray) : Sca
         private const val MAX_MINOR_VERSION = 10
         private const val UUID_BYTES = 16
         private const val MAX_NAT_BYTES = 10
+        /** In the `Positions` section: the next number names a source file. */
+        private const val SOURCE_MARKER = 4
+        private const val OFFSET_MASK = (1L shl 26) - 1
         private const val MAX_NAME_CHARACTERS = 16_000_000L
 
         // Name tags.

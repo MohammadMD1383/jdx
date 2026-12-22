@@ -91,6 +91,8 @@ commonmark-ext-gfm-tables   = { module = "org.commonmark:commonmark-ext-gfm-tabl
 commonmark-ext-autolink     = { module = "org.commonmark:commonmark-ext-autolink",   version.ref = "commonmark" }
 
 scala2-compiler             = { module = "org.scala-lang:scala-compiler",            version.ref = "scala2" }
+scala2-library              = { module = "org.scala-lang:scala-library",             version.ref = "scala2" }
+scala3-library              = { module = "org.scala-lang:scala-library",             version.ref = "scala3" }
 groovy                      = { module = "org.apache.groovy:groovy",                 version.ref = "groovy" }
 scala3-compiler             = { module = "org.scala-lang:scala3-compiler_3",         version.ref = "scala3" }
 

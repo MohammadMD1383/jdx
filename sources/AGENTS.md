@@ -23,6 +23,10 @@ dependency, never in the fat jar. `explicitApi()` is on.
   warns; primary-constructor properties pair through `<init>`. Companion
   `const` vals pair via an optional outer `ClassInfo` (issue #14); without it
   the warning names the outer type to query.
+- `ScalaScanner` (issue #351) — `.scala` declarations and extents for Scala 2, by lexing plus
+  Scala's rule for when a line break ends a statement. No expression parser. Sure or silent: it
+  refuses a file it cannot lex (XML literals, quotations) and puts a `doubt` on any extent the
+  layout leaves open. Checked against scalac's own positions in `:index`.
 - `KotlinToolchain` — versioned sidecar path probe (`Installed`/`Missing`, never
   throws); `KotlinParser` — isolated-`URLClassLoader` seam (presence-vs-usability
   split); `KotlinLexer` — brace-matching `.kt` fallback behind

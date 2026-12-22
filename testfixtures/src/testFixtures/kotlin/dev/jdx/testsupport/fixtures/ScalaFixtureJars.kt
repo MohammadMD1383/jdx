@@ -17,11 +17,17 @@ object ScalaFixtureJars {
     /** The fixtures as Scala [version] (`2` or `3`) compiled them. */
     fun jar(version: Int): File = single("scala-fixtures", "scala-fixtures-$version-")
 
+    /** The `-sources.jar` of [jar]. */
+    fun sourcesJar(version: Int): File = File(jar(version).path.removeSuffix(".jar") + "-sources.jar")
+
     /** `scala-library` 2.13: a few thousand classes with Scala 2 pickles. */
     fun scala2Library(): File = single("scala-libraries", "scala-library-2.")
 
     /** `scala-library` 3.x: the same library with TASTy. */
     fun scala3Library(): File = single("scala-libraries", "scala-library-3.")
+
+    /** The `-sources.jar` of a [library] jar. */
+    fun librarySources(library: File): File = File(library.path.removeSuffix(".jar") + "-sources.jar")
 
     /** Whether the corpus is there; suites skip rather than fail without it (issue #66). */
     fun available(): Boolean =
@@ -29,7 +35,7 @@ object ScalaFixtureJars {
 
     private fun single(directory: String, prefix: String): File {
         val dir = File(buildDir(), directory)
-        val jars = dir.listFiles { file -> file.extension == "jar" && file.name.startsWith(prefix) }?.toList().orEmpty()
+        val jars = dir.listFiles { file -> file.extension == "jar" && file.name.startsWith(prefix) && !file.name.endsWith("-sources.jar") }?.toList().orEmpty()
         require(jars.size == 1) { "expected exactly one $prefix* jar in $dir, found: $jars (build :testfixtures:jar)" }
         return jars.single()
     }
