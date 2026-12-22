@@ -25,6 +25,7 @@ class ModelTest {
             "MAPPING_LINE_SKIPPED",
             "KOTLIN_LEXER_DEGRADED",
             "DECOMPILER_FALLBACK",
+            "SCALA_SIGNATURE_UNREADABLE",
         )
     }
 

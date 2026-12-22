@@ -1,0 +1,6 @@
+interface dev.jdx.scalafix.Repo
+  public abstract interface Repo
+  scala: trait Repo[F[_], +A, -K]
+  members: 0 constructors, 14 methods, 0 fields, 2 properties
+source: scala-fixtures.jar (bytecode)
+next: jdx members dev.jdx.scalafix.Repo --inherited

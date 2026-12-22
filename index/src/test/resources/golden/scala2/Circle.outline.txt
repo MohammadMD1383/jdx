@@ -1,0 +1,27 @@
+members of dev.jdx.scalafix.Circle
+constructors declared on dev.jdx.scalafix.Circle:
+  constructor def this(radius: Double, name: java.lang.String = ...)
+methods declared on dev.jdx.scalafix.Circle:
+  method def area: Double
+  method def canEqual(x$1: Any): Boolean
+  method def copy(radius: Double = ..., name: java.lang.String = ...): dev.jdx.scalafix.Circle
+  method def productArity: Int
+  method def productElement(x$1: Int): Any
+  method override def equals(x$1: Any): Boolean
+  method override def hashCode(): Int
+  method override def productElementName(x$1: Int): java.lang.String
+  method override def productIterator: scala.collection.Iterator[Any]
+  method override def productPrefix: java.lang.String
+  method override def scale(by: Double): dev.jdx.scalafix.Circle
+  method override def toString(): java.lang.String
+  method public scala.collection.Iterator<java.lang.String> productElementNames()
+  method public static scala.Function1<java.lang.Object, scala.Function1<java.lang.String, dev.jdx.scalafix.Circle>> curried()
+  method public static scala.Function1<scala.Tuple2<java.lang.Object, java.lang.String>, dev.jdx.scalafix.Circle> tupled()
+  method static def apply(radius: Double, name: java.lang.String = ...): dev.jdx.scalafix.Circle
+  method static def unapply(x$0: dev.jdx.scalafix.Circle): scala.Option[(Double, java.lang.String)]
+properties declared on dev.jdx.scalafix.Circle:
+  property val name: java.lang.String
+  property val radius: Double
+warning UNRESOLVED_SUPERTYPE: supertype java.io.Serializable is not in the workspace — members inherited from it are missing
+warning UNRESOLVED_SUPERTYPE: supertype scala.Product is not in the workspace — members inherited from it are missing
+source: scala-fixtures.jar (bytecode)

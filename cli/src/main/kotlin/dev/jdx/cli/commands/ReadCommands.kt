@@ -137,7 +137,7 @@ class MembersCommand(
     private val view by option(
         "--view",
         help = "Declaration projection: kotlin (the default, true Kotlin declarations " +
-            "from @Metadata) or jvm (the raw JVM projection: JVM names, hidden " +
+            "from @Metadata; Scala classes print Scala) or jvm (the raw JVM projection: JVM names, hidden " +
             "Continuation params, getters/setters, mangled internal names).",
     ).choice("kotlin", "jvm", ignoreCase = true).default("kotlin")
 
@@ -397,7 +397,7 @@ class OutlineCommand(
     private val view by option(
         "--view",
         help = "Declaration projection: kotlin (the default, true Kotlin declarations " +
-            "from @Metadata) or jvm (the raw JVM projection: JVM names, hidden " +
+            "from @Metadata; Scala classes print Scala) or jvm (the raw JVM projection: JVM names, hidden " +
             "Continuation params, getters/setters, mangled internal names).",
     ).choice("kotlin", "jvm", ignoreCase = true).default("kotlin")
 

@@ -1,0 +1,7 @@
+class dev.jdx.scalafix.Holder
+  public class Holder
+  extends java.lang.Object
+  scala: class Holder[T](val held: T)
+  members: 1 constructor, 5 methods, 1 field, 1 property
+source: scala-fixtures.jar (bytecode)
+next: jdx members dev.jdx.scalafix.Holder --inherited

@@ -1,0 +1,1 @@
+{"jdx":1,"ok":true,"command":"show","query":"dev.jdx.scalafix.Show","result":{"kind":"interface","declaration":"public abstract interface Show","modifiers":["public","abstract"],"interfaces":[],"counts":{"constructors":0,"methods":5,"fields":0},"scala":true,"scalaDeclaration":"trait Show[A]"},"warnings":[],"provenance":[{"artifact":"scala-fixtures.jar","origin":"bytecode"}]}

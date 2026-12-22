@@ -1,0 +1,6 @@
+members of dev.jdx.scalafix.Scala3Only$package
+methods declared on dev.jdx.scalafix.Scala3Only$package:
+  method static def topLevel(n: Int, by: Int = ...): Int
+properties declared on dev.jdx.scalafix.Scala3Only$package:
+  property static val topValue: java.lang.String
+source: scala-fixtures.jar (bytecode)

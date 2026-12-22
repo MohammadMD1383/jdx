@@ -524,6 +524,18 @@ to the required list "to make it pass" would claim coverage the corpus does not 
    `Fixtures.classBytes(...)`, never reflection (D-017).
 5. Rebuild twice and compare sha256 of both jars; identical bytes are the acceptance bar.
 
+### 11.2.1 The Scala pair (issue #30)
+
+`src/scalaShared` compiled by the real Scala 2 **and** Scala 3 compilers, plus `src/scala2` and
+`src/scala3` for what only one of them can write. `ScalaFixtureJars` resolves them, and the two
+real `scala-library` jars copied beside them. Three families read the corpus:
+
+- **differential** (`ScalaDifferentialTest`): every matched declaration has the parameter names
+  and type-parameter count scalac wrote in the *bytecode*, which the matcher never looks at;
+- **fault injection** (`ScalaSignatureFaultTest`): thousands of damaged pickles and `.tasty`
+  files, plus a hand-built exponential type, none of which may throw or hang;
+- **round trip** (`ScalaViewsServiceTest`): every listed ref resolves back to exactly its own row.
+
 ### 11.3 Resolving the corpus from a test
 
 `dev.jdx.testsupport.fixtures.FixtureJars` is the **single** copy of the resolution, and

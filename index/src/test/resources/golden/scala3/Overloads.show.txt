@@ -1,0 +1,7 @@
+class dev.jdx.scalafix.Overloads
+  public class Overloads
+  extends java.lang.Object
+  scala: class Overloads(prefix: java.lang.String)
+  members: 1 constructor, 19 methods, 1 field
+source: scala-fixtures.jar (bytecode)
+next: jdx members dev.jdx.scalafix.Overloads --inherited

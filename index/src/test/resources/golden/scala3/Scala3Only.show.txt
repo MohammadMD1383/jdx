@@ -1,0 +1,7 @@
+class dev.jdx.scalafix.Scala3Only
+  public final class Scala3Only
+  extends java.lang.Object
+  scala: object Scala3Only
+  members: 0 constructors, 8 methods, 0 fields
+source: scala-fixtures.jar (bytecode)
+next: jdx members dev.jdx.scalafix.Scala3Only --inherited

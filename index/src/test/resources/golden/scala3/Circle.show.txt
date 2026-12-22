@@ -1,0 +1,8 @@
+class dev.jdx.scalafix.Circle
+  public class Circle
+  extends dev.jdx.scalafix.Shape
+  implements scala.Product, java.io.Serializable
+  scala: case class Circle(radius: Double, name: java.lang.String = ...) extends dev.jdx.scalafix.Shape
+  members: 1 constructor, 24 methods, 2 fields, 2 properties
+source: scala-fixtures.jar (bytecode)
+next: jdx members dev.jdx.scalafix.Circle --inherited

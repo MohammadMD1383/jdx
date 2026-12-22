@@ -1,0 +1,11 @@
+members of dev.jdx.scalafix.Scala3Only
+methods declared on dev.jdx.scalafix.Scala3Only:
+  method static def bounded[A](a: A)(using evidence$1: dev.jdx.scalafix.Show[A]): java.lang.String
+  method static def context(f: dev.jdx.scalafix.Show[Int] ?=> Int): Int
+  method static def elem[X](x: X): Elem[X]
+  method static def poly(f: scala.PolyFunction { ... }): Int
+  method static def token(s: java.lang.String): Token
+  method static def union(x: Int | java.lang.String): java.lang.String & Matchable
+  method static def using1[A](a: A)(using s: dev.jdx.scalafix.Show[A]): java.lang.String
+  method static extension [A](xs: scala.collection.immutable.List[A]) def second: scala.Option[A]
+source: scala-fixtures.jar (bytecode)

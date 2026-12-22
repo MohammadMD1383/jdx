@@ -202,6 +202,8 @@ internal val INTERNAL_ANNOTATIONS: Set<String> = setOf(
     "kotlin.Metadata",
     "kotlin.jvm.internal.TypeTable",
     "kotlin.jvm.internal.JavaTypeParameters",
+    "scala.reflect.ScalaSignature",
+    "scala.reflect.ScalaLongSignature",
 )
 
 /**

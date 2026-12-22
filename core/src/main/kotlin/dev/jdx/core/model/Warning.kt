@@ -69,6 +69,14 @@ public enum class WarningCode {
      * downgrade is never silent; forced `--engine vineflower` exits 1 instead.
      */
     DECOMPILER_FALLBACK,
+
+    /**
+     * A Scala class's signature (its pickle, or the `.tasty` file beside it) is
+     * missing, corrupt, or written in a newer format than this version reads
+     * (issue #30). The class is shown as the JVM sees it; the message says why.
+     * Reported once per artifact, since one cause usually affects the whole jar.
+     */
+    SCALA_SIGNATURE_UNREADABLE,
 }
 
 /**

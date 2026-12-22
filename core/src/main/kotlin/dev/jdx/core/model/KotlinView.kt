@@ -33,6 +33,12 @@ package dev.jdx.core.model
  * Renderers suffix those parameters with `= ...`; empty (the default) renders
  * exactly as T-077. Indices are Kotlin positions (post-`Continuation`-strip);
  * out-of-range entries are ignored, never a throw.
+ *
+ * [declaration] (issue #30) is set only on **Scala** views: the whole member as
+ * Scala source text, which renderers print as it is. Scala's syntax (curried and
+ * implicit lists, by-name types) has no Java-shaped rendering to adjust. Such a view
+ * leaves the canonical ref in its JVM spelling ([refName]), because that is the one
+ * spelling every command and every overload accepts.
  */
 public data class KotlinMethodView(
     public val displayName: String,
@@ -41,7 +47,11 @@ public data class KotlinMethodView(
     public val markSuspend: Boolean = false,
     public val defaultArgIndices: Set<Int> = emptySet(),
     public val displayParameters: List<String?> = emptyList(),
+    public val declaration: String? = null,
 ) {
+    /** The name a canonical ref uses for the method called [jvmName]. */
+    public fun refName(jvmName: String): String = if (declaration != null) jvmName else displayName
+
     /**
      * Whether the Continuation strip applies to [parameters]: the flag must be
      * set, a parameter must exist, and the tail must be the (erased)
@@ -76,6 +86,10 @@ public fun kotlinViewKey(jvmName: String, jvmDescriptor: String): String =
  * [constructorDeclared] (issue #14) is true when the property is a primary-
  * constructor parameter (`val name` in the header): those pair through
  * `<init>` in the sources-mismatch detector, never as a body-declared field.
+ *
+ * [declaration] (issue #30) marks a **Scala** `val`/`var` and holds its source text.
+ * A Scala accessor has the property's own name, so the property's canonical ref is
+ * the accessor's (`Type#name()`), which overloads cannot make ambiguous.
  */
 public data class KotlinPropertyView(
     public val propertyName: String,
@@ -83,4 +97,9 @@ public data class KotlinPropertyView(
     public val displayType: String? = null,
     public val access: Access = Access(0x0001 or 0x0010),
     public val constructorDeclared: Boolean = false,
-)
+    public val declaration: String? = null,
+) {
+    /** The canonical member ref of this property on [declaringType]. */
+    public fun ref(declaringType: TypeName): MemberSymbolRef =
+        MemberSymbolRef(declaringType, propertyName, parameterTypes = if (declaration != null) emptyList() else null)
+}

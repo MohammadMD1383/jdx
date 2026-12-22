@@ -21,6 +21,12 @@ issue #29) is a *third* corpus, built by `mrJar` into `build/mr-fixtures/` as
 `mr-fixtures-*.jar` with `Multi-Release: true`. Base `Api`/`Stable`, version 11
 `Api`/`Since11`, version 17 `Api`, version 21 `Only21`. Not `build/libs`.
 
+**The Scala pair** (`src/scalaShared/`, `src/scala2/`, `src/scala3/`, issue #30): built by
+`scala2Jar`/`scala3Jar` into `build/scala-fixtures/` with the real compilers, which live in their
+own configurations and reach no other module. `scalaLibraries` copies both `scala-library` jars
+to `build/scala-libraries/`. All hang off `jar`, like `mrJar`. No `@ExpectedMembers`: the oracle
+is the bytecode, in `:index`'s `ScalaDifferentialTest`.
+
 **The diff pair** (`src/diffV1/`, `src/diffV2/`, `src/diffAbsent/`) is a *second*,
 separate corpus for `jdx diff` (issue #23, `docs/TESTING.md` §11.2): two versions of
 the **same** package `dev.jdx.diffapi`, built into `build/diff-fixtures/`. Read those

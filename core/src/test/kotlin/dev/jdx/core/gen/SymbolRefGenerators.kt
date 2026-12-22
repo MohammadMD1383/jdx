@@ -38,7 +38,14 @@ val arbClassSegment: Arb<String> =
 fun arbClassType(): Arb<TypeName.ClassType> =
     Arb.bind(arbRoundTripPackageName, arbClassSegment, Arb.list(arbClassSegment, 0..3)) { pkg, top, nested ->
         TypeName.ClassType(pkg, listOf(top) + nested)
-    }
+    }.let { plain -> Arb.choice(plain, plain, arbScalaClassType()) }
+
+/** The two names where `$` is part of a segment (issue #30): `Outer$Inner$` and `$colon$colon`. */
+private fun arbScalaClassType(): Arb<TypeName.ClassType> =
+    Arb.bind(
+        arbRoundTripPackageName,
+        Arb.of(listOf("Foo\$"), listOf("Foo", "Bar\$"), listOf("\$colon\$colon"), listOf("\$plus\$"), listOf("\$less", "Inner")),
+    ) { pkg, segments -> TypeName.ClassType(pkg, segments) }
 
 val arbPrimitive: Arb<TypeName> =
     Arb.of(JvmPrimitive.entries.map { TypeName.PrimitiveType(it) })
@@ -58,7 +65,7 @@ fun arbParameterType(): Arb<TypeName> =
 /** Return positions accept any primitive, void included. */
 fun arbReturnType(): Arb<TypeName> = Arb.choice(arbClassType(), arbPrimitive)
 
-val arbMemberName: Arb<String> = Arb.of("toJson", "get", "value", "a", "λ", "<init>", "<clinit>")
+val arbMemberName: Arb<String> = Arb.of("toJson", "get", "value", "a", "λ", "<init>", "<clinit>", "\$plus", "helper\$module", "x_\$eq")
 
 fun arbCoordinate(): Arb<MavenCoordinate> =
     Arb.bind(

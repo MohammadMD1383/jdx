@@ -59,7 +59,8 @@ class TypeNameTest {
 
     @Test
     fun `fromBinaryName rejects empty nesting segments`() {
-        assertThrows<IllegalArgumentException> { typeNameFromBinaryName("java.util.Map\$") }
+        assertThrows<IllegalArgumentException> { typeNameFromBinaryName("java.util.Map\$\$") }
+        assertThrows<IllegalArgumentException> { typeNameFromBinaryName("java.util.\$Map") }
         assertThrows<IllegalArgumentException> { typeNameFromBinaryName("") }
         // T-065: the JFR `Exception$JB$$Assertion` shape — the empty segment
         // between the dollars is what AsmClassReader maps to UNNAMEABLE_CLASS.
