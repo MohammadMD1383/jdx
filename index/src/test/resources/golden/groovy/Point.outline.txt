@@ -1,0 +1,15 @@
+members of dev.jdx.groovyfix.Point
+constructors declared on dev.jdx.groovyfix.Point:
+  constructor public Point()
+  constructor public Point(int x, int y)
+  constructor public Point(java.util.Map args)
+methods declared on dev.jdx.groovyfix.Point:
+  method public boolean canEqual(java.lang.Object other)
+  method public boolean equals(java.lang.Object other)
+  method public int hashCode()
+  method public java.lang.String toString()
+properties declared on dev.jdx.groovyfix.Point:
+  property final int x
+  property final int y
+warning UNRESOLVED_SUPERTYPE: supertype groovy.lang.GroovyObject is not in the workspace — members inherited from it are missing
+source: groovy-fixtures.jar (bytecode)

@@ -1,0 +1,8 @@
+class dev.jdx.groovyfix.Person
+  public class Person
+  extends java.lang.Object
+  implements groovy.lang.GroovyObject
+  groovy
+  members: 1 constructor, 27 methods, 13 fields, 7 properties
+source: groovy-fixtures.jar (bytecode)
+next: jdx members dev.jdx.groovyfix.Person --inherited

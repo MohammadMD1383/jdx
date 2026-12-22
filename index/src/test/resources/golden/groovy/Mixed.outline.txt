@@ -1,0 +1,8 @@
+members of dev.jdx.groovyfix.Mixed
+constructors declared on dev.jdx.groovyfix.Mixed:
+  constructor public Mixed()
+methods declared on dev.jdx.groovyfix.Mixed:
+  method public int fast(int a)
+  method public java.lang.Object slow(java.lang.Object a)
+warning UNRESOLVED_SUPERTYPE: supertype groovy.lang.GroovyObject is not in the workspace — members inherited from it are missing
+source: groovy-fixtures.jar (bytecode)

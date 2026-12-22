@@ -88,6 +88,7 @@ internal object ScalaMembers {
                     displayType = ScalaTypeText.type(member.result),
                     access = method.access,
                     declaration = line,
+                    isAccessorNamed = true,
                 )
                 hiddenMethods.add(key)
                 compiledMethods(info, static).filter { it.name == member.jvmName + "_\$eq" && it.descriptor.parameters.size == 1 }

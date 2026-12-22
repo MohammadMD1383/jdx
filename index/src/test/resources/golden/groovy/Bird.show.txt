@@ -1,0 +1,8 @@
+class dev.jdx.groovyfix.Bird
+  public class Bird
+  extends java.lang.Object
+  implements dev.jdx.groovyfix.Flying, dev.jdx.groovyfix.Flying$Trait$FieldHelper, groovy.lang.GroovyObject
+  groovy
+  members: 1 constructor, 18 methods, 5 fields
+source: groovy-fixtures.jar (bytecode)
+next: jdx members dev.jdx.groovyfix.Bird --inherited

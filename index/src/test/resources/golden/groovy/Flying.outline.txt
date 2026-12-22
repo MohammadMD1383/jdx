@@ -1,0 +1,7 @@
+members of dev.jdx.groovyfix.Flying
+methods declared on dev.jdx.groovyfix.Flying:
+  method public abstract java.lang.String callSign()
+  method public java.lang.String fly(int arg0 = ...)
+properties declared on dev.jdx.groovyfix.Flying:
+  property int altitude
+source: groovy-fixtures.jar (bytecode)

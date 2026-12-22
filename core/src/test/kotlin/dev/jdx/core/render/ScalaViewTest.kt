@@ -37,7 +37,7 @@ class ScalaViewTest {
             kotlinViewKey("\$plus", "(I)I") to KotlinMethodView("+", declaration = "def +(n: Int): Int"),
         ),
         kotlinProperties = mapOf(
-            "size" to KotlinPropertyView("size", isVar = false, displayType = "Int", declaration = "val size: Int"),
+            "size" to KotlinPropertyView("size", isVar = false, displayType = "Int", declaration = "val size: Int", isAccessorNamed = true),
         ),
         kotlinHiddenMethods = setOf(kotlinViewKey("size", "()I")),
     )

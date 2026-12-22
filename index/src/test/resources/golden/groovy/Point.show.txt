@@ -1,0 +1,8 @@
+class dev.jdx.groovyfix.Point
+  public final class Point
+  extends java.lang.Object
+  implements groovy.lang.GroovyObject
+  groovy
+  members: 3 constructors, 13 methods, 7 fields, 2 properties
+source: groovy-fixtures.jar (bytecode)
+next: jdx members dev.jdx.groovyfix.Point --inherited

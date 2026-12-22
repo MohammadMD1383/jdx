@@ -18,6 +18,8 @@ internal fun ClassInfo.forStoreCompare(): ClassInfo = copy(
     kotlinHiddenFields = emptySet(),
     isScala = false,
     scalaDeclaration = null,
+    isGroovy = false,
+    isGroovyTrait = false,
     annotations = annotations.map { it.copy(elements = emptyMap()) },
     fields = fields.map { field ->
         field.copy(annotations = field.annotations.map { it.copy(elements = emptyMap()) })

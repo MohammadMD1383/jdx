@@ -104,7 +104,7 @@ public object SignatureLines {
         append(propertyName)
     }
 
-    /** The row text of a folded property: its Scala declaration, or the Kotlin layout. */
+    /** The row text of a folded property: its Scala or Groovy text, or the Kotlin layout. */
     public fun propertyLine(view: KotlinPropertyView): String = view.declaration ?: propertyLine(
         access = view.access,
         isVar = view.isVar,

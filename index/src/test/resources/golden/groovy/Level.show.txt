@@ -1,0 +1,8 @@
+enum dev.jdx.groovyfix.Level
+  public final enum Level
+  extends java.lang.Enum
+  implements groovy.lang.GroovyObject
+  groovy
+  members: 2 constructors, 10 methods, 8 fields
+source: groovy-fixtures.jar (bytecode)
+next: jdx members dev.jdx.groovyfix.Level --inherited

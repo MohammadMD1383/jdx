@@ -536,6 +536,10 @@ real `scala-library` jars copied beside them. Three families read the corpus:
   files, plus a hand-built exponential type, none of which may throw or hang;
 - **round trip** (`ScalaViewsServiceTest`): every listed ref resolves back to exactly its own row.
 
+The Groovy fixtures (`src/groovy`, `GroovyFixtureJars`) work the same way with one compiler. Their
+generative family is `GroovyMembersPropertyTest`: random default-argument lists, compiled by the
+test the way groovyc does it, must be read back as the truth or not at all.
+
 ### 11.3 Resolving the corpus from a test
 
 `dev.jdx.testsupport.fixtures.FixtureJars` is the **single** copy of the resolution, and

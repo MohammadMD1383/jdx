@@ -7,6 +7,7 @@ import dev.jdx.index.asm.buildClass
 import dev.jdx.index.refs.EdgeCache
 import dev.jdx.index.service.JdxService.RootsSpec
 import dev.jdx.index.service.JdxService.ServiceOutcome
+import dev.jdx.testsupport.fixtures.GroovyFixtureJars
 import dev.jdx.testsupport.fixtures.ScalaFixtureJars
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
@@ -801,5 +802,25 @@ class EdgeCacheDifferentialTest {
         ruinKeepingStamp(classes, listOf("p/OtherOnly.class", "p/Plain.class", "p/Other.class"))
         (live(query) == expected) shouldBe false
         withCache(dir) { assertSame(query(), expected, "warm") }
+    }
+
+    @Test
+    fun `a groovy trait answers identically cache-off, cold and warm, and stays an interface`() {
+        assumeTrue(GroovyFixtureJars.available(), "no Groovy fixture jar")
+        val roots = roots(GroovyFixtureJars.jar().toPath())
+        val base = "dev.jdx.groovyfix"
+        val answers = assertCacheInvisible(
+            "groovy",
+            listOf(
+                "interfaces" to {
+                    JdxService.search("*", roots, JdxService.SearchOptions(kind = JdxService.SearchKindFilter.INTERFACE, limit = 1000))
+                },
+                "usages" to { JdxService.usages("$base.Flying", roots) },
+                "usages of a member" to { JdxService.usages("$base.Flying#fly", roots) },
+                "hierarchy" to { JdxService.hierarchy("$base.Flying", roots) },
+            ),
+        )
+        answers[0].renderText(false) shouldContain "$base.Flying"
+        answers[3].renderText(false) shouldContain "$base.Bird"
     }
 }
