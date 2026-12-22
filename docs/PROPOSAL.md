@@ -996,7 +996,8 @@ static def largest[A <: a.Shape](first: A, rest: A*)(implicit ord: scala.math.Or
 - **Bounds.** Signatures are untrusted input: lengths, indexes and addresses are checked, depth
   is capped at 200 and total work per file at two million nodes.
 - **Not shown:** refinement members (`{ ... }`), match-type cases (`match { ... }`), and
-  annotations on types. An inherited member keeps its declaring type's type parameters.
+  annotations on types. An inherited member keeps its declaring type's type parameters
+  (issue #352). `.scala` sources are not read (issue #351).
 
 ---
 
