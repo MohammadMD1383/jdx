@@ -289,4 +289,31 @@ class UpgradeServiceTest {
         UpgradeService.isHomebrewInstall(java.nio.file.Path.of("/opt/homebrew/Cellar/other/1/libs/x.jar")) shouldBe false
         UpgradeService.isHomebrewInstall(null) shouldBe false
     }
+
+    @Test
+    fun `an Arch package install is pointed at the AUR helper (issue 316)`() {
+        val service = UpgradeService(
+            currentVersion = "v1.0.0",
+            installRoot = null,
+            fetcher = FakeFetcher(
+                mapOf("https://api.github.com/repos/o/n/releases/latest" to apiLatest("v1.1.0")),
+            ),
+            codeLocation = java.nio.file.Path.of("/usr/share/jdx/libs/jdx-1.0.0-all.jar"),
+        )
+
+        val outcome = service.run(UpgradeService.UpgradeRequest(repo = "o/n"))
+
+        val refused = outcome as UpgradeService.UpgradeOutcome.NotReleaseInstall
+        refused.reason shouldContain "yay -S jdx-bin"
+        refused.reason shouldContain "makepkg -si"
+        exitCodeFor(outcome) shouldBe 3
+    }
+
+    @Test
+    fun `Arch package detection reads the packaged path only`() {
+        UpgradeService.isArchPackageInstall(java.nio.file.Path.of("/usr/share/jdx/libs/x.jar")) shouldBe true
+        UpgradeService.isArchPackageInstall(java.nio.file.Path.of("/home/u/.local/share/jdx/libs/x.jar")) shouldBe false
+        UpgradeService.isArchPackageInstall(java.nio.file.Path.of("/usr/share/other/libs/x.jar")) shouldBe false
+        UpgradeService.isArchPackageInstall(null) shouldBe false
+    }
 }
