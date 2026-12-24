@@ -229,6 +229,18 @@ class KotlinBodiesTest {
     }
 
     @Test
+    fun `narrowKotlinBySignature tells namesakes apart by their qualifier`() {
+        val bare = fn("at", listOf(param("d", "Date")))
+        val sql = fn("at", listOf(param("d", "java.sql.Date?")))
+        val overloads = listOf(bare, sql)
+        narrowKotlinBySignature(overloads, ref("a.Dates", "at", listOf("java.util.Date"))) shouldBe listOf(bare)
+        narrowKotlinBySignature(overloads, ref("a.Dates", "at", listOf("java.sql.Date"))) shouldBe listOf(sql)
+        // `kotlin.String` is `java.lang.String` on the JVM.
+        val mapped = fn("name", listOf(param("s", "kotlin.String")))
+        narrowKotlinBySignature(listOf(mapped), ref("a.Dates", "name", listOf("java.lang.String"))) shouldBe listOf(mapped)
+    }
+
+    @Test
     fun `narrowKotlinBySignature accepts the suspend JVM spelling`() {
         val candidate = fn("fetch", listOf(param("id", "UserId")), suspend = true)
         narrowKotlinBySignature(

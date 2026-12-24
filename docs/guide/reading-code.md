@@ -112,6 +112,10 @@ falls through to `javap` automatically instead of serving the stub:
 $ jdx body 'java.util.HashMap#get(java.lang.Object)' --engine javap
 ```
 
+A Kotlin class is decompiled to Kotlin, and the source line says `as Kotlin`. When a member
+cannot be found in that text with certainty, `body` shows it from the same class decompiled
+to Java (`as Java`) before it falls back to `javap`.
+
 When sources and binary disagree, jdx warns `SOURCES_VERSION_MISMATCH` — bytecode is the
 truth for structure, sources supply bodies, names and docs.
 

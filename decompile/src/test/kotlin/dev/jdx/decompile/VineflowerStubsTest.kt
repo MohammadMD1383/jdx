@@ -64,4 +64,21 @@ class VineflowerStubsTest {
         VineflowerStubs.isFailureStub(stub) shouldBe true
         VineflowerStubs.failureReason(stub) shouldBe "could not decompile lambda - root missing"
     }
+
+    @Test
+    fun `a method the engine gave up on is a failure`() {
+        val stub = """
+            |   public fun findAll(input: CharSequence): Sequence<MatchResult> {
+            |      // ${'$'}VF: Couldn't be decompiled
+            |      // java.lang.NullPointerException: Cannot invoke "getWrapper()"
+            |      //   at org.vineflower.kotlin.KotlinWriter.stringifyReference(KotlinWriter.java:584)
+            |      //
+            |      // Bytecode:
+            |      // 00: aload 1
+            |   }
+        """.trimMargin()
+        VineflowerStubs.isFailureStub(stub) shouldBe true
+        VineflowerStubs.failureReason(stub) shouldBe "could not be decompiled"
+        VineflowerStubs.isFailureStub(stub.replace("      // 00: aload 1", "      return 1")) shouldBe false
+    }
 }

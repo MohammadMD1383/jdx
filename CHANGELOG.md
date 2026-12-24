@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+## v1.8.18 (2026-12-24)
+
+- Scala classes print as Scala, for Scala 2 and Scala 3 (issues #30, #351,
+  #352, #354): `def curried(a: Int)(b: Int): Int`, read from the signature the
+  compiler leaves in the jar, with inherited and mixed-in members in the
+  class's own types. `body`, `source` and `doc` read `.scala` files from a
+  paired sources jar, and for Scala 3 `doc` needs only the binary jar.
+  `--view jvm` still shows the class file.
+- Groovy classes print without what groovyc added (issue #30): properties fold
+  into one row, default arguments show as `= ...`, and a trait's implemented
+  methods are no longer called abstract. `.groovy` sources are not read.
+- Optional native binary for Linux x64 and macOS arm64 (issue #31):
+  `jdx-native-<version>-<platform>.tar.gz` starts without a JVM. The
+  installation guide lists what it cannot do.
+- `jdx body` and `jdx source --around` show readable code for a Kotlin class
+  without sources (issue #358). They always fell back to `javap` before. The
+  source line says `as Kotlin` or `as Java`, and `--json` provenance has
+  `reconstruction`.
+- One place in decompiled text that does not parse no longer costs the other
+  members of the class their readable body (issue #373). In
+  `kotlinx.coroutines.flow.FlowKt` alone that was every member.
+- A parameter list names exactly one overload (issues #353, #366, #367, #368):
+  `put(int)` is not `put(int[])`, `m(java.util.Date)` is not
+  `m(java.sql.Date)`, and `Sub#put(int)` finds the inherited method instead of
+  a declared `put(int[])`. A qualified type that no overload takes now exits
+  1 and lists the real overloads. `body` no longer exits 6 on a parameter such
+  as `Map.Entry<K, V>`.
+- A type is found by its exact name when its package starts with an underscore
+  or a capital, for example `_COROUTINE.ArtificialStackFrames` (issue #372).
+- `javap` output no longer contains the JVM's `Picked up JAVA_TOOL_OPTIONS`
+  notice, which hid the first member of a class from `body` (issue #374).
+- With the opt-in index cache (`JDX_INDEX_CACHE=1`), warm `search` and
+  `hierarchy` read far fewer classes (issue #356), and `hierarchy` keeps its
+  warnings about classes that cannot be loaded (issue #355). A jar entry that
+  cannot be unpacked is a warning instead of a crash.
+
 ## v1.8.17 (2026-12-22)
 
 - `jdx diff --used-by <jar|dir|glob>` answers "which of these changes hit my

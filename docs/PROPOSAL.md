@@ -286,7 +286,8 @@ param      := simpleTypeName | fqTypeName | primitiveName | param '[]' | '...'
 | `com.google.code.gson:gson:2.14.0/com.google.gson.Gson` | coordinate-scoped |
 | `Gson#toJson` | all overloads of `toJson` |
 | `Gson#toJson(Object)` | one overload, simple param names |
-| `Gson#toJson(java.lang.Object)` | one overload, fully qualified |
+| `Gson#toJson(java.lang.Object)` | one overload, fully qualified: that type only, never a namesake |
+| `Foo#name(kotlin.String)` | a qualified Kotlin built-in means its JVM type: `java.lang.String`; `kotlin.collections.List` is `java.util.List`, `kotlin.IntArray` is `int[]`, `kotlin.Int` is `int` or `java.lang.Integer` (exit `2` when both exist). On Scala classes `scala.Int`, `scala.Predef.String` and `scala.List` work the same way |
 | `Gson#toJson(Object):String` | disambiguated by return type (needed for bridge methods) |
 | `Gson#toJson(Ljava/lang/Object;)Ljava/lang/String;` | exact descriptor — never ambiguous |
 | `Gson::toJson` | `::` separator |
@@ -894,7 +895,8 @@ local Gradle cache since Fabric Loom uses it) is bundled and is the default engi
 
 - Decompiles **one class at a time** with the workspace as the classpath context, so generics
   and inherited-method resolution come out correct.
-- Decompiled output is **cached** on disk keyed by `(class hash, engine, engine version)` —
+- Decompiled output is **cached** on disk keyed by `(class hash, engine, engine version)`,
+  the Kotlin and the Java text of a Kotlin class separately —
   decompiling a large class costs 50–500 ms, and agents ask for several members of the same
   class in a row.
 - Loaded in an **isolated, lazily-created classloader**, so the common path (no decompilation
@@ -902,6 +904,12 @@ local Gradle cache since Fabric Loom uses it) is bundled and is the default engi
 - Method extraction from decompiled text reuses the JavaParser path: the decompiled class is
   parsed, the requested member's node range is taken. This keeps `jdx body` output identical
   in shape whether it came from real sources or a decompiler.
+- A **Kotlin class** is written as Kotlin, which JavaParser cannot read and which is often not
+  valid Kotlin either (issue #358). `body` and `source --around` take the member from it with
+  the brace-matching lexer when exactly one declaration fits; anything uncertain (two
+  candidates, a constructor, a getter without its body) decompiles the class again as Java
+  and uses the JavaParser path. The source line says `as Kotlin` or `as Java`; `--json` adds
+  `reconstruction` to the provenance (`kotlin` for a whole file, `kotlin-brace-matched`, `java`).
 
 **javap** (`--engine javap`) shells out to the system `javap` (resolved from `JAVA_HOME`, the
 running JVM's home, then `PATH`) for cases where the agent wants exact opcodes: verifying a
@@ -1244,6 +1252,7 @@ Never fail where a lesser answer exists — but **always label the fallback**:
 sources jar → decompiled (vineflower) → javap → signatures-only-from-bytecode → not found
 Kotlin .kt body (default --kotlin-mode psi): PSI sidecar → decompiled → javap
 Kotlin .kt body (--kotlin-mode lexer, or auto when PSI did not parse): brace-match → decompiled → javap
+Kotlin class, decompiled: Kotlin text (exactly one match) → Java text → javap
 Kotlin metadata → JVM projection
 param names from source → MethodParameters → LocalVariableTable → arg0, arg1
 javadoc on member → inherited javadoc from supertype → none
@@ -1628,7 +1637,7 @@ Explicitly out of v1 scope, recorded so they are not lost:
   A native binary ships beside the JVM bundles for Linux x64 and macOS arm64 (§17.3, with the
   measurements and the decision). Not built: Windows, Linux arm64 and musl binaries, and
   Kotlin sources in the native binary.
-  Still open on #31: the first AUR push (needs an AUR account).
+  Still open on #316: the first AUR push (needs an AUR account).
 
 ---
 

@@ -29,6 +29,21 @@ public enum class Origin {
 }
 
 /**
+ * What a decompiled Kotlin class was written as, and how a member was found in it
+ * (issue #358). Java classes have one form only, so their answers carry none.
+ */
+public enum class Reconstruction {
+    /** Kotlin text of the whole class. */
+    KOTLIN,
+
+    /** Kotlin text, the member's range found by matching braces rather than by a parser. */
+    KOTLIN_BRACE_MATCHED,
+
+    /** The Kotlin class written as Java, the member's range found by the Java parser. */
+    JAVA,
+}
+
+/**
  * The provenance of one answer or entity: which artifact it came from, through which
  * origin, and where in it (file and line range, when known — source-derived only).
  * Produced by every loader in `index`/`sources`/`decompile`.
@@ -45,4 +60,6 @@ public data class Provenance(
      * answers stay byte-identical.
      */
     public val release: Int? = null,
+    /** Set for [Origin.DECOMPILED_VINEFLOWER] answers about a Kotlin class; else `null` and not printed. */
+    public val reconstruction: Reconstruction? = null,
 )

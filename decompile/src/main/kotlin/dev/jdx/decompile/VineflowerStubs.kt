@@ -30,6 +30,9 @@ public object VineflowerStubs {
     public fun isFailureStub(memberText: String): Boolean {
         val meaningful = meaningfulLines(braceInterior(memberText))
         if (meaningful.isEmpty()) return false
+        // A method the engine gave up on: a marker, a stack trace and the raw bytecode, all
+        // in comments. No line of it is code.
+        if (meaningful.any(::isGiveUpMarker)) return meaningful.all { it.startsWith("//") }
         return meaningful.all { vfFailurePayload(it) != null }
     }
 
@@ -40,6 +43,7 @@ public object VineflowerStubs {
      * is true.
      */
     public fun failureReason(memberText: String): String {
+        if (meaningfulLines(braceInterior(memberText)).any(::isGiveUpMarker)) return "could not be decompiled"
         val comments = meaningfulLines(braceInterior(memberText)).mapNotNull(::vfFailurePayload)
         val joined = comments.joinToString(" ")
         if (joined.contains("suspend lambda", ignoreCase = true)) return "suspend lambda"
@@ -52,6 +56,8 @@ public object VineflowerStubs {
         }
         return "could not decompile"
     }
+
+    private fun isGiveUpMarker(line: String): Boolean = line.startsWith("// \$VF: Couldn't be decompiled")
 
     /**
      * The outermost `{…}` span when present (the method body the Java seam

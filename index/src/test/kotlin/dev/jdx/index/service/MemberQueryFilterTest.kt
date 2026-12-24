@@ -8,14 +8,19 @@ import dev.jdx.core.model.JvmDescriptor
 import dev.jdx.core.model.MethodInfo
 import dev.jdx.core.model.TypeKind
 import dev.jdx.core.model.TypeName
+import dev.jdx.core.model.TypeSymbolRef
 import dev.jdx.core.model.Visibility
 import dev.jdx.core.model.typeNameFromBinaryName
+import dev.jdx.core.ref.SymbolRefParseResult
+import dev.jdx.core.ref.SymbolRefParser
 import dev.jdx.core.resolve.MemberResolver
 import dev.jdx.core.resolve.ResolvedMembers
 import dev.jdx.index.service.JdxService.KindFilter
 import dev.jdx.index.service.JdxService.MemberFilters
+import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import io.kotest.property.Arb
+import io.kotest.property.arbitrary.list
 import io.kotest.property.arbitrary.of
 import io.kotest.property.checkAll
 import kotlinx.coroutines.runBlocking
@@ -238,6 +243,35 @@ class MemberQueryFilterTest {
                 "com.example.win32.COM\$DispatchVTable",
                 "com.example.win32.COM.DispatchVTable",
             )
+    }
+
+    @Test
+    fun `a package whose first segment looks like a class still resolves (issue 372)`() {
+        val binaries = setOf("_COROUTINE.ArtificialStackFrames", "A.B.C\$D", "other.Thing")
+        fun find(vararg names: String) = JdxService.matchCandidates(TypeName.ClassType("", names.toList()), binaries)
+        find("_COROUTINE", "ArtificialStackFrames") shouldBe listOf("_COROUTINE.ArtificialStackFrames")
+        find("A", "B", "C", "D") shouldBe listOf("A.B.C\$D")
+        find("ArtificialStackFrames") shouldBe listOf("_COROUTINE.ArtificialStackFrames")
+        find("Missing", "Thing") shouldBe emptyList()
+    }
+
+    @Test
+    fun `a nested class and a class in a package of that name are both candidates (issue 372)`() {
+        val binaries = setOf("java.util.Map\$Entry", "Map.Entry")
+        JdxService.matchCandidates(classType("Map\$Entry"), binaries) shouldBe
+            listOf("Map.Entry", "java.util.Map\$Entry")
+    }
+
+    @Test
+    fun `every printed type name is accepted back whatever case its package has`() = runBlocking<Unit> {
+        val segment = Arb.of("a", "b1", "_X", "COM", "Win", "\u00c4b")
+        checkAll(500, Arb.list(segment, 0..3), Arb.list(Arb.of("Foo", "bar", "_Baz"), 1..3)) { pkg, nesting ->
+            val binary = (pkg + nesting.joinToString("\$")).joinToString(".")
+            val ref = (SymbolRefParser.parse(binary) as SymbolRefParseResult.Ok).ref as TypeSymbolRef
+            withClue(binary) {
+                JdxService.matchCandidates(ref.type as TypeName.ClassType, setOf(binary, "zz.Other")) shouldBe listOf(binary)
+            }
+        }
     }
 
     @Test

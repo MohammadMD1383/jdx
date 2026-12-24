@@ -254,4 +254,5 @@ behaviour lives here** (adapters call in, never the reverse). `explicitApi()` is
 - Uppercase package segments (JNA `…win32.COM.…`, issue #1 soak): `$`-form refs parse as
   binary names in `core`; dot-only top-level refs still mis-nest under the D-025
   heuristic, and `matchCandidates` recovers by moving leading nested segments back into
-  the package against the workspace. Several recovered binaries stay ambiguous (exit 2).
+  the package against the workspace, also when the package has no lowercase start at all
+  (`_COROUTINE.X`, issue #372). Several recovered binaries stay ambiguous (exit 2).

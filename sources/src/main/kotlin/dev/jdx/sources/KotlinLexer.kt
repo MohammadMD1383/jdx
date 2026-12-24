@@ -949,7 +949,8 @@ private class KtDeclParser(
             val save = index
             skipSep()
             skipAnnotations()
-            while (peekText() in VISIBILITY) advance()
+            // `inline get()`, `external set(v)`; decompiled text also writes `final get()`.
+            while (peekText() in MODIFIERS) advance()
             if (peekText() == "get" || peekText() == "set") {
                 advance()
                 if (peekKind() == Kind.LPAREN) parseParams()

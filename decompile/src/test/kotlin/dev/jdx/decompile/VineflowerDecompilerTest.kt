@@ -89,4 +89,19 @@ class VineflowerDecompilerTest {
         // child-first path is the one taken (failures fall back in-process).
         (engine().loadIsolatedRunner() != null) shouldBe true
     }
+
+    @Test
+    fun `a kotlin class is written as kotlin or on request as java, each cached`() {
+        val name = "dev.jdx.fixtures.KotlinMembers"
+        val bytes = FixtureJars.classBytes(FixtureJars.binaryJar(), name)
+        val kotlin = engine().decompileClass(bytes, name)
+        val java = engine().decompileClassAsJava(bytes, name)
+        kotlin.shouldBeInstanceOf<DecompileResult.Decompiled>()
+        java.shouldBeInstanceOf<DecompileResult.Decompiled>()
+        kotlin.text shouldContain "package dev.jdx.fixtures\n"
+        java.text shouldContain "package dev.jdx.fixtures;\n"
+        // From the cache, in the other order: neither text replaces the other.
+        engine().decompileClassAsJava(bytes, name) shouldBe java
+        engine().decompileClass(bytes, name) shouldBe kotlin
+    }
 }

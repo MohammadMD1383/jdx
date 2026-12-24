@@ -6,6 +6,7 @@ import com.github.javaparser.ParserConfiguration
 import com.github.javaparser.Providers
 import com.github.javaparser.ast.CompilationUnit
 import com.github.javaparser.ast.body.BodyDeclaration
+import com.github.javaparser.ast.body.CallableDeclaration
 import com.github.javaparser.ast.body.EnumConstantDeclaration
 import com.github.javaparser.ast.body.TypeDeclaration
 import dev.jdx.core.model.MemberSymbolRef
@@ -296,6 +297,8 @@ internal fun parseJavaUnit(path: String, text: String): JavaUnit {
  * 2. Any remaining failure retries with the offending token rewritten (a
  *    numeric token becomes `$`s, anything else blanks to spaces) up to
  *    [MAX_PARSE_REPAIRS] times.
+ * 3. A file that still fails is reduced to its declarations ([javaSkeleton],
+ *    issue #373), so a broken place inside one body no longer costs the others.
  *
  * Slices always cut the original [text], so the shown body is ground truth
  * even when the parse needed a repair elsewhere. A repair that still fails
@@ -303,7 +306,22 @@ internal fun parseJavaUnit(path: String, text: String): JavaUnit {
  * sources never use this — a corrupt `-sources.jar` stays an honest
  * `ParseError` (exit 5).
  */
-internal fun parseJavaUnitLenient(path: String, text: String): JavaUnit {
+internal fun parseJavaUnitLenient(path: String, text: String): JavaUnit =
+    when (val repaired = parseJavaUnitRepaired(path, text)) {
+        is JavaUnit.ParseError -> parseJavaDeclarations(path, text) ?: repaired
+        else -> repaired
+    }
+
+/** Step 3 of [parseJavaUnitLenient]: the declarations alone, or `null` when they do not parse either. */
+internal fun parseJavaDeclarations(path: String, text: String): JavaUnit.Unit? {
+    val skeleton = javaSkeleton(text) ?: return null
+    val parsed = parseJavaUnit(path, skeleton.text) as? JavaUnit.Unit ?: return null
+    skeleton.restoreNames(parsed.compilationUnit)
+    return parsed.copy(lines = text.split('\n').map { it.removeSuffix("\r") })
+}
+
+/** Steps 1 and 2 of [parseJavaUnitLenient]. */
+private fun parseJavaUnitRepaired(path: String, text: String): JavaUnit {
     when (val strict = parseJavaUnit(path, text)) {
         is JavaUnit.Unit -> return strict
         is JavaUnit.NoSource -> return strict
@@ -479,6 +497,10 @@ private fun String.singleLine(): String = replace('\n', ' ').replace('\r', ' ')
 internal fun navigateToType(compilationUnit: CompilationUnit, binaryName: String): TypeDeclaration<*>? {
     val segments = binaryName.substringAfterLast('.', binaryName).split('$')
     if (segments.any { it.isEmpty() }) return null
+    // A nested class decompiled alone is written as one top-level class `Outer$Inner`.
+    compilationUnit.types.singleOrNull()
+        ?.takeIf { segments.size > 1 && it.nameAsString == segments.joinToString("$") }
+        ?.let { return it }
     var current = compilationUnit.types.firstOrNull { it.nameAsString == segments.first() }
         ?: return null
     for (nested in segments.drop(1)) {
@@ -532,7 +554,9 @@ internal fun narrowBySignature(
     val wanted = ref.parameterTypes ?: return candidates
     val arityKept = candidates.filter { passesArity(it, wanted.size) }
     if (arityKept.size <= 1) return arityKept.filter { memberParamsMatch(it, wanted) }
-    val paramsKept = arityKept.filter { memberParamsMatch(it, wanted) }
+    val paramsKept = preferQualified(arityKept.filter { memberParamsMatch(it, wanted) }) { member ->
+        (member as? CallableDeclaration<*>)?.parameters.orEmpty().map { it.typeAsString }
+    }
     if (paramsKept.isEmpty()) return emptyList()
     val returnType = ref.returnType
     if (paramsKept.size > 1 && returnType != null) {
@@ -574,8 +598,30 @@ private fun memberParamsMatch(member: BodyDeclaration<*>, wanted: List<TypeName>
     return declared.zip(wanted).all { (source, want) ->
         // `int...` is an `int` type with a varargs flag: one dimension, like `int[]`.
         val dims = source.type.arrayLevel + if (source.isVarArgs) 1 else 0
-        dims == arrayDimsOf(want) && sourceTypeKey(source.typeAsString) == typeKeyOf(want.simpleName)
+        dims == arrayDimsOf(want) && sourceTypeKey(source.typeAsString) == typeKeyOf(want.simpleName) &&
+            qualifierAgrees(source.typeAsString, want)
     }
+}
+
+/**
+ * Whether the source spelling of a type can be [want]. Only a qualified spelling can say
+ * no: `java.sql.Date` is not `java.util.Date`, while a bare `Date` depends on imports.
+ */
+internal fun qualifierAgrees(spelling: String, want: TypeName): Boolean {
+    val name = sourceTypeName(spelling)
+    val wanted = ((want as? TypeName.ArrayType)?.elementType ?: want).fqn
+    return '.' !in name || '.' !in wanted || wanted == name || wanted.endsWith(".$name")
+}
+
+/**
+ * Of overloads that all match, the ones spelled with the most qualified types. Java makes
+ * one of two namesakes qualified, so for `java.sql.Date` the overload saying exactly that
+ * wins over the one saying `Date`.
+ */
+internal fun <T> preferQualified(matches: List<T>, typesOf: (T) -> List<String>): List<T> {
+    if (matches.size < 2) return matches
+    val qualified = matches.map { match -> typesOf(match).count { '.' in sourceTypeName(it) } }
+    return matches.filterIndexed { i, _ -> qualified[i] == qualified.max() }
 }
 
 /** Array dimensions of a ref's parameter type; 0 when it is no array. */
@@ -600,12 +646,16 @@ private fun memberReturnMatches(member: BodyDeclaration<*>, wantedSimpleName: St
  * segment (`java.lang.Object` and `Object` both key as `Object`;
  * `String...` and `String[]` both key as `String`).
  */
-internal fun sourceTypeKey(sourceSpelling: String): String = typeKeyOf(
+internal fun sourceTypeKey(sourceSpelling: String): String = typeKeyOf(sourceTypeName(sourceSpelling))
+
+/** The type name as the source spells it, without annotations, generics, arrays and varargs. */
+internal fun sourceTypeName(sourceSpelling: String): String =
     sourceSpelling.trim()
         .replace(Regex("@\\w+(\\([^)]*\\))?\\s*"), "")
         .substringBefore('<')
-        .removeSuffix("..."),
-)
+        .removeSuffix("...")
+        .replace(Regex("(\\[\\])+$"), "")
+        .trim()
 
 internal fun typeKeyOf(spelling: String): String = spelling
     .trim()

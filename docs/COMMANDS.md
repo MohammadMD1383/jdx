@@ -24,7 +24,10 @@ and `--no-daemon` (force in-process even when the daemon is up).
 `body`/`source` ladder: paired sources → Vineflower reconstruction → `javap` disassembly →
 signatures → not found. `--engine vineflower` forces reconstruction even when sources are
 paired; `--engine javap` shows raw bytecode. Decompiled output is always labelled
-`⚠ reconstructed` with the engine named. When the default ladder falls back from Vineflower
+`⚠ reconstructed` with the engine named. A Kotlin class is reconstructed as Kotlin; a member
+that cannot be found there with certainty is shown from the same class written as Java. The
+source line says which (`as Kotlin`, `as Java`), and `--json` has it in
+`provenance[].reconstruction` (`kotlin`, `kotlin-brace-matched`, `java`; issue #358). When the default ladder falls back from Vineflower
 to `javap`, a `DECOMPILER_FALLBACK` warning names what Vineflower could not do. `jdx body --kotlin-mode psi` (the default)
 reads a `.kt` member with the compiler sidecar. `--kotlin-mode lexer` brace-matches
 that member without the sidecar and labels the source line `lexer scan` /

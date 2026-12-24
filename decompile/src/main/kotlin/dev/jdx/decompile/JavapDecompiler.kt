@@ -177,7 +177,7 @@ public data class JavapDecompiler(
                 return null
             }
             val output = outputFuture.get(READ_GRACE_SECONDS, TimeUnit.SECONDS)
-                .toString(Charsets.UTF_8).trim()
+                .toString(Charsets.UTF_8).let(::withoutJvmNotices).trim()
             if (process.exitValue() != 0 || output.isEmpty()) null else output
         }.getOrNull()
     }
@@ -222,7 +222,7 @@ public data class JavapDecompiler(
                 )
             }
             val output = try {
-                outputFuture.get(READ_GRACE_SECONDS, TimeUnit.SECONDS).toString(Charsets.UTF_8)
+                outputFuture.get(READ_GRACE_SECONDS, TimeUnit.SECONDS).toString(Charsets.UTF_8).let(::withoutJvmNotices)
             } catch (e: Exception) {
                 val cause = (e.cause ?: e).message ?: (e.cause ?: e).javaClass.simpleName
                 return RunOutcome.Failed("could not read javap output for $binaryName: $cause")
