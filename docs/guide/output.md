@@ -52,7 +52,7 @@ $ jdx members java.util.List --limit 2 --json
 | `result` | the command-specific answer |
 | `truncated` | `shown` / `total` / `hint` when output was cut |
 | `warnings` | `{code, message}` objects |
-| `provenance` | where each answer came from: artifact, origin (`sources`, `lexer`, `bytecode`, `decompiled-vineflower`, `decompiled-javap`, `jrt`), file, lines |
+| `provenance` | where each answer came from: artifact, origin (`sources`, `lexer`, `bytecode`, `decompiled-vineflower`, `decompiled-javap`, `jrt`), file, lines, and for a decompiled Kotlin class `reconstruction`: which language it was written in (`kotlin`, `kotlin-brace-matched`, `java`) |
 
 ## Exit codes
 

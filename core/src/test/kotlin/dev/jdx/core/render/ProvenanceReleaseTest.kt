@@ -2,6 +2,7 @@ package dev.jdx.core.render
 
 import dev.jdx.core.model.Origin
 import dev.jdx.core.model.Provenance
+import dev.jdx.core.model.Reconstruction
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
 import org.junit.jupiter.api.Test
@@ -43,5 +44,20 @@ class ProvenanceReleaseTest {
         Provenance(artifact = "app.jar", origin = Origin.SOURCES, file = "Api.java", lineRange = 1..3)
             .let { renderSourceLine(it, "Api.java", 1, 3) } shouldBe
             "source: app.jar · Api.java:1-3"
+    }
+
+    @Test
+    fun `a decompiled kotlin class says which language the text is`() {
+        fun line(how: Reconstruction, file: String) = renderSourceLine(
+            Provenance("app.jar", Origin.DECOMPILED_VINEFLOWER, file, 4..8, reconstruction = how), file, 4, 8,
+        )
+        line(Reconstruction.KOTLIN, "Api.kt") shouldBe
+            "source: decompiled by vineflower as Kotlin from app.jar · Api.kt:4-8  ⚠ reconstructed"
+        line(Reconstruction.KOTLIN_BRACE_MATCHED, "Api.kt") shouldBe
+            "source: decompiled by vineflower as Kotlin from app.jar · Api.kt:4-8  ⚠ reconstructed, brace-matched"
+        line(Reconstruction.JAVA, "Api.java") shouldBe
+            "source: decompiled by vineflower as Java from app.jar · Api.java:4-8  ⚠ reconstructed"
+        Provenance("app.jar", Origin.DECOMPILED_VINEFLOWER, reconstruction = Reconstruction.KOTLIN_BRACE_MATCHED).toJson() shouldBe
+            """{"artifact":"app.jar","origin":"decompiled-vineflower","reconstruction":"kotlin-brace-matched"}"""
     }
 }

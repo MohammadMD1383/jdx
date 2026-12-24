@@ -479,6 +479,10 @@ private fun String.singleLine(): String = replace('\n', ' ').replace('\r', ' ')
 internal fun navigateToType(compilationUnit: CompilationUnit, binaryName: String): TypeDeclaration<*>? {
     val segments = binaryName.substringAfterLast('.', binaryName).split('$')
     if (segments.any { it.isEmpty() }) return null
+    // A nested class decompiled alone is written as one top-level class `Outer$Inner`.
+    compilationUnit.types.singleOrNull()
+        ?.takeIf { segments.size > 1 && it.nameAsString == segments.joinToString("$") }
+        ?.let { return it }
     var current = compilationUnit.types.firstOrNull { it.nameAsString == segments.first() }
         ?: return null
     for (nested in segments.drop(1)) {

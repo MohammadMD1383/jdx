@@ -894,7 +894,8 @@ local Gradle cache since Fabric Loom uses it) is bundled and is the default engi
 
 - Decompiles **one class at a time** with the workspace as the classpath context, so generics
   and inherited-method resolution come out correct.
-- Decompiled output is **cached** on disk keyed by `(class hash, engine, engine version)` —
+- Decompiled output is **cached** on disk keyed by `(class hash, engine, engine version)`,
+  the Kotlin and the Java text of a Kotlin class separately —
   decompiling a large class costs 50–500 ms, and agents ask for several members of the same
   class in a row.
 - Loaded in an **isolated, lazily-created classloader**, so the common path (no decompilation
@@ -902,6 +903,12 @@ local Gradle cache since Fabric Loom uses it) is bundled and is the default engi
 - Method extraction from decompiled text reuses the JavaParser path: the decompiled class is
   parsed, the requested member's node range is taken. This keeps `jdx body` output identical
   in shape whether it came from real sources or a decompiler.
+- A **Kotlin class** is written as Kotlin, which JavaParser cannot read and which is often not
+  valid Kotlin either (issue #358). `body` and `source --around` take the member from it with
+  the brace-matching lexer when exactly one declaration fits; anything uncertain (two
+  candidates, a constructor, a getter without its body) decompiles the class again as Java
+  and uses the JavaParser path. The source line says `as Kotlin` or `as Java`; `--json` adds
+  `reconstruction` to the provenance (`kotlin` for a whole file, `kotlin-brace-matched`, `java`).
 
 **javap** (`--engine javap`) shells out to the system `javap` (resolved from `JAVA_HOME`, the
 running JVM's home, then `PATH`) for cases where the agent wants exact opcodes: verifying a
@@ -1244,6 +1251,7 @@ Never fail where a lesser answer exists — but **always label the fallback**:
 sources jar → decompiled (vineflower) → javap → signatures-only-from-bytecode → not found
 Kotlin .kt body (default --kotlin-mode psi): PSI sidecar → decompiled → javap
 Kotlin .kt body (--kotlin-mode lexer, or auto when PSI did not parse): brace-match → decompiled → javap
+Kotlin class, decompiled: Kotlin text (exactly one match) → Java text → javap
 Kotlin metadata → JVM projection
 param names from source → MethodParameters → LocalVariableTable → arg0, arg1
 javadoc on member → inherited javadoc from supertype → none

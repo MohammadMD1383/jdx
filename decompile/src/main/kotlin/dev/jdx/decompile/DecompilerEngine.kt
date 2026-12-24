@@ -56,4 +56,15 @@ public interface DecompilerEngine {
         binaryName: String,
         classpath: List<Path> = emptyList(),
     ): DecompileResult
+
+    /**
+     * [decompileClass], but Java text even for a class the engine would write as Kotlin
+     * (issue #358): a member can then be found with the Java parser. Same text for an engine
+     * that knows one language only. Never throws.
+     */
+    public fun decompileClassAsJava(
+        classBytes: ByteArray,
+        binaryName: String,
+        classpath: List<Path> = emptyList(),
+    ): DecompileResult = decompileClass(classBytes, binaryName, classpath)
 }

@@ -569,7 +569,7 @@ private fun passesKotlinArity(decl: KotlinDecl, wantedSize: Int): Boolean {
     return false
 }
 
-private fun kotlinParamsMatch(decl: KotlinDecl, wanted: List<TypeName>): Boolean {
+internal fun kotlinParamsMatch(decl: KotlinDecl, wanted: List<TypeName>): Boolean {
     if (decl.kind == KotlinDeclKind.PROPERTY || decl.kind == KotlinDeclKind.ENUM_ENTRY) {
         return wanted.isEmpty()
     }

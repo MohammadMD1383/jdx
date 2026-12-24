@@ -21,7 +21,7 @@ import org.jetbrains.java.decompiler.struct.DirectoryContextSource
  */
 internal class VineflowerRunnerImpl : VineflowerRunner {
 
-    override fun decompile(stagedDir: Path, libraries: List<Path>): Map<String, String> {
+    override fun decompile(stagedDir: Path, libraries: List<Path>, kotlinAsJava: Boolean): Map<String, String> {
         val saver = CapturingSaver()
         val builder = Decompiler.builder()
             .inputs(DirectoryContextSource(null, stagedDir.toFile()))
@@ -32,6 +32,8 @@ internal class VineflowerRunnerImpl : VineflowerRunner {
         if (libs.isNotEmpty()) {
             builder.libraries(*libs.toTypedArray())
         }
+        // The bundled Kotlin plugin's own switch (`KotlinOptions.DECOMPILE_KOTLIN`).
+        if (kotlinAsJava) builder.option("kt-enable", "0")
         builder.build().decompile()
         return saver.classes
     }
