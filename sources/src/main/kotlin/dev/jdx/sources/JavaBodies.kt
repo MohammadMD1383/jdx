@@ -297,6 +297,8 @@ internal fun parseJavaUnit(path: String, text: String): JavaUnit {
  * 2. Any remaining failure retries with the offending token rewritten (a
  *    numeric token becomes `$`s, anything else blanks to spaces) up to
  *    [MAX_PARSE_REPAIRS] times.
+ * 3. A file that still fails is reduced to its declarations ([javaSkeleton],
+ *    issue #373), so a broken place inside one body no longer costs the others.
  *
  * Slices always cut the original [text], so the shown body is ground truth
  * even when the parse needed a repair elsewhere. A repair that still fails
@@ -304,7 +306,22 @@ internal fun parseJavaUnit(path: String, text: String): JavaUnit {
  * sources never use this — a corrupt `-sources.jar` stays an honest
  * `ParseError` (exit 5).
  */
-internal fun parseJavaUnitLenient(path: String, text: String): JavaUnit {
+internal fun parseJavaUnitLenient(path: String, text: String): JavaUnit =
+    when (val repaired = parseJavaUnitRepaired(path, text)) {
+        is JavaUnit.ParseError -> parseJavaDeclarations(path, text) ?: repaired
+        else -> repaired
+    }
+
+/** Step 3 of [parseJavaUnitLenient]: the declarations alone, or `null` when they do not parse either. */
+internal fun parseJavaDeclarations(path: String, text: String): JavaUnit.Unit? {
+    val skeleton = javaSkeleton(text) ?: return null
+    val parsed = parseJavaUnit(path, skeleton.text) as? JavaUnit.Unit ?: return null
+    skeleton.restoreNames(parsed.compilationUnit)
+    return parsed.copy(lines = text.split('\n').map { it.removeSuffix("\r") })
+}
+
+/** Steps 1 and 2 of [parseJavaUnitLenient]. */
+private fun parseJavaUnitRepaired(path: String, text: String): JavaUnit {
     when (val strict = parseJavaUnit(path, text)) {
         is JavaUnit.Unit -> return strict
         is JavaUnit.NoSource -> return strict

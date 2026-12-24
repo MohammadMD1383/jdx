@@ -147,4 +147,16 @@ class KotlinDecompiledBodyTest {
             (readable * 10 > forms.values.sum() * 9) shouldBe true
         }
     }
+
+    @Test
+    fun `a member is served though the text of another one does not parse (issue 373)`() {
+        val java = javaText.replace(
+            "}\n}\n",
+            "}\n   public static final Object catch(Object a) {\n" + "      1 x = 1.INSTANCE; new Foo;\n".repeat(12) + "   }\n}\n",
+        )
+        val outcome = body(Scripted(kotlin = "package dev.jdx.fixtures\n", java = java))
+        val text = outcome.renderText(false)
+        text shouldContain "// java"
+        text shouldNotContain "DECOMPILER_FALLBACK"
+    }
 }
