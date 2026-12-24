@@ -1637,7 +1637,7 @@ Explicitly out of v1 scope, recorded so they are not lost:
   A native binary ships beside the JVM bundles for Linux x64 and macOS arm64 (§17.3, with the
   measurements and the decision). Not built: Windows, Linux arm64 and musl binaries, and
   Kotlin sources in the native binary.
-  Still open on #31: the first AUR push (needs an AUR account).
+  Still open on #316: the first AUR push (needs an AUR account).
 
 ---
 
