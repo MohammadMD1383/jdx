@@ -2000,31 +2000,27 @@ public object JdxService {
      * binary miss happens and there is more than one nested segment, every
      * non-empty prefix of those segments is tried as additional package
      * path — whichever recovered binary exists in [binaries] is returned.
+     * The package can be missing altogether when its first segment is the one
+     * misread (`_COROUTINE.ArtificialStackFrames`, issue #372).
      * Several recoveries (or a primary hit plus a recovery) stay as multiple
      * candidates so resolution exits `2` rather than guessing.
      */
     internal fun matchCandidates(ref: TypeName.ClassType, binaries: Set<String>): List<String> {
+        val hits = linkedSetOf<String>()
         if (ref.packageName.isEmpty()) {
             val nested = ref.nestedNames.joinToString("$")
-            return binaries.filter { binary ->
-                binary.substringAfterLast('.') == nested
-            }.sorted()
+            hits += binaries.filter { binary -> binary.substringAfterLast('.') == nested }
+        } else if (ref.binaryName in binaries) {
+            hits.add(ref.binaryName)
         }
-        val hits = linkedSetOf<String>()
-        if (ref.binaryName in binaries) hits.add(ref.binaryName)
         // Move a prefix of nestedNames into the package (uppercase package
         // segments the D-025 heuristic misclassified as nested class names).
         if (ref.nestedNames.size > 1) {
             for (packExtra in 1 until ref.nestedNames.size) {
-                val pkg = buildString {
-                    append(ref.packageName)
-                    for (i in 0 until packExtra) {
-                        append('.')
-                        append(ref.nestedNames[i])
-                    }
-                }
+                val packageSegments = listOf(ref.packageName).filter { it.isNotEmpty() } +
+                    ref.nestedNames.subList(0, packExtra)
                 val classNesting = ref.nestedNames.subList(packExtra, ref.nestedNames.size)
-                val candidate = pkg + '.' + classNesting.joinToString("$")
+                val candidate = packageSegments.joinToString(".") + '.' + classNesting.joinToString("$")
                 if (candidate in binaries) hits.add(candidate)
             }
         }
