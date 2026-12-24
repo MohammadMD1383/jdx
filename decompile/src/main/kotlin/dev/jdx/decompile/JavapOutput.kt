@@ -20,6 +20,15 @@ public data class JavapMemberSection(
     public val endLine: Int,
 )
 
+private val JVM_NOTICE = Regex("""^(NOTE: )?Picked up \w+: .*(\R|$)""", RegexOption.MULTILINE)
+
+/**
+ * [output] without the lines a JVM prints about options taken from the environment
+ * (`Picked up JAVA_TOOL_OPTIONS: ...`, issue #374). They come first, on stderr, which is read
+ * together with stdout; left in, they would hide the first member and vary by machine.
+ */
+internal fun withoutJvmNotices(output: String): String = output.replace(JVM_NOTICE, "")
+
 /**
  * Splits `javap -c -p -s` output into member sections (T-027). Pure string
  * work: no process, no disk — tier 1.

@@ -150,4 +150,17 @@ class JavapOutputTest {
             splitJavapSections(text) shouldBe sections
         }
     }
+
+    @Test
+    fun `notices about JVM options do not hide the first member (issue 374)`() {
+        val javap = "Compiled from \"Foo.java\"\npublic class Foo {\n  public Foo();\n    descriptor: ()V\n}\n"
+        val notices = "NOTE: Picked up JDK_JAVA_OPTIONS: -Xmx1g\n" +
+            "Picked up JAVA_TOOL_OPTIONS: -Dx=y -Dz=1\r\nPicked up _JAVA_OPTIONS: -Xss2m\n"
+        withoutJvmNotices(notices + javap) shouldBe javap
+        withoutJvmNotices(javap) shouldBe javap
+        withoutJvmNotices("Picked up JAVA_TOOL_OPTIONS: -Dx=y") shouldBe ""
+        // A string constant that looks like one is part of the disassembly.
+        val constant = "       0: ldc #2  // String Picked up JAVA_TOOL_OPTIONS: x\n"
+        withoutJvmNotices(constant) shouldBe constant
+    }
 }
