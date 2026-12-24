@@ -40,6 +40,7 @@ import dev.jdx.index.scala.ScalaSourceResult
 import dev.jdx.index.scala.ScalaSourceSpan
 import dev.jdx.index.scala.ScalaSources
 import dev.jdx.index.scala.ScalaTarget
+import dev.jdx.index.scala.ScalaWellKnown
 import dev.jdx.index.scala.ScalaViews
 import dev.jdx.core.model.TypeSymbolRef
 import dev.jdx.core.model.Visibility
@@ -188,6 +189,7 @@ import dev.jdx.index.diff.ApiSnapshotResult
 import dev.jdx.index.diff.ArtifactSnapshots
 import dev.jdx.index.diff.ConsumerFacts
 import dev.jdx.index.diff.sortedDiffWarnings
+import dev.jdx.index.kotlin.KotlinMembers
 import dev.jdx.index.maven.MavenCoords
 import dev.jdx.index.maven.MavenResolveFn
 import dev.jdx.index.maven.MavenResolver
@@ -3490,7 +3492,7 @@ public object JdxService {
                 if (ref.name == "<clinit>") {
                     return failure(3, rawRef, "usage error: static initialisers have no usages to show: '$rawRef'")
                 }
-                val declaredMatches = matchBytecodeMembers(target, ref)
+                val declaredMatches = matchBytecodeMembers(target, ref, workspace = workspace)
                 // Issue #212: a member the type only inherits resolves through
                 // its declaring supertype (what `members` lists as inherited).
                 val inherited = if (declaredMatches.isEmpty()) findInheritedMember(target, ref, workspace) else null
@@ -4816,11 +4818,11 @@ public object JdxService {
             // `calls` (callers rejects it up front): it matches no
             // `matchBytecodeMembers` row by design, so it is read off the
             // class directly — static initialisers do call out.
-            val bytecodeMethods = matchBytecodeMembers(target, ref).filterIsInstance<BytecodeMember.Method>()
+            val bytecodeMethods = matchBytecodeMembers(target, ref, workspace = workspace).filterIsInstance<BytecodeMember.Method>()
             // Issue #212: a member the type only inherits (a superclass method,
             // an interface default) resolves through its declaring supertype,
             // the way `members` lists it — `Sub#m` is a real call-site owner.
-            val inherited = if (bytecodeMethods.isEmpty() && matchBytecodeMembers(target, ref).isEmpty()) {
+            val inherited = if (bytecodeMethods.isEmpty() && matchBytecodeMembers(target, ref, workspace = workspace).isEmpty()) {
                 findInheritedMember(target, ref, workspace)
             } else {
                 null
@@ -4832,7 +4834,7 @@ public object JdxService {
                 inheritedMethods.map { it.info }
             } else if (ref.name == "<clinit>") {
                 target.methods.filter { it.name == "<clinit>" }
-            } else if (matchBytecodeMembers(target, ref).isEmpty() && inherited == null) {
+            } else if (matchBytecodeMembers(target, ref, workspace = workspace).isEmpty() && inherited == null) {
                 return ServiceOutcome.Failure(
                     ErrorResult.notFound(rawRef, suggestSimilarMember(target, ref.name)),
                 )
@@ -5278,8 +5280,9 @@ public object JdxService {
      * Issue #212: the first supertype (in [resolutionOrder]) that declares a
      * member matching [ref] which [target] inherits but does not declare —
      * a superclass method or an interface default. Constructors, private
-     * members and interface statics are never inherited. Null when nothing
-     * up the chain matches.
+     * members and interface statics are never inherited. A match that fits
+     * only by ignoring array dimensions counts when no supertype has a closer
+     * one. Null when nothing up the chain matches.
      */
     private fun findInheritedMember(
         target: ClassInfo,
@@ -5287,6 +5290,7 @@ public object JdxService {
         workspace: Workspace,
     ): Pair<ClassInfo, List<BytecodeMember>>? {
         if (ref.name == "<init>" || ref.name == "<clinit>") return null
+        var loose: Pair<ClassInfo, List<BytecodeMember>>? = null
         for (superInfo in resolutionOrder(target, workspace)) {
             val isInterface = superInfo.kind == TypeKind.INTERFACE || superInfo.kind == TypeKind.ANNOTATION
             val matches = matchBytecodeMembers(superInfo, ref.copy(declaringType = superInfo.name)).filter { member ->
@@ -5298,9 +5302,14 @@ public object JdxService {
                     is BytecodeMember.Property -> false
                 }
             }
-            if (matches.isNotEmpty()) return superInfo to matches
+            if (matches.isEmpty()) continue
+            val wanted = writtenParameters(ref)
+            if (wanted == null || matches.any { it is BytecodeMember.Method && hasSameArrays(it.info, wanted) }) {
+                return superInfo to matches
+            }
+            if (loose == null) loose = superInfo to matches
         }
-        return null
+        return loose
     }
 
     /**
@@ -5678,9 +5687,9 @@ public object JdxService {
             val memberDescriptors: Set<String>?
             val canonicalTarget: String
             if (ref is MemberSymbolRef) {
-                val methods = matchBytecodeMembers(target, ref).filterIsInstance<BytecodeMember.Method>()
+                val methods = matchBytecodeMembers(target, ref, workspace = workspace).filterIsInstance<BytecodeMember.Method>()
                 if (methods.isEmpty()) {
-                    if (matchBytecodeMembers(target, ref).isEmpty()) {
+                    if (matchBytecodeMembers(target, ref, workspace = workspace).isEmpty()) {
                         return ServiceOutcome.Failure(
                             ErrorResult.notFound(rawRef, suggestSimilarMember(target, ref.name)),
                         )
@@ -7308,6 +7317,7 @@ public object JdxService {
                 memberRef,
                 jvmView = options.view == MemberView.JVM,
                 foldAccessors = true,
+                workspace = workspace,
             )
                 .filter { match -> options.includeSynthetic || !isSyntheticMember(match) }
             if (bytecodeMatches.isEmpty()) {
@@ -7417,7 +7427,7 @@ public object JdxService {
                 ?: return failure(5, rawRef, "artifact read error: $binary in ${rootLabel(opened[winner], binary)} cannot be parsed")
             // JVM-exact matching: flow reads one JVM method, so Kotlin property
             // folding must not turn a getter query into a property.
-            val all = matchBytecodeMembers(target, memberRef, jvmView = false)
+            val all = matchBytecodeMembers(target, memberRef, jvmView = false, workspace = workspace)
             if (all.isNotEmpty() && all.none { it is BytecodeMember.Method }) {
                 return failure(
                     3,
@@ -7588,7 +7598,7 @@ public object JdxService {
         // Shared Kotlin parser (T-039), opened once per `doc` command.
         ktParser: dev.jdx.sources.KotlinSourceParser,
     ): ServiceOutcome {
-        val bytecodeMatches = matchBytecodeMembers(target, memberRef)
+        val bytecodeMatches = matchBytecodeMembers(target, memberRef, workspace = workspace)
         if (bytecodeMatches.isEmpty()) {
             if (memberRef.name == "<clinit>") {
                 return failure(3, rawRef, "usage error: static initialisers have no documentation to show: '$rawRef'")
@@ -8380,7 +8390,7 @@ public object JdxService {
 
             // Overload ambiguity is structural (D-009): decided from bytecode
             // before any source is read, so a stale sources jar cannot mislead.
-            val bytecodeMatches = matchBytecodeMembers(target, memberRef)
+            val bytecodeMatches = matchBytecodeMembers(target, memberRef, workspace = workspace)
             if (bytecodeMatches.isEmpty()) {
                 if (memberRef.name == "<clinit>") {
                     return failure(3, rawRef, "usage error: static initialisers have no body to show: '$rawRef'")
@@ -9912,6 +9922,19 @@ public object JdxService {
                 )
             }
 
+            // The one `--around` check that needs supertypes; everything else about the
+            // member is settled in [matchAroundMember].
+            options.aroundRef?.let { aroundRaw ->
+                val around = (SymbolRefParser.parse(aroundRaw) as? SymbolRefParseResult.Ok)?.ref as? MemberSymbolRef
+                if (around != null && matchBytecodeMembers(target, around).isNotEmpty() &&
+                    matchBytecodeMembers(target, around, workspace = workspace).isEmpty()
+                ) {
+                    return ServiceOutcome.Failure(
+                        ErrorResult.notFound(aroundRaw, suggestSimilarMember(target, around.name)),
+                    )
+                }
+            }
+
             val label = rootLabel(opened[winner], binary)
             // `--engine vineflower` skips the paired sources entirely (T-026):
             // the class is always reconstructed, even when sources are paired.
@@ -10245,9 +10268,10 @@ public object JdxService {
 
     /**
      * The refs to look [matches] up by in source text: [ref] as written, then, for a single
-     * match, its generic spelling. Sources are matched on array dimensions exactly, so the
-     * written ref takes them from the match: `join(String)` asks for `join(String[])` once
-     * the bytecode has settled that this is the method meant (issue #353).
+     * match, its generic spelling. Sources are matched on array dimensions and written
+     * qualifiers, so the written ref takes both from the match: `join(String)` asks for
+     * `join(java.lang.String[])` once the bytecode has settled that this is the method
+     * meant (issue #353).
      */
     private fun sourceLookupRefs(
         target: ClassInfo,
@@ -10255,13 +10279,14 @@ public object JdxService {
         matches: List<BytecodeMember>,
     ): List<MemberSymbolRef> {
         val have = (matches.firstOrNull() as? BytecodeMember.Method)?.info?.descriptor?.parameters
-        val wanted = ref.parameterTypes
+        val wanted = writtenParameters(ref)
         val written = if (have == null || wanted == null || have.size < wanted.size) {
             ref
         } else {
             ref.copy(
                 parameterTypes = wanted.zip(have) { want, actual ->
-                    val element = (want as? TypeName.ArrayType)?.elementType ?: want
+                    // A type variable (`U`) is not the erased type's name: keep it as written.
+                    val element = if (namesType(want, actual)) elementOf(actual) else elementOf(want)
                     val dims = arrayDims(actual)
                     if (dims == 0) element else arrayTypeName(element, dims)
                 },
@@ -10358,10 +10383,13 @@ public object JdxService {
         // the accessor or field. Only `signature` wants that; every other command
         // needs the member that exists in the class file.
         foldAccessors: Boolean = false,
+        // Given, a match that fits only by ignoring array dimensions gives way to an
+        // inherited member that fits exactly: [target] then declares no such member.
+        workspace: Workspace? = null,
     ): List<BytecodeMember> {
         if (ref.name == "<clinit>") return emptyList()
         val scalaView = target.isScala && !jvmView
-        val wanted = if (scalaView) ref.parameterTypes?.map(::erasedScalaType) else ref.parameterTypes
+        val wanted = writtenParameters(ref).let { if (scalaView) it?.map(::erasedScalaType) else it }
         if (ref.name == "<init>") {
             val ctors = target.methods.filter { it.name == "<init>" }
             if (wanted == null) return ctors.map { BytecodeMember.Method(it) }
@@ -10396,6 +10424,7 @@ public object JdxService {
             methods.map { BytecodeMember.Method(it) }
         } else {
             preferSameArrays(methods.filter { methodMatchesParams(it, wanted, views) }, wanted)
+                .also { if (workspace != null && inheritsCloserMatch(it, target, ref, workspace)) return emptyList() }
                 .map { BytecodeMember.Method(it) }
         }
         val all = methodCandidates.map { if (scalaView && foldAccessors) foldScalaAccessor(target, it) else it } + fields
@@ -10425,7 +10454,10 @@ public object JdxService {
         val name = (type as? TypeName.ClassType)?.takeIf { it.packageName.isEmpty() || it.packageName == "scala" }
             ?: return if (type is TypeName.ArrayType) arrayTypeName(erasedScalaType(type.elementType), type.dimensions) else type
         SCALA_PRIMITIVES[name.simpleName]?.let { return TypeName.PrimitiveType(it) }
-        return if (name.simpleName in SCALA_TOP_TYPES) TypeName.ClassType("java.lang", listOf("Object")) else type
+        if (name.simpleName in SCALA_TOP_TYPES) return TypeName.ClassType("java.lang", listOf("Object"))
+        // `scala.Predef.String` and `scala.List` are aliases with no class of their own.
+        val target = ScalaWellKnown.dealias(name.fqn)
+        return if (target == name.fqn) type else typeNameFromBinaryName(target)
     }
 
     private val SCALA_TOP_TYPES = setOf("Any", "AnyRef", "AnyVal", "Matchable")
@@ -10492,9 +10524,27 @@ public object JdxService {
      * only matched through that leniency: `put(int)` is not also `put(int[])` (issue #353).
      */
     private fun preferSameArrays(matches: List<MethodInfo>, wanted: List<TypeName>): List<MethodInfo> =
-        matches.filter { method ->
-            method.descriptor.parameters.zip(wanted).all { (have, want) -> arrayDims(have) == arrayDims(want) }
-        }.ifEmpty { matches }
+        matches.filter { hasSameArrays(it, wanted) }.ifEmpty { matches }
+
+    private fun hasSameArrays(method: MethodInfo, wanted: List<TypeName>): Boolean =
+        method.descriptor.parameters.zip(wanted).all { (have, want) -> arrayDims(have) == arrayDims(want) }
+
+    /**
+     * Whether [declared] matches [ref] only by ignoring array dimensions while [target]
+     * inherits a member with exactly the written ones: `Sub#put(int)` is the inherited
+     * `put(int)`, not the `put(int[])` that `Sub` declares.
+     */
+    private fun inheritsCloserMatch(
+        declared: List<MethodInfo>,
+        target: ClassInfo,
+        ref: MemberSymbolRef,
+        workspace: Workspace,
+    ): Boolean {
+        val wanted = writtenParameters(ref) ?: return false
+        if (declared.isEmpty() || declared.any { hasSameArrays(it, wanted) }) return false
+        return findInheritedMember(target, ref, workspace)?.second.orEmpty()
+            .any { it is BytecodeMember.Method && hasSameArrays(it.info, wanted) }
+    }
 
     private fun arrayDims(type: TypeName): Int = (type as? TypeName.ArrayType)?.dimensions ?: 0
 
@@ -10509,14 +10559,43 @@ public object JdxService {
         if (have.size != wanted.size) return false
         return have.zip(wanted).withIndex().all { (index, pair) ->
             val (haveOne, want) = pair
-            val wantKey = bodyTypeKey(want)
-            if (bodyTypeKey(haveOne) == wantKey) true
+            if (namesType(want, haveOne)) true
             // Generic methods erase type variables (`U identity(U)` is `(Object)Object`
             // in the descriptor): the generic signature still names `U` (D-009 —
             // bytecode stays the authority, both spellings are its own words).
-            else generic != null && index < generic.size && signatureTypeKey(generic[index]) == wantKey
+            else generic != null && index < generic.size && !isQualified(want) &&
+                signatureTypeKey(generic[index]) == bodyTypeKey(want)
         }
     }
+
+    /**
+     * Whether the ref's [want] names [have], array dimensions aside: a simple name names any
+     * type called that, a qualified one only that type (`java.util.Date` is not
+     * `java.sql.Date`), and `Map.Entry` is qualified as far as it goes. A Kotlin built-in
+     * means its JVM type: `kotlin.collections.List` is `java.util.List`, not `java.awt.List`.
+     */
+    private fun namesType(want: TypeName, have: TypeName): Boolean {
+        val wanted = elementOf(want)
+        val actual = elementOf(have)
+        val builtIn = KotlinMembers.jvmParameterTypes(wanted.fqn)
+        if (builtIn.isNotEmpty()) return actual in builtIn
+        if (wanted !is TypeName.ClassType || actual !is TypeName.ClassType) return wanted == actual
+        return actual.fqn == wanted.fqn || actual.fqn.endsWith("." + wanted.fqn)
+    }
+
+    /** [ref]'s parameter types with `kotlin.IntArray` written as the `int[]` it is. */
+    private fun writtenParameters(ref: MemberSymbolRef): List<TypeName>? = ref.parameterTypes?.map { type ->
+        val array = KotlinMembers.jvmParameterTypes(elementOf(type).fqn).singleOrNull() as? TypeName.ArrayType
+        when {
+            array == null -> type
+            type is TypeName.ArrayType -> arrayTypeName(array, type.dimensions)
+            else -> array
+        }
+    }
+
+    private fun elementOf(type: TypeName): TypeName = (type as? TypeName.ArrayType)?.elementType ?: type
+
+    private fun isQualified(type: TypeName): Boolean = '.' in elementOf(type).fqn
 
     /**
      * Bare simple name of a generic-signature type, mirroring [bodyTypeKey]:

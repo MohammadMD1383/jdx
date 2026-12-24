@@ -6,6 +6,7 @@ import com.github.javaparser.ParserConfiguration
 import com.github.javaparser.Providers
 import com.github.javaparser.ast.CompilationUnit
 import com.github.javaparser.ast.body.BodyDeclaration
+import com.github.javaparser.ast.body.CallableDeclaration
 import com.github.javaparser.ast.body.EnumConstantDeclaration
 import com.github.javaparser.ast.body.TypeDeclaration
 import dev.jdx.core.model.MemberSymbolRef
@@ -536,7 +537,9 @@ internal fun narrowBySignature(
     val wanted = ref.parameterTypes ?: return candidates
     val arityKept = candidates.filter { passesArity(it, wanted.size) }
     if (arityKept.size <= 1) return arityKept.filter { memberParamsMatch(it, wanted) }
-    val paramsKept = arityKept.filter { memberParamsMatch(it, wanted) }
+    val paramsKept = preferQualified(arityKept.filter { memberParamsMatch(it, wanted) }) { member ->
+        (member as? CallableDeclaration<*>)?.parameters.orEmpty().map { it.typeAsString }
+    }
     if (paramsKept.isEmpty()) return emptyList()
     val returnType = ref.returnType
     if (paramsKept.size > 1 && returnType != null) {
@@ -578,8 +581,30 @@ private fun memberParamsMatch(member: BodyDeclaration<*>, wanted: List<TypeName>
     return declared.zip(wanted).all { (source, want) ->
         // `int...` is an `int` type with a varargs flag: one dimension, like `int[]`.
         val dims = source.type.arrayLevel + if (source.isVarArgs) 1 else 0
-        dims == arrayDimsOf(want) && sourceTypeKey(source.typeAsString) == typeKeyOf(want.simpleName)
+        dims == arrayDimsOf(want) && sourceTypeKey(source.typeAsString) == typeKeyOf(want.simpleName) &&
+            qualifierAgrees(source.typeAsString, want)
     }
+}
+
+/**
+ * Whether the source spelling of a type can be [want]. Only a qualified spelling can say
+ * no: `java.sql.Date` is not `java.util.Date`, while a bare `Date` depends on imports.
+ */
+internal fun qualifierAgrees(spelling: String, want: TypeName): Boolean {
+    val name = sourceTypeName(spelling)
+    val wanted = ((want as? TypeName.ArrayType)?.elementType ?: want).fqn
+    return '.' !in name || '.' !in wanted || wanted == name || wanted.endsWith(".$name")
+}
+
+/**
+ * Of overloads that all match, the ones spelled with the most qualified types. Java makes
+ * one of two namesakes qualified, so for `java.sql.Date` the overload saying exactly that
+ * wins over the one saying `Date`.
+ */
+internal fun <T> preferQualified(matches: List<T>, typesOf: (T) -> List<String>): List<T> {
+    if (matches.size < 2) return matches
+    val qualified = matches.map { match -> typesOf(match).count { '.' in sourceTypeName(it) } }
+    return matches.filterIndexed { i, _ -> qualified[i] == qualified.max() }
 }
 
 /** Array dimensions of a ref's parameter type; 0 when it is no array. */
@@ -604,12 +629,16 @@ private fun memberReturnMatches(member: BodyDeclaration<*>, wantedSimpleName: St
  * segment (`java.lang.Object` and `Object` both key as `Object`;
  * `String...` and `String[]` both key as `String`).
  */
-internal fun sourceTypeKey(sourceSpelling: String): String = typeKeyOf(
+internal fun sourceTypeKey(sourceSpelling: String): String = typeKeyOf(sourceTypeName(sourceSpelling))
+
+/** The type name as the source spells it, without annotations, generics, arrays and varargs. */
+internal fun sourceTypeName(sourceSpelling: String): String =
     sourceSpelling.trim()
         .replace(Regex("@\\w+(\\([^)]*\\))?\\s*"), "")
         .substringBefore('<')
-        .removeSuffix("..."),
-)
+        .removeSuffix("...")
+        .replace(Regex("(\\[\\])+$"), "")
+        .trim()
 
 internal fun typeKeyOf(spelling: String): String = spelling
     .trim()

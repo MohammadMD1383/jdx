@@ -286,7 +286,8 @@ param      := simpleTypeName | fqTypeName | primitiveName | param '[]' | '...'
 | `com.google.code.gson:gson:2.14.0/com.google.gson.Gson` | coordinate-scoped |
 | `Gson#toJson` | all overloads of `toJson` |
 | `Gson#toJson(Object)` | one overload, simple param names |
-| `Gson#toJson(java.lang.Object)` | one overload, fully qualified |
+| `Gson#toJson(java.lang.Object)` | one overload, fully qualified: that type only, never a namesake |
+| `Foo#name(kotlin.String)` | a qualified Kotlin built-in means its JVM type: `java.lang.String`; `kotlin.collections.List` is `java.util.List`, `kotlin.IntArray` is `int[]`, `kotlin.Int` is `int` or `java.lang.Integer` (exit `2` when both exist). On Scala classes `scala.Int`, `scala.Predef.String` and `scala.List` work the same way |
 | `Gson#toJson(Object):String` | disambiguated by return type (needed for bridge methods) |
 | `Gson#toJson(Ljava/lang/Object;)Ljava/lang/String;` | exact descriptor — never ambiguous |
 | `Gson::toJson` | `::` separator |
